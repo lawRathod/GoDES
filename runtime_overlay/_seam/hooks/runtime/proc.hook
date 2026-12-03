@@ -1,0 +1,98 @@
+# runtime/proc.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ after	func gopark(unlockf func(*g, unsafe.Pointer) bool, lock unsafe.Pointer, reason waitReason, traceReason traceBlockReason, traceskip int) {
+	dstTraceEvent(dstTracePark, getg().dstSeed, uint64(getg().goid), uint64(sys.GetCallerPC()))
+	dstIdentBlock(getg(), sys.GetCallerPC())
+	dstSwitchDelay()
+@@ after		goenvs()
+	if s := gogetenv("DSTSEED"); s != "" {
+		dstSeedFromEnv(s)
+	} else {
+		// The seam is ON by default in an overlay build: an unset DSTSEED is
+		// the unseeded run of dstSeedDefault, not a stock-behaving one.
+		// DSTSEED=0 is the explicit off switch; "" is not it, because the
+		// GoDES side reads "" and 0 alike, and a runtime that read them
+		// differently would put the workload and the schedule on different
+		// seeds.
+		dstSetSeed(dstSeedDefault)
+	}
+	dstFeaturesFromEnv()
+	if s := gogetenv("DSSWEEP"); s != "" {
+		dstSweepFromEnv(s)
+	}
+@@ after	func goready(gp *g, traceskip int) {
+	// Traced HERE and not in ready(): goready runs the wakeup inside systemstack, so a getg() inside
+	// ready() is g0 for every wakeup (measured: 101 440/101 440 ready events carried parent=0), while
+	// the PC recorded there is ready()'s return address INSIDE goready -- one constant for the whole
+	// process. At goready's first statement getg() IS the waker, which is the fact that names a
+	// mechanism. The three direct ready() call sites (mgcmark, preempt, proc) are no longer traced as
+	// wakeups; every channel, semaphore, timer, netpoll and synctest wakeup still is.
+	dstTraceEvent(dstTraceReady, gp.dstSeed, uint64(gp.goid), uint64(getg().goid))
+@@ after		gp.bubble = nil
+	dstIdentDel(gp)
+@@ after	func entersyscall() {
+	dstEscSyscall(sys.GetCallerPC())
+@@ after		// Track initial transition?
+	newg.dstSeed = dstChildSeed(callergp)
+	newg.dstRunq, newg.dstSelect, newg.dstMap, newg.dstTimer = 0, 0, 0, 0
+	newg.dstRand, newg.dstCheap, newg.dstCrypto, newg.dstChild = 0, 0, 0, 0
+	newg.dstSlot = 0
+	dstIdentAdd(newg, callergp.dstSeed)
+@@ after		newg.goid = pp.goidcache
+	dstTraceEvent(dstTraceSpawn, newg.dstSeed, uint64(newg.goid), uint64(callergp.goid))
+@@ after <<<
+		usleep(delay)
+
+>>>
+		if dstActive() {
+			// Under a simulation every effect sysmon has on the run queue --
+			// retake/preempt, the timed forcegc, waking the scavenger, netpoll
+			// injection -- is driven by the real wall clock, and each injects a
+			// host-time-dependent ready event into an otherwise pinned
+			// schedule. Skipping the work leaves the run queue changing only as
+			// a consequence of the simulated goroutines' own actions.
+			usleep(1000 * 1000)
+			continue
+		}
+
+@@ replace		if randomizeScheduler && next && randn(2) == 0 {
+	if dstSchedFIFO != 0 {
+		// DSTSCHED_FIFO: no runnext slot, so the pick order is the ready order (see dstSchedFIFO).
+		next = false
+	}
+	if (randomizeScheduler || dstActive()) && next && dstRandn(dstSiteRunq, 2) == 0 {
+@@ replace <<<
+	if randomizeScheduler {
+		for i := uint32(1); i <= n; i++ {
+>>>
+	if randomizeScheduler || dstActive() {
+		for i := uint32(1); i <= n; i++ {
+@@ replace <<<
+			j := cheaprandn(i + 1)
+			batch[i], batch[j] = batch[j], batch[i]
+>>>
+			j := dstRandn(dstSiteShuffle, i+1)
+			batch[i], batch[j] = batch[j], batch[i]
+@@ replace <<<
+	if randomizeScheduler {
+		off := func(o uint32) uint32 {
+>>>
+	if randomizeScheduler || dstActive() {
+		off := func(o uint32) uint32 {
+@@ replace <<<
+			j := cheaprandn(i + 1)
+			pp.runq[off(i)], pp.runq[off(j)] = pp.runq[off(j)], pp.runq[off(i)]
+>>>
+			j := dstRandn(dstSiteShuffle, i+1)
+			pp.runq[off(i)], pp.runq[off(j)] = pp.runq[off(j)], pp.runq[off(i)]

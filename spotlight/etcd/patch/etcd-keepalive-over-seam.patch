@@ -1,0 +1,19 @@
+diff --git a/client/pkg/transport/keepalive_listener.go b/client/pkg/transport/keepalive_listener.go
+index d43ac4f07..9e60ddf82 100644
+--- a/client/pkg/transport/keepalive_listener.go
++++ b/client/pkg/transport/keepalive_listener.go
+@@ -57,7 +57,13 @@ func (kln *keepaliveListener) Accept() (net.Conn, error) {
+ 
+ 	kac, err := createKeepaliveConn(c)
+ 	if err != nil {
+-		return nil, fmt.Errorf("create keepalive connection failed, %w", err)
++		// GoDES local patch (not upstream): a simulated connection from GoDES's net seam is
++		// not a *net.TCPConn and cannot carry kernel keepalive. Refusing it (ErrNotTCP) makes
++		// etcd unhostable over the seam, so the connection is served WITHOUT keepalive instead.
++		// Keepalive is a kernel nicety, not part of etcd's protocol; a real TCP conn still
++		// takes the branch above unchanged. Recorded in
++		// GoDES/spotlight/etcd/patch/etcd-keepalive-over-seam.patch.
++		return c, nil
+ 	}
+ 	// detection time: tcp_keepalive_time + tcp_keepalive_probes + tcp_keepalive_intvl
+ 	// default on linux:  30 + 8 * 30

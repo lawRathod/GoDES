@@ -1,0 +1,19 @@
+# runtime/mgc.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ after	func gcStart(trigger gcTrigger) {
+	if dstActive() && trigger.kind != gcTriggerCycle {
+		return
+	}
+@@ replace		if sweep.parked {
+	if sweep.parked && !dstActive() {

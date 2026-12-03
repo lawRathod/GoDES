@@ -1,0 +1,71 @@
+site_name: GoDES
+site_description: Deterministic, replayable discrete-event simulation for metastable failures in Go distributed systems.
+site_url: https://lawRathod.github.io/GoDES/
+repo_url: https://github.com/lawRathod/GoDES
+repo_name: lawRathod/GoDES
+edit_uri: edit/main/docs/
+docs_dir: docs
+
+exclude_docs: |
+  internal/
+
+theme:
+  name: material
+  logo: images/godes-logo.svg
+  favicon: images/godes-logo.svg
+  features:
+    - navigation.sections
+    - navigation.indexes
+    - navigation.top
+    - content.code.copy
+    - search.suggest
+    - search.highlight
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-night
+        name: Switch to dark mode
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: indigo
+      accent: indigo
+      toggle:
+        icon: material/weather-sunny
+        name: Switch to light mode
+
+markdown_extensions:
+  - admonition
+  - attr_list
+  - md_in_html
+  - tables
+  - toc:
+      permalink: true
+  - pymdownx.highlight:
+      anchor_linenums: true
+  - pymdownx.superfences:
+      custom_fences:
+        - name: mermaid
+          class: mermaid
+          format: !!python/name:pymdownx.superfences.fence_code_format
+  - pymdownx.tabbed:
+      alternate_style: true
+
+extra_javascript:
+  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
+
+nav:
+  - Home: index.md
+  - Architecture: architecture.md
+  - Bench standard: bench-standard.md
+  - Experiments: experiments.md
+  - Case studies:
+      - Temporal: case-studies/temporal.md
+      - etcd: case-studies/etcd.md
+      - raft: case-studies/raft.md
+  - Limits: limits.md
+  - FAQ: faq.md
+  - Artifact: artifact.md
+  - Citation: citation.md

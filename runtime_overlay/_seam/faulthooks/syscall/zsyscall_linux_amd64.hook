@@ -1,0 +1,20 @@
+# syscall/zsyscall_linux_amd64.go
+#
+# The syscall-layer durability site. Everything that syncs through package os already arrives at
+# internal/poll, which is hooked; this recipe exists for the engines that do not go through it.
+# etcd's WAL and bbolt call syscall.Fdatasync/Fsync directly, so a storage fault declared at the fd
+# layer never sees them -- measured, not assumed: the etcd bench declared a 20ms delay at fsync and
+# the sweep reported "declared and none reached" on [machine.io/delay(fsync)].
+#
+# Both wrappers pass dstIOOpFsync, so a single declaration reaches the fd layer and the syscall
+# layer, and a store cannot escape a durability fault by choosing the lower-level call.
+@@ after	func Fdatasync(fd int) (err error) {
+	if err := dstIOFaultSys(dstIOOpFsync, int32(fd), 0); err != nil {
+		return err
+	}
+	defer dstIOEnd()
+@@ after	func Fsync(fd int) (err error) {
+	if err := dstIOFaultSys(dstIOOpFsync, int32(fd), 0); err != nil {
+		return err
+	}
+	defer dstIOEnd()

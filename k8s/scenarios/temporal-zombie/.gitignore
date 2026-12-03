@@ -1,0 +1,2 @@
+# cell.sh renders one driver Job per cell here; those are run artifacts, not manifests.
+driver-*.yaml

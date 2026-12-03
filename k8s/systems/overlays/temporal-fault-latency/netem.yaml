@@ -1,0 +1,34 @@
+# 10 ms on frontend egress only. See kustomization.yaml in this directory for why this specific fault, and why
+# only this traffic.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: temporal-server
+  # Stated explicitly: without it kustomize matches the patch against a cluster-scoped
+  # "StatefulSet.v1.apps/temporal-server.[noNs]" and fails with "no resource matches strategic merge patch".
+  namespace: temporal
+spec:
+  template:
+    spec:
+      containers:
+        - name: netem
+          image: nicolaka/netshoot:v0.13
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              # A three-band prio qdisc: band 4 carries the shaped traffic, everything else passes untouched.
+              tc qdisc add dev eth0 root handle 1: prio bands 4 || true
+              tc qdisc add dev eth0 parent 1:4 handle 40: netem delay 10ms || true
+              for p in 7233 7234 7235 7239; do
+                tc filter add dev eth0 parent 1:0 protocol ip prio 1 flower \
+                  ip_proto tcp src_port $p flowid 1:4 || true
+              done
+              echo "netem: $(tc qdisc show dev eth0 | tr '\n' ' ')"
+              echo "filters: $(tc filter show dev eth0 | grep -c src_port) source ports shaped"
+              sleep infinity
+          securityContext:
+            capabilities: {add: [NET_ADMIN]}
+          resources:
+            requests: {cpu: 10m, memory: 24Mi}
+            limits: {memory: 96Mi}

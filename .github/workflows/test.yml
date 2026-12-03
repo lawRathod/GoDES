@@ -1,0 +1,62 @@
+name: test
+
+on:
+  push:
+    branches: [main, phase-*, phase5-*]
+  pull_request:
+    branches: [main]
+
+# Cancel in-progress runs for the same branch on new pushes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Go test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Install golangci-lint
+        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0
+
+      - name: Overlay
+        run: make overlay
+
+      - name: Format
+        run: make check-format
+
+      - name: Lint
+        run: PATH="$(go env GOPATH)/bin:$PATH" make lint lint-modules
+
+      - name: Build
+        run: make build build-modules
+
+      - name: go vet
+        run: make vet vet-modules
+
+      - name: Unit tests (root and nested modules)
+        env:
+          GOMAXPROCS: 1
+        run: make test-all
+
+      # The bench test files carry build tags; compile them without running the heavy cells.
+      - name: Compile tagged bench code
+        run: make bench-modules
+
+      - name: Integration tests
+        env:
+          GOMAXPROCS: 1
+        run: go test -tags=integration -count=1 -timeout 600s ./...

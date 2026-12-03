@@ -1,0 +1,1285 @@
+{
+  "uid": "consul-raft",
+  "title": "raft \u2014 Consul cluster (hashicorp/raft)",
+  "description": "A typical operational view of a real hashicorp/raft cluster (Consul 1.20.2, k8s/systems/raft): membership, leadership churn, the leader lease, the commit and apply path, the log and its disk, and saturation. Deliberately system-generic -- the bench-finding view is elsewhere.",
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 39,
+  "refresh": "5s",
+  "time": {
+    "from": "now-15m",
+    "to": "now"
+  },
+  "tags": [
+    "raft",
+    "systems"
+  ],
+  "panels": [
+    {
+      "id": 1,
+      "type": "row",
+      "title": "cluster & leadership",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 0
+      },
+      "panels": []
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "leaders now (want exactly 1)",
+      "gridPos": {
+        "h": 5,
+        "w": 6,
+        "x": 0,
+        "y": 1
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              },
+              {
+                "color": "red",
+                "value": 2
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "sum(consul_server_isLeader{namespace=\"raft\"})",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "One raft leader is the healthy number. 0 means no leader; 2+ means two nodes both believe they lead -- the single_leader invariant, and the one a stale lease breaks."
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "server members (want 3)",
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 6,
+        "y": 1
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 3
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "max(consul_members_servers{namespace=\"raft\"})",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Live server agents as serf sees them. A drop to 2 is a lost voter; a rise above 3 is a config change. NB: `raft.peers` is documented but is event-emitted, so it falls out of the endpoint's 60s retention window -- this gauge is the one that stays."
+    },
+    {
+      "id": 4,
+      "type": "stat",
+      "title": "autopilot healthy",
+      "gridPos": {
+        "h": 5,
+        "w": 5,
+        "x": 11,
+        "y": 1
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "color": {
+            "mode": "thresholds"
+          },
+          "thresholds": {
+            "mode": "absolute",
+            "steps": [
+              {
+                "color": "red",
+                "value": null
+              },
+              {
+                "color": "green",
+                "value": 1
+              }
+            ]
+          }
+        },
+        "overrides": []
+      },
+      "options": {
+        "colorMode": "background",
+        "graphMode": "none",
+        "reduceOptions": {
+          "calcs": [
+            "lastNotNull"
+          ],
+          "fields": "",
+          "values": false
+        },
+        "textMode": "auto",
+        "justifyMode": "auto"
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "min(consul_autopilot_healthy{namespace=\"raft\"})",
+          "legendFormat": "",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Consul's own health assessment (serf + raft). 0 while a member is failing the failure tolerance."
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "which pod is leader (1 = leader)",
+      "gridPos": {
+        "h": 5,
+        "w": 8,
+        "x": 16,
+        "y": 1
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_server_isLeader{namespace=\"raft\"}",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "consul_server_isLeader is a real role gauge (verified against the cluster). The raft.state.* family is NOT: those are transition counters, which the churn row below reads."
+    },
+    {
+      "id": 6,
+      "type": "row",
+      "title": "leadership churn (what a racy election looks like)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 8
+      },
+      "panels": []
+    },
+    {
+      "id": 7,
+      "type": "timeseries",
+      "title": "leader transitions / 5m",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(consul_raft_state_leader{namespace=\"raft\"}[5m])",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "raft.state.leader increments every time a node BECOMES leader. A flat line is a stable leader; a sawtooth is a cluster that cannot hold one."
+    },
+    {
+      "id": 8,
+      "type": "timeseries",
+      "title": "election attempts / 5m",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 9
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "increase(consul_raft_state_candidate{namespace=\"raft\"}[5m])",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "raft.state.candidate increments whenever a node starts an election. Every transition should be explained by a restart, a transfer, or a fault you injected -- otherwise it is the system fighting itself."
+    },
+    {
+      "id": 9,
+      "type": "row",
+      "title": "lease and commit path (the signals the bench finding rides on)",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 16
+      },
+      "panels": []
+    },
+    {
+      "id": 10,
+      "type": "timeseries",
+      "title": "leader -> follower last contact (ms) -- the leader lease",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 0,
+        "y": 17
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_leader_lastContact_sum{namespace=\"raft\"} / consul_raft_leader_lastContact_count{namespace=\"raft\"}",
+          "legendFormat": "{{pod}} avg",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_leader_lastContact{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "{{pod}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "The leader's own view of how long since each follower was last contacted -- the quantity hashicorp/raft compares against LeaderLeaseTimeout (500 ms here) before resigning. When this climbs toward 500 ms the leader is about to step down; the follower election timeout (1000 ms) fires later, which is why the lease is the binding constraint."
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "commit latency (ms)",
+      "gridPos": {
+        "h": 8,
+        "w": 12,
+        "x": 12,
+        "y": 17
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_commitTime{namespace=\"raft\",quantile=\"0.5\"}",
+          "legendFormat": "p50",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_commitTime{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Time to commit a new entry to the raft log on the leader. Empty/NaN until the first commit of that kind -- an empty panel is not health."
+    },
+    {
+      "id": 12,
+      "type": "timeseries",
+      "title": "leader disk write: dispatchLog (ms)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 25
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_leader_dispatchLog{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "{{pod}} p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "How long the leader spends writing a batch of entries to its own log before replicating it -- the disk half of commit latency."
+    },
+    {
+      "id": 13,
+      "type": "timeseries",
+      "title": "FSM enqueue / apply (ms)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 25
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_fsm_enqueue{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "enqueue p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_fsm_apply{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "apply p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "A growing enqueue with a flat apply is the FSM falling behind the log: applied index starts trailing (next row)."
+    },
+    {
+      "id": 14,
+      "type": "timeseries",
+      "title": "heartbeat RTT per peer, p99 (ms) -- the lease's raw signal",
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 0,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "label_replace(consul_raft_replication_heartbeat{namespace=\"raft\",quantile=\"0.99\"}, \"peer\", \"$1\", \"peer_id\", \"(.{8}).+\")",
+          "legendFormat": "{{pod}} -> {{peer}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Leader-side heartbeat round-trip per peer. This is the quantity that, when it stops arriving, becomes the lastContact age on the lease panel -- a fault that delays heartbeats shows up here first, before any election."
+    },
+    {
+      "id": 15,
+      "type": "timeseries",
+      "title": "AppendEntries p99 (ms): leader -> peer, and follower processing",
+      "gridPos": {
+        "h": 6,
+        "w": 12,
+        "x": 12,
+        "y": 32
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "ms"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "label_replace(consul_raft_replication_appendEntries_rpc{namespace=\"raft\",quantile=\"0.99\"}, \"peer\", \"$1\", \"peer_id\", \"(.{8}).+\")",
+          "legendFormat": "leader -> {{peer}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_rpc_appendEntries{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "processed on {{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Replication latency on both ends. A leader-side RTT that rises while follower processing stays flat is the network; the reverse is the follower's log write."
+    },
+    {
+      "id": 16,
+      "type": "row",
+      "title": "log, snapshot and disk",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 38
+      },
+      "panels": []
+    },
+    {
+      "id": 17,
+      "type": "timeseries",
+      "title": "apply gap: last_index - applied_index (want 0)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 39
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_last_index{namespace=\"raft\"} - consul_raft_applied_index{namespace=\"raft\"}",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Unapplied entries. A persistent gap means the FSM cannot keep up; a gap that grows on ONE follower only is that follower's problem, not the cluster's."
+    },
+    {
+      "id": 18,
+      "type": "timeseries",
+      "title": "log growth (entries / s)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 39
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(consul_raft_last_index{namespace=\"raft\"}[1m])",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Write rate into the raft log. With the snapshot threshold this is what decides how soon a snapshot (and therefore a possible InstallSnapshot catch-up) happens."
+    },
+    {
+      "id": 19,
+      "type": "timeseries",
+      "title": "snapshot: persist and installSnapshot p99 (ms)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 46
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_snapshot_persist{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "persist p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_rpc_installSnapshot{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "installSnapshot p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "persist is writing a snapshot on this node; installSnapshot is the leader shipping one to a lagging follower. Both empty until such an event happens -- the snapshot-resend finding lives here."
+    },
+    {
+      "id": 20,
+      "type": "timeseries",
+      "title": "WAL writes (entries/s and bytes/s)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 46
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(consul_raft_wal_log_entries_written{namespace=\"raft\"}[1m])",
+          "legendFormat": "entries/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(consul_raft_wal_log_entry_bytes_written{namespace=\"raft\"}[1m])",
+          "legendFormat": "bytes/s",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "The raft log as the WAL sees it. Bytes/s far above entries/s is large values (Consul KV/ACL payloads), not many writes."
+    },
+    {
+      "id": 21,
+      "type": "timeseries",
+      "title": "WAL segments: rotations / min and oldest segment age (s)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 53
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(consul_raft_wal_segment_rotations{namespace=\"raft\"}[5m]) * 60",
+          "legendFormat": "rotations/min",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_wal_last_segment_age_seconds{namespace=\"raft\"}",
+          "legendFormat": "oldest segment age (s)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Segment rotation is the WAL's compaction granularity: a rotation rate that never slows means the log is growing without bound. Age is how long the current segment has been open."
+    },
+    {
+      "id": 22,
+      "type": "timeseries",
+      "title": "log truncations / 5m (head = compaction, tail = conflict)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 53
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(consul_raft_wal_head_truncations{namespace=\"raft\"}[5m]) * 300",
+          "legendFormat": "head",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(consul_raft_wal_tail_truncations{namespace=\"raft\"}[5m]) * 300",
+          "legendFormat": "tail",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Head truncation is the log being compacted behind applied entries (normal). Tail truncation is uncommitted entries thrown away because the leader's log disagreed -- normal on a leader change, a storm otherwise."
+    },
+    {
+      "id": 23,
+      "type": "row",
+      "title": "saturation and resources",
+      "collapsed": false,
+      "gridPos": {
+        "h": 1,
+        "w": 24,
+        "x": 0,
+        "y": 60
+      },
+      "panels": []
+    },
+    {
+      "id": 24,
+      "type": "timeseries",
+      "title": "raft thread saturation p99 (%, main and FSM)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 61
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "percent"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_thread_main_saturation{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "main p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_raft_thread_fsm_saturation{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "fsm p99",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "The single-threaded hot spots. Main saturation is the mechanism from the bench (a retained leader whose commit path is boxed); FSM saturation is the apply path."
+    },
+    {
+      "id": 25,
+      "type": "timeseries",
+      "title": "pod CPU (cores)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 61
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(container_cpu_usage_seconds_total{namespace=\"raft\",container=\"consul\"}[1m])",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "From kubelet cAdvisor at 5s resolution -- bursts shorter than its housekeeping interval are invisible here (k8s/README.md states this gap)."
+    },
+    {
+      "id": 26,
+      "type": "timeseries",
+      "title": "pod working set (MiB)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 68
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short"
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "container_memory_working_set_bytes{namespace=\"raft\",container=\"consul\"} / 1024 / 1024",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "RSS as the kernel accounts it. Consul's FSM holds the whole catalog in memory, so this is the node's real cost."
+    },
+    {
+      "id": 27,
+      "type": "timeseries",
+      "title": "network receive / transmit (bytes/s)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 68
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "rate(container_network_receive_bytes_total{namespace=\"raft\",pod=~\"consul-.*\"}[1m])",
+          "legendFormat": "{{pod}} rx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "rate(container_network_transmit_bytes_total{namespace=\"raft\",pod=~\"consul-.*\"}[1m])",
+          "legendFormat": "{{pod}} tx",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Pod network. The leader carries all client writes; a follower's tx rising with no rx is replication traffic it is receiving."
+    },
+    {
+      "id": 28,
+      "type": "timeseries",
+      "title": "go runtime: goroutines, GC pause p99 (ms)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 0,
+        "y": 75
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_runtime_num_goroutines{namespace=\"raft\"}",
+          "legendFormat": "{{pod}} goroutines",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        },
+        {
+          "refId": "B",
+          "expr": "consul_runtime_gc_pause_ns{namespace=\"raft\",quantile=\"0.99\"}",
+          "legendFormat": "{{pod}} gc p99 (ns)",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "A goroutine count that only grows is a leak; a GC p99 that tracks commit latency is the runtime being charged for the log."
+    },
+    {
+      "id": 29,
+      "type": "timeseries",
+      "title": "snapshot restore duration (ms, gauge)",
+      "gridPos": {
+        "h": 7,
+        "w": 12,
+        "x": 12,
+        "y": 75
+      },
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "fieldConfig": {
+        "defaults": {},
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "expr": "consul_raft_fsm_lastRestoreDuration{namespace=\"raft\"}",
+          "legendFormat": "{{pod}}",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          }
+        }
+      ],
+      "description": "Held since the last restore -- a restart or a leader-shipped snapshot. Non-zero after a restart is expected; it is how long the FSM took to reload."
+    },
+    {
+      "id": 30,
+      "type": "text",
+      "title": "how to read this, and what the metric set cannot see",
+      "gridPos": {
+        "h": 12,
+        "w": 24,
+        "x": 0,
+        "y": 82
+      },
+      "options": {
+        "mode": "markdown",
+        "content": "**One leader, three peers, flat churn.** Those three facts are the whole health story; every other panel explains a\ndeviation from them.\n\n**There is no term gauge, and two raft gauges cannot be relied on.** `consul_server_isLeader` is the real role\ngauge, but `raft.state.*` are **transition counters** (Consul telemetry docs: \"increments whenever a server\nbecomes a leader\") -- they answer *how often*, never *who now*. `raft.peers` and `raft.verify_leader` are\n**event-emitted**: the endpoint reports only what was updated inside `prometheus_retention_time` (60 s here), so\nthey appear during a membership change and then vanish. A panel built on them is green for a minute and empty\nforever after; this dashboard uses `members_servers` and the replication summaries instead. Ground truth:\n\n```\nkubectl -n raft exec consul-0 -- consul info | sed -n '/^raft:/,/^runtime:/p'\n```\n\n`raft.term`, `raft.state`, `raft.last_contact`, `raft.fsm_pending` and `raft.commit_index` are all there. A term\nmove shows up here as an `state_leader` increment plus a gap in lastContact; the number itself comes from\n`consul info`, or from `consul operator raft list-peers` (leader, applied index, trails-leader-by).\n\n**Empty is not healthy.** Latency summaries (`commitTime`, `snapshot.persist`, `dispatchLog`, `fsm.*`) are\nempty/NaN until the first event of that kind is sampled. A blank snapshot panel on a cluster that has taken no\nsnapshot is correct; a blank `commitTime` on a cluster taking writes is not.\n\n**Timings differ from the bench, on purpose.** The bench world is heartbeat 50 ms / election 250 ms / lease\n25 ms; this system runs the library defaults as Consul configures them: 1000 / 1000 / 500 ms. The *shape* of the\nlease finding transfers (the lease fires before the election timeout); the millisecond numbers do not.\n\n**Units.** Raft's own summaries are milliseconds; the `quantile` lines are the agent's reservoir quantiles, not\nPrometheus histograms, so `_sum/_count` averages and `{quantile=\"...\"}` can disagree on a short window.\n"
+      }
+    }
+  ]
+}

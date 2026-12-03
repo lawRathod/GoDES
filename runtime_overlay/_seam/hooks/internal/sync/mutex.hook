@@ -1,0 +1,58 @@
+# internal/sync/mutex.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ replace <<<
+// A Mutex is a mutual exclusion lock.
+//
+// See package [sync.Mutex] documentation.
+type Mutex struct {
+	state int32
+	sema  uint32
+}
+
+>>>
+// runtime_overlay lock-acquisition accounting (ADR-135). The kinds must match
+// the dstLock* constants in runtime/rand.go, and the counter is off unless the
+// seam enables it.
+@@ after	const (
+	dstLockTry     uint32 = 1
+	dstLockContend uint32 = 2
+	dstLockBlock   uint32 = 3
+)
+
+//go:linkname dstLockWait runtime.dstLockWait
+func dstLockWait(addr unsafe.Pointer, kind uint32)
+
+// A Mutex is a mutual exclusion lock.
+//
+// See package [sync.Mutex] documentation.
+type Mutex struct {
+	state int32
+	sema  uint32
+}
+
+const (
+@@ after <<<
+	old := m.state
+	if old&(mutexLocked|mutexStarving) != 0 {
+>>>
+		dstLockWait(unsafe.Pointer(m), dstLockTry)
+@@ after	func (m *Mutex) lockSlow() {
+	dstLockWait(unsafe.Pointer(m), dstLockContend)
+@@ after <<<
+				waitStartTime = runtime_nanotime()
+			}
+>>>
+			dstLockWait(unsafe.Pointer(m), dstLockBlock)
+@@ after	if !atomic.CompareAndSwapInt32(&m.state, old, old|mutexLocked) {
+		dstLockWait(unsafe.Pointer(m), dstLockTry)

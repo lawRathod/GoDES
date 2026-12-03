@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tasqueue-retry-overlap-driver
+  labels:
+    faultlab.dev/scenario: tasqueue-retry-overlap
+spec:
+  backoffLimit: 0
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        faultlab.dev/scenario: tasqueue-retry-overlap
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: driver
+          image: faultlab-tasqueue
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-mode=amplify"
+            - "-redis=redis.tasqueue.svc.cluster.local:6379"
+            - "-worker-metrics=http://tasqueue-worker.tasqueue.svc.cluster.local:2112/metrics"
+            - "-jobs=20"
+            - "-retries=3"
+            - "-timeout-ms=2"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi

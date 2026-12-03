@@ -1,0 +1,164 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: schema
+  namespace: temporal
+  labels: {faultlab.dev/system: temporal}
+spec:
+  backoffLimit: 3
+  template:
+    metadata:
+      labels:
+        app: schema
+        faultlab.dev/system: temporal
+    spec:
+      restartPolicy: OnFailure
+      initContainers:
+        - name: wait-for-postgres
+          image: postgres:16.4-alpine
+          command: [/bin/sh, -c]
+          args:
+            - until pg_isready -h postgres -U temporal -d temporal; do echo "waiting for postgres"; sleep 2; done
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+        - name: schema
+          image: temporalio/admin-tools:1.32.1
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              common="--plugin postgres12 --ep postgres -p 5432 -u temporal --pw temporal"
+              for db in temporal temporal_visibility; do
+                schema=temporal
+                [ "$db" = temporal_visibility ] && schema=visibility
+                temporal-sql-tool $common --quiet --db "$db" setup-schema -v 0.0
+                until temporal-sql-tool $common --db "$db" update-schema -d "/etc/temporal/schema/postgresql/v12/$schema/versioned"; do
+                  echo "schema: retrying update for $db"
+                  sleep 3
+                done
+                echo "schema: $db ready"
+              done
+          resources:
+            requests: {cpu: 50m, memory: 128Mi}
+            limits: {memory: 512Mi}
+      containers:
+        - name: mark-ready
+          image: postgres:16.4-alpine
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              psql -h postgres -U temporal -d temporal -v ON_ERROR_STOP=1 <<'SQL'
+              CREATE TABLE IF NOT EXISTS faultlab_schema_ready (ready_at timestamptz NOT NULL DEFAULT now());
+              INSERT INTO faultlab_schema_ready DEFAULT VALUES;
+              SQL
+              echo "marker written: both stores migrated"
+          env:
+            - {name: PGPASSWORD, value: temporal}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-headless
+  namespace: temporal
+  labels: {faultlab.dev/system: temporal}
+spec:
+  clusterIP: None
+  selector: {app: temporal-server}
+  ports:
+    - {name: membership, port: 6933, targetPort: 6933}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: temporal-frontend
+  namespace: temporal
+  labels: {faultlab.dev/system: temporal}
+spec:
+  type: LoadBalancer
+  selector: {app: temporal-server}
+  ports:
+    - {name: grpc, port: 7233, targetPort: 7233}
+    - {name: metrics, port: 8000, targetPort: 8000}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: temporal-server
+  namespace: temporal
+  labels: {faultlab.dev/system: temporal}
+spec:
+  # StatefulSet, one replica, for the pod name alone: the server config names the pod in two places, and a
+  # Deployment's generated name would make that impossible to write down.
+  serviceName: temporal-headless
+  replicas: 1
+  selector: {matchLabels: {app: temporal-server}}
+  template:
+    metadata:
+      labels:
+        app: temporal-server
+        faultlab.dev/system: temporal
+        faultlab.dev/scenario: temporal
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8000"
+    spec:
+      initContainers:
+        - name: wait-for-schema
+          image: postgres:16.4-alpine
+          command: [/bin/sh, -c]
+          args:
+            - |
+              until psql -h postgres -U temporal -d temporal -tAc \
+                  "select 1 from faultlab_schema_ready limit 1" >/dev/null 2>&1; do
+                echo "waiting for the schema marker (both stores)"
+                sleep 2
+              done
+          env:
+            - {name: PGPASSWORD, value: temporal}
+          resources:
+            requests: {cpu: 10m, memory: 32Mi}
+            limits: {memory: 128Mi}
+      containers:
+        - name: temporal
+          image: temporalio/server:1.32.1
+          command: [/bin/sh, -c]
+          args:
+            - |
+              set -eu
+              sed "s|POD_IP_PLACEHOLDER|$POD_IP|g" /etc/temporal/config/temporal.yaml > /tmp/temporal.yaml
+              export TEMPORAL_SERVER_CONFIG_FILE_PATH=/tmp/temporal.yaml
+              exec /etc/temporal/entrypoint.sh
+          env:
+            # The image's entrypoint uses this to decide both the bind address and the broadcast address.
+            - {name: BIND_ON_IP, value: "0.0.0.0"}
+            - name: POD_IP
+              valueFrom: {fieldRef: {fieldPath: status.podIP}}
+            - {name: TEMPORAL_SERVICES, value: "frontend,history,matching,worker"}
+          ports:
+            - {name: grpc, containerPort: 7233}
+            - {name: http, containerPort: 7243}
+            - {name: history, containerPort: 7234}
+            - {name: matching, containerPort: 7235}
+            - {name: worker, containerPort: 7239}
+            - {name: metrics, containerPort: 8000}
+          volumeMounts:
+            - {name: config, mountPath: /etc/temporal/config, readOnly: true}
+            - {name: dynamicconfig, mountPath: /etc/temporal/config/dynamicconfig, readOnly: true}
+          readinessProbe:
+            tcpSocket: {port: 7233}
+            initialDelaySeconds: 5
+            periodSeconds: 3
+            failureThreshold: 20
+          resources:
+            requests: {cpu: 500m, memory: 1Gi}
+            limits: {memory: 3Gi}
+      volumes:
+        - name: config
+          configMap: {name: temporal-config}
+        - name: dynamicconfig
+          configMap: {name: temporal-dynamicconfig}

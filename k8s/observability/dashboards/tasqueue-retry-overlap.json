@@ -1,0 +1,267 @@
+{
+ "uid": "tasqueue-retry-overlap",
+ "title": "tasqueue \u2014 the retry overlaps its own attempt",
+ "tags": [
+  "tasqueue",
+  "faultlab",
+  "finding"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "1s",
+ "time": {
+  "from": "now-15m",
+  "to": "now"
+ },
+ "editable": false,
+ "graphTooltip": 1,
+ "annotations": {
+  "list": []
+ },
+ "templating": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "row",
+   "title": "The finding \u2014 4 executions of one job, 0 completions",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "id": 2,
+   "type": "text",
+   "title": "What this shows",
+   "gridPos": {
+    "h": 5,
+    "w": 24,
+    "x": 0,
+    "y": 1
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "A per-attempt deadline shorter than the handler's service time does **not** serialize attempts. `execJob` runs the handler on its own goroutine, returns when the deadline fires, and never joins it; `retryJob` re-enqueues immediately, so the retry runs **beside** the attempt it abandoned.\n\n`tasqueue_worker_max_inflight_per_job` is the worker's own high-water mark of concurrent executions of one job id \u2014 the one number a per-job attempt counter cannot show, because the attempt count stays exactly at `MaxRetries+1`. The cost is load without work: `jobs \u00d7 (retries+1)` handler executions and **zero** completions.\n\nVerdict line: `kubectl -n faultlab-tasqueue-retry-overlap logs job/tasqueue-retry-overlap-driver`."
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Max concurrent executions of one job",
+   "description": "tasqueue_worker_max_inflight_per_job (worker, namespace tasqueue). 1 is the serialized baseline; MaxRetries+1 = 4 is the amplification.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 0,
+    "y": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 2
+       },
+       {
+        "color": "red",
+        "value": 2
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "max"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": false,
+     "expr": "max(tasqueue_worker_max_inflight_per_job{namespace=\"tasqueue\"})",
+     "legendFormat": "max in flight"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Handler executions (cumulative)",
+   "description": "tasqueue_worker_attempts_total. Every execution is real work; none of it can complete while the deadline is below the service time.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 8,
+    "y": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "min": 0
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "max"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "value",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": false,
+     "expr": "sum(tasqueue_worker_attempts_total{namespace=\"tasqueue\"})",
+     "legendFormat": "attempts"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Worker restarts",
+   "description": "A restart resets both worker counters. It must be 0, or the overlap reading could belong to an earlier container.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 7,
+    "w": 8,
+    "x": 16,
+    "y": 6
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "min": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "red",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "max"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "none",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": false,
+     "expr": "sum(kube_pod_container_status_restarts_total{namespace=\"tasqueue\"})",
+     "legendFormat": "restarts"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "timeseries",
+   "title": "The amplification, over time",
+   "description": "Attempts climb in steps of retries+1 per job while completions stay at zero; the overlap mark steps up once and holds.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 9,
+    "w": 24,
+    "x": 0,
+    "y": 13
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "lineWidth": 2,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(tasqueue_worker_attempts_total{namespace=\"tasqueue\"})",
+     "legendFormat": "handler executions (cumulative)"
+    },
+    {
+     "refId": "B",
+     "expr": "max(tasqueue_worker_max_inflight_per_job{namespace=\"tasqueue\"})",
+     "legendFormat": "max concurrent per job"
+    }
+   ]
+  }
+ ]
+}

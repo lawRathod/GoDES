@@ -1,0 +1,35 @@
+cff-version: 1.2.0
+message: "If you use GoDES in academic work, please cite the software release and the thesis section it supports."
+type: software
+title: "GoDES: Deterministic, Replayable Discrete-Event Simulation for Go"
+abstract: >-
+  GoDES runs unmodified Go distributed systems on a deterministic virtual clock and a simulated
+  network, with fault planes and a run record, to find and reproduce metastable failures.
+authors:
+  - family-names: Rathod
+    given-names: Prateek
+    affiliation:
+      name: Rheinland-Pfälzische Technische Universität Kaiserslautern-Landau
+version: 0.1.0
+date-released: 2026-12-01
+license: MIT
+repository-code: "https://github.com/lawRathod/GoDES"
+url: "https://github.com/lawRathod/GoDES"
+keywords:
+  - discrete-event simulation
+  - deterministic simulation
+  - metastability
+  - fault injection
+  - distributed systems
+  - Go
+preferred-citation:
+  type: thesis
+  title: "Discrete-Event Simulation for Microservices: Performance and Metastability"
+  authors:
+    - family-names: Rathod
+      given-names: Prateek
+  year: 2026
+  institution:
+    name: Rheinland-Pfälzische Technische Universität Kaiserslautern-Landau
+  department: Department of Computer Science
+  thesis-type: Master's thesis

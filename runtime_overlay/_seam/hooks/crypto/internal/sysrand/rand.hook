@@ -1,0 +1,31 @@
+# crypto/internal/sysrand/rand.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+#
+# PORTABILITY (M5, 2026-10-05): both anchors are single DECLARATION lines present
+# once in go1.25.13 and go1.27.1 alike. Two earlier recipes anchored on upstream
+# COMMENTS -- one of which does not exist in 1.25.13 at all, and another of which
+# gained a trailing paragraph-separator "//" upstream, so injecting after it left
+# an orphan line that gofmt deletes. Comment anchors are unstable in both
+# directions; declaration anchors are not. The documentation that the dropped
+# recipe injected now lives in _seam/base.go, next to the seam it describes.
+
+@@ after	var firstUse atomic.Bool
+
+// schedshowcaseFillRand is [runtime.dstFillRand], pushed via linkname.
+//
+//go:linkname schedshowcaseFillRand runtime.dstFillRand
+func schedshowcaseFillRand(b []byte) bool
+@@ after	func Read(b []byte) {
+	if schedshowcaseFillRand(b) {
+		return
+	}

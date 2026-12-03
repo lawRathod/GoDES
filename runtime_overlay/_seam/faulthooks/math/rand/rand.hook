@@ -1,0 +1,25 @@
+# math/rand/rand.go -- fault-only hooks (applied after _seam/hooks).
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs verbatim to the next marker, so
+# do not put a blank line before one.
+
+@@ before	func NewSource(seed int64) Source {
+// schedshowcaseCollapseSeed is [runtime.dstFaultCollapseSeed], pushed
+// via linkname: package rand cannot call into the runtime directly.
+//
+//go:linkname schedshowcaseCollapseSeed runtime.dstFaultCollapseSeed
+func schedshowcaseCollapseSeed() bool
+
+@@ replace		return newSource(schedshowcaseSeed(seed))
+	seed = schedshowcaseSeed(seed)
+	if schedshowcaseCollapseSeed() {
+		seed = 0
+	}
+	return newSource(seed)
+	return newSource(schedshowcaseSeed(seed))

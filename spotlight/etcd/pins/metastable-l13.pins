@@ -1,0 +1,18 @@
+# L13: the recovery limit cycle (case-study L13, brief-01 2026-11-07).
+#
+# The world: 2 MiB quota, 4 KiB values, a 200-key rotating workload, operators that poll the alarm and then
+# compact -> defrag -> disarm 1 s later, and a T1 trigger of 500 extra writes over a 10 s window at 30 s.
+# Nothing here varies between cells.
+#
+# A cell varies: rate, horizon_ms, burst_writes (and arm, which comes from DST_RETRY, not a pin).
+#
+# Overridable from the environment by the caller: QUOTA -> quota_bytes, POLL -> poll_ms, WIN -> burst_window_ms.
+quota_bytes=1900000
+value_bytes=4096
+workers=8
+operator_delay_ms=1000
+poll_ms=10000
+retry_ms=250
+keys=200
+burst_at_ms=30000
+burst_window_ms=10000

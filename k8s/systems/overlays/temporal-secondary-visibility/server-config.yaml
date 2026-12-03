@@ -1,0 +1,48 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: temporal-server
+  namespace: temporal
+spec:
+  template:
+    spec:
+      containers:
+        - name: temporal
+          args:
+            - |
+              set -eu
+              sed "s|POD_IP_PLACEHOLDER|$POD_IP|g" /etc/temporal/config/temporal.yaml > /tmp/temporal.yaml
+              cat > /tmp/secondary.awk <<'AWK'
+              /^    visibilityStore: visibility$/ {
+                  print
+                  print "    secondaryVisibilityStore: visibility_secondary"
+                  next
+              }
+              /^global:$/ {
+                  print "        visibility_secondary:"
+                  print "            sql:"
+                  print "                pluginName: \"postgres12\""
+                  print "                databaseName: \"temporal_visibility_secondary\""
+                  print "                connectAddr: \"postgres:5432\""
+                  print "                connectProtocol: \"tcp\""
+                  print "                user: \"temporal\""
+                  print "                password: \"temporal\""
+                  print "                maxConns: 5"
+                  print "                maxIdleConns: 5"
+                  print "                maxConnLifetime: \"1h\""
+                  print ""
+              }
+              { print }
+              AWK
+              awk -f /tmp/secondary.awk /tmp/temporal.yaml > /tmp/temporal.secondary.yaml
+              grep -q secondaryVisibilityStore /tmp/temporal.secondary.yaml || {
+                echo "arm: the secondary store was NOT injected; refusing to start" >&2
+                exit 1
+              }
+              [ "$(grep -c '^global:$' /tmp/temporal.secondary.yaml)" = 1 ] || {
+                echo "arm: the injection corrupted the config (global: appears $(grep -c '^global:$' /tmp/temporal.secondary.yaml) times); refusing to start" >&2
+                exit 1
+              }
+              mv /tmp/temporal.secondary.yaml /tmp/temporal.yaml
+              export TEMPORAL_SERVER_CONFIG_FILE_PATH=/tmp/temporal.yaml
+              exec /etc/temporal/entrypoint.sh

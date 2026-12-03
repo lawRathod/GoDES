@@ -1,0 +1,41 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tasqueue-observer
+  labels:
+    faultlab.dev/scenario: tasqueue-unknown-task
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tasqueue-observer
+  template:
+    metadata:
+      labels:
+        faultlab.dev/scenario: tasqueue-unknown-task
+        app.kubernetes.io/name: tasqueue-observer
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "2112"
+    spec:
+      containers:
+        - name: observer
+          image: faultlab-tasqueue        # the exact tag is set by kustomization.yaml's images: block
+          imagePullPolicy: IfNotPresent
+          args: ["-mode=observe", "-redis=redis.tasqueue.svc.cluster.local:6379"]
+          ports:
+            - name: metrics
+              containerPort: 2112
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 20m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi

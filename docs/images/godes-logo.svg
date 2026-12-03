@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" role="img" aria-label="GoDES logo">
+  <rect width="128" height="128" rx="24" fill="#1f2a44"/>
+  <!-- clock -->
+  <circle cx="64" cy="64" r="34" fill="none" stroke="#8fb8ff" stroke-width="6"/>
+  <path d="M64 42v24l16 10" fill="none" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+  <!-- event nodes -->
+  <circle cx="24" cy="30" r="7" fill="#ffb454"/>
+  <circle cx="104" cy="36" r="7" fill="#59d49b"/>
+  <circle cx="100" cy="100" r="7" fill="#ff7a90"/>
+  <path d="M30 35l20 14M98 41L80 54M96 94L76 78" stroke="#8fb8ff" stroke-width="3" stroke-linecap="round"/>
+</svg>

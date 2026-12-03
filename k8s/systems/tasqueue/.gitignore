@@ -1,0 +1,2 @@
+# The host-built binary that build.sh packages; the image is rebuilt from the worktree, never committed.
+faultlab-tasqueue

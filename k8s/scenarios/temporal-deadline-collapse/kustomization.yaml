@@ -1,0 +1,31 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: faultlab-temporal-deadline-collapse
+resources:
+  - namespace.yaml
+  - job.yaml
+configMapGenerator:
+  - name: driver-env
+    literals:
+      - TEMPORAL_HOSTPORT=temporal-frontend.temporal.svc.cluster.local:7233
+      - TASK_QUEUE=rho11
+      - RUN_S=20
+      - RATE_PER_SEC=18
+      - ACTIVITY_MS=200
+      - S2S_MS=0
+      - S2C_MS=30000
+      - OUTAGE_AT_S=5
+      - OUTAGE_S=15
+      - ACTIVITY_SLOTS=5
+      - BOOST_SLOTS=0
+      - POLLERS=4
+      - WF_RETRY=
+      - R2_ATTEMPTS=0
+      - R2_SLEEP_MS=0
+      - CLIENT_RETRIES=0
+      - CLIENT_RETRY_BACKOFF_MS=0
+      - WFT_TIMEOUT_MS=10000
+      - DRAIN_S=150
+images:
+  - name: faultlab-temporal-s2s
+    newTag: "8"

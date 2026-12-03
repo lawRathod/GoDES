@@ -1,0 +1,203 @@
+package temporal
+
+import (
+	"testing"
+
+	"github.com/lawRathod/GoDES/core"
+)
+
+// TestConfigStringIgnoresMapOrder pins the world's identity: the same world rendered
+// twice must be one string, whatever order its dynamic config map iterates in.
+func TestConfigStringIgnoresMapOrder(t *testing.T) {
+	a := Config{EveryMs: 50, ActivityMs: 25, OpsPerWorkflow: 2, DynamicConfig: map[string]any{
+		"matching.numTaskqueueReadPartitions": 1,
+		"matching.backlogNegligibleAge":       "1h",
+	}}
+	b := Config{EveryMs: 50, ActivityMs: 25, OpsPerWorkflow: 2, DynamicConfig: map[string]any{
+		"matching.backlogNegligibleAge":       "1h",
+		"matching.numTaskqueueReadPartitions": 1,
+	}}
+	for i := 0; i < 5; i++ {
+		if a.String() != b.String() {
+			t.Fatalf("run %d: same world, two identities:\n  %s\n  %s", i, a.String(), b.String())
+		}
+	}
+}
+
+func TestPinnedWorldChangesIdentity(t *testing.T) {
+	every := int64(7)
+	workload := "charge"
+	pinned := SampleConfig(1)
+	pinned.Pins = Pins{EveryMs: &every, Workload: &workload}
+	pinned = pinned.WithPins()
+
+	if pinned.EveryMs != every {
+		t.Fatalf("pinned every_ms = %d, want %d", pinned.EveryMs, every)
+	}
+	if pinned.Workload != workload {
+		t.Fatalf("pinned workload = %q, want %q", pinned.Workload, workload)
+	}
+	if drawn := SampleConfig(1).String(); drawn == pinned.String() {
+		t.Fatalf("a pinned world has the drawn world's identity: %s", drawn)
+	}
+	if want := "pinned=workload,every_ms"; !contains(pinned.String(), want) {
+		t.Fatalf("identity %q does not name the pins %q", pinned.String(), want)
+	}
+}
+
+// TestWorkloadRegistryIsDrawable pins the registry's contract: every name resolves, and the
+// draw can only ever return a name the bench can actually run.
+func TestWorkloadRegistryIsDrawable(t *testing.T) {
+	names := workloadNames()
+	if len(names) < 4 {
+		t.Fatalf("registry has %d behaviours (%v), want the four the bench ships", len(names), names)
+	}
+	for _, name := range names {
+		w, ok := lookupWorkload(name)
+		if !ok || w.Workflow == nil || w.Register == nil || w.Args == nil {
+			t.Fatalf("workload %q is not runnable: %+v", name, w)
+		}
+	}
+	for seed := int64(1); seed <= 12; seed++ {
+		cfg := SampleConfig(seed)
+		if err := cfg.Validate(); err != nil {
+			t.Fatalf("seed %d drew an unrunnable world: %v", seed, err)
+		}
+	}
+}
+
+// TestUnknownWorkloadRefused pins the failure mode: a pinned world naming a behaviour this
+// bench does not have must be refused, not registered as nothing and reported as quiet.
+func TestUnknownWorkloadRefused(t *testing.T) {
+	cfg := SampleConfig(1)
+	cfg.Workload = "does-not-exist"
+	if err := cfg.Validate(); err == nil {
+		t.Fatalf("unknown workload %q was accepted", cfg.Workload)
+	}
+}
+
+// TestSampleConfigDeterministic pins the seed contract: the same seed draws the same
+// world five times over, and different seeds do not all draw the same one.
+func TestSampleConfigDeterministic(t *testing.T) {
+	want := SampleConfig(7).String()
+	for i := 0; i < 5; i++ {
+		if got := SampleConfig(7).String(); got != want {
+			t.Fatalf("run %d: seed 7 drew %q, first draw was %q", i, got, want)
+		}
+	}
+	distinct := map[string]bool{}
+	for seed := int64(1); seed <= 12; seed++ {
+		distinct[SampleConfig(seed).String()] = true
+	}
+	if len(distinct) < 3 {
+		t.Fatalf("12 seeds drew only %d distinct worlds: the seed barely selects anything", len(distinct))
+	}
+}
+
+func TestGenerateProgramHonoursVocabulary(t *testing.T) {
+	r := core.NewSubstreamRNG(1, "temporal.test.program")
+	prog := generateProgram(r, []OpKind{OpActivity}, 20, 10)
+	for i, op := range prog {
+		if op.Kind != OpActivity {
+			t.Fatalf("op %d has kind %q, vocabulary was activity only", i, op.Kind)
+		}
+	}
+}
+
+// TestGenerateProgramDeterministic pins the per-workflow substream: the same workflow
+// index draws the same program, so a found trace replays exactly.
+func TestGenerateProgramDeterministic(t *testing.T) {
+	draw := func() []Op {
+		return generateProgram(core.NewSubstreamRNG(9, "temporal.program.3"), AllKinds(), 4, 25)
+	}
+	want := draw()
+	for i := 0; i < 5; i++ {
+		got := draw()
+		if len(got) != len(want) {
+			t.Fatalf("run %d: %d ops, first draw had %d", i, len(got), len(want))
+		}
+		for j := range want {
+			if got[j] != want[j] {
+				t.Fatalf("run %d: op %d = %+v, first draw had %+v", i, j, got[j], want[j])
+			}
+		}
+	}
+}
+
+// TestSpacingStaysWithinItsBand pins the jitter contract: arrivals are the world's
+// cadence plus up to half again, never zero and never unbounded.
+func TestSpacingStaysWithinItsBand(t *testing.T) {
+	r := core.NewSubstreamRNG(2, "temporal.test.arrival")
+	for i := 0; i < 100; i++ {
+		got := spacingMs(r, 50, ArrivalConst)
+		if got < 25 || got >= 75 {
+			t.Fatalf("draw %d: spacing %dms outside [25,75) for every_ms=50", i, got)
+		}
+	}
+	if got := spacingMs(r, 0, ArrivalConst); got <= 0 {
+		t.Fatalf("zero cadence produced spacing %d, which would spin", got)
+	}
+}
+
+func TestPoissonGapsAreSeededAndKeepTheirMean(t *testing.T) {
+	draw := func() []int64 {
+		r := core.NewSubstreamRNG(7, "temporal.arrival")
+		out := make([]int64, 20_000)
+		for i := range out {
+			out[i] = spacingMs(r, 100, ArrivalPoisson)
+		}
+		return out
+	}
+	a, b := draw(), draw()
+	if hashInt64s(a) != hashInt64s(b) {
+		t.Fatalf("one seed drew two gap sequences: %s vs %s", hashInt64s(a), hashInt64s(b))
+	}
+	var sum int64
+	for _, g := range a {
+		if g < 1 {
+			t.Fatalf("gap %d is below the 1ms floor", g)
+		}
+		sum += g
+	}
+	if mean := float64(sum) / float64(len(a)); mean < 96 || mean > 104 {
+		t.Fatalf("mean gap %.1fms is not the 100ms cadence", mean)
+	}
+	if hashInt64s(a) == hashInt64s(make([]int64, 20_000)) {
+		t.Fatal("poisson gaps hash like a degenerate sequence")
+	}
+}
+
+// TestBaseConfigFixedPorts pins the addresses the seam and the client target all have to agree on.
+func TestBaseConfigFixedPorts(t *testing.T) {
+	spec, err := storeDSN(1, false, "test")
+	if err != nil {
+		t.Fatalf("store spec: %v", err)
+	}
+	base := buildBaseConfig(1, spec, defaultHistoryShards, false)
+	for name, want := range map[string]int{
+		"frontend": 7233,
+		"history":  7234,
+		"matching": 7235,
+	} {
+		svc, ok := base.Services[name]
+		if !ok {
+			t.Fatalf("%s service missing from the server config", name)
+		}
+		if got := svc.RPC.GRPCPort; got != want {
+			t.Fatalf("%s port = %d, want %d", name, got, want)
+		}
+	}
+	if FrontendTarget != "passthrough:///127.0.0.1:7233" {
+		t.Fatalf("client target = %q, want the frontend's passthrough address", FrontendTarget)
+	}
+}
+
+// contains is a local substring check, so the test does not import strings for one call.
+func contains(s, sub string) bool {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}

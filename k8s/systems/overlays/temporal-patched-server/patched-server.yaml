@@ -1,0 +1,21 @@
+# Bind-mount the escape-free server binary over the image's own. A single-file mount via subPath, so the rest
+# of /usr/local/bin is untouched and the image is otherwise exactly the pinned production one.
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: temporal-server
+  namespace: temporal
+spec:
+  template:
+    spec:
+      containers:
+        - name: temporal
+          volumeMounts:
+            - name: patched-server
+              mountPath: /usr/local/bin/temporal-server
+              subPath: temporal-server
+      volumes:
+        - name: patched-server
+          hostPath:
+            path: /var/tmp/godes
+            type: Directory

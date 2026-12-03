@@ -1,0 +1,428 @@
+{
+ "uid": "tasqueue-unknown-task",
+ "title": "tasqueue \u2014 the unregistered-task drop",
+ "tags": [
+  "tasqueue",
+  "faultlab",
+  "finding"
+ ],
+ "timezone": "browser",
+ "schemaVersion": 39,
+ "version": 1,
+ "refresh": "1s",
+ "time": {
+  "from": "now-15m",
+  "to": "now"
+ },
+ "editable": false,
+ "graphTooltip": 1,
+ "annotations": {
+  "list": []
+ },
+ "templating": {
+  "list": []
+ },
+ "panels": [
+  {
+   "id": 1,
+   "type": "row",
+   "title": "The finding \u2014 six in, five out, one in no bucket",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 0
+   }
+  },
+  {
+   "id": 2,
+   "type": "text",
+   "title": "What this shows",
+   "description": "",
+   "gridPos": {
+    "h": 4,
+    "w": 24,
+    "x": 0,
+    "y": 1
+   },
+   "options": {
+    "mode": "markdown",
+    "content": "A job whose task name the worker does not register is popped from the broker and **discarded**: `Server.process` logs `handler not found` and `continue`s (`server.go:328-332`, v2.3.0), with no retry, no failure row, and no requeue. The message is already gone (`BLPop` removes it).\n\n`tasqueue_demo_vanished` is computed by a **client** (submitted \u2212 terminal \u2212 pending over the ids it submitted), because nothing in the library reports the condition. A queue that drains to zero while this stays above zero is the whole finding.\n\nVerdict line: `kubectl -n faultlab-tasqueue-unknown-task logs job/tasqueue-unknown-task-driver`."
+   }
+  },
+  {
+   "id": 3,
+   "type": "stat",
+   "title": "Vanished \u2014 accepted and in no bucket",
+   "description": "tasqueue_demo_vanished (client-side; the library has no such counter)",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 6,
+    "x": 0,
+    "y": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       },
+       {
+        "color": "orange",
+        "value": 1
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": true,
+     "expr": "max(tasqueue_demo_vanished{finding=\"tasqueue-unknown-task\"})"
+    }
+   ]
+  },
+  {
+   "id": 4,
+   "type": "stat",
+   "title": "Submitted",
+   "description": "tasqueue_demo_submitted",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 6,
+    "x": 6,
+    "y": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": true,
+     "expr": "max(tasqueue_demo_submitted{finding=\"tasqueue-unknown-task\"})"
+    }
+   ]
+  },
+  {
+   "id": 5,
+   "type": "stat",
+   "title": "Terminal (success + failed)",
+   "description": "tasqueue_demo_terminal",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 6,
+    "x": 12,
+    "y": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": true,
+     "expr": "max(tasqueue_demo_terminal{finding=\"tasqueue-unknown-task\"})"
+    }
+   ]
+  },
+  {
+   "id": 6,
+   "type": "stat",
+   "title": "Pending in the broker",
+   "description": "tasqueue_demo_pending",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 6,
+    "w": 6,
+    "x": 18,
+    "y": 5
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "none",
+     "decimals": 0,
+     "thresholds": {
+      "mode": "absolute",
+      "steps": [
+       {
+        "color": "green",
+        "value": null
+       }
+      ]
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "reduceOptions": {
+     "calcs": [
+      "lastNotNull"
+     ],
+     "fields": "",
+     "values": false
+    },
+    "colorMode": "background",
+    "graphMode": "area",
+    "textMode": "value_and_name"
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "instant": true,
+     "expr": "max(tasqueue_demo_pending{finding=\"tasqueue-unknown-task\"})"
+    }
+   ]
+  },
+  {
+   "id": 7,
+   "type": "timeseries",
+   "title": "The gap, over time",
+   "description": "submitted vs terminal vs pending vs vanished. The queue reaching 0 is not completion: vanished never returns to 0.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 24,
+    "x": 0,
+    "y": 11
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "lineWidth": 2,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(tasqueue_demo_submitted{finding=\"tasqueue-unknown-task\"})",
+     "legendFormat": "submitted"
+    },
+    {
+     "refId": "B",
+     "expr": "sum(tasqueue_demo_terminal{finding=\"tasqueue-unknown-task\"})",
+     "legendFormat": "terminal"
+    },
+    {
+     "refId": "C",
+     "expr": "sum(tasqueue_demo_pending{finding=\"tasqueue-unknown-task\"})",
+     "legendFormat": "pending"
+    },
+    {
+     "refId": "D",
+     "expr": "sum(tasqueue_demo_vanished{finding=\"tasqueue-unknown-task\"})",
+     "legendFormat": "vanished"
+    }
+   ]
+  },
+  {
+   "id": 8,
+   "type": "row",
+   "title": "The worker \u2014 what a plain consumer of this library reports",
+   "collapsed": false,
+   "gridPos": {
+    "h": 1,
+    "w": 24,
+    "x": 0,
+    "y": 19
+   }
+  },
+  {
+   "id": 9,
+   "type": "timeseries",
+   "title": "Handler entries (worker's own counter, cumulative)",
+   "description": "tasqueue_worker_attempts_total: cumulative handler entries since the worker started, so it reads N\u00d75 after N attempts against a worker that has not restarted. The run-scoped comparison is the driver's verdict line (5 of 6); this panel's job is to show that the counter exists and that the worker is doing work while a job is missing.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 0,
+    "y": 20
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "lineWidth": 2,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(tasqueue_worker_attempts_total{namespace=\"tasqueue\"})",
+     "legendFormat": "cumulative handler entries"
+    }
+   ]
+  },
+  {
+   "id": 10,
+   "type": "timeseries",
+   "title": "Worker pod restarts",
+   "description": "kube-state-metrics: a restart would explain a gap, and a worker that crash-looped on startup (measured once, before RegisterTask was retried) must not be counted as the finding. Expected 0 on a fresh apply.",
+   "datasource": {
+    "type": "prometheus",
+    "uid": "prometheus"
+   },
+   "gridPos": {
+    "h": 8,
+    "w": 12,
+    "x": 12,
+    "y": 20
+   },
+   "fieldConfig": {
+    "defaults": {
+     "unit": "short",
+     "min": 0,
+     "custom": {
+      "fillOpacity": 8,
+      "lineWidth": 2,
+      "showPoints": "never"
+     }
+    },
+    "overrides": []
+   },
+   "options": {
+    "legend": {
+     "displayMode": "list",
+     "placement": "bottom",
+     "showLegend": true
+    },
+    "tooltip": {
+     "mode": "multi",
+     "sort": "none"
+    }
+   },
+   "targets": [
+    {
+     "refId": "A",
+     "expr": "sum(kube_pod_container_status_restarts_total{namespace=\"tasqueue\"})",
+     "legendFormat": "restarts"
+    }
+   ]
+  }
+ ]
+}

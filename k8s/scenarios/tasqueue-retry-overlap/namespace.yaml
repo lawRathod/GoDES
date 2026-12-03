@@ -1,0 +1,9 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: faultlab-tasqueue-retry-overlap
+  labels:
+    faultlab.dev/scenario: tasqueue-retry-overlap
+    # realistic: a per-job deadline shorter than the handler's real service time is an ordinary configuration
+    # mistake (the timeout is set from a p99 that the deployment later outgrows), and no fault is injected.
+    faultlab.dev/evidence-class: realistic

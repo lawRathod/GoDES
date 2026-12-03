@@ -1,0 +1,102 @@
+log:
+    stdout: true
+    level: info
+
+persistence:
+    # 4 shards, the template's default. Shard count is fixed for the life of a cluster, so it is stated
+    # rather than inherited.
+    numHistoryShards: 4
+    defaultStore: default
+    visibilityStore: visibility
+    datastores:
+        default:
+            sql:
+                pluginName: "postgres12"
+                databaseName: "temporal"
+                connectAddr: "postgres:5432"
+                connectProtocol: "tcp"
+                user: "temporal"
+                password: "temporal"
+                maxConns: 5
+                maxIdleConns: 5
+                maxConnLifetime: "1h"
+        visibility:
+            sql:
+                pluginName: "postgres12"
+                databaseName: "temporal_visibility"
+                connectAddr: "postgres:5432"
+                connectProtocol: "tcp"
+                user: "temporal"
+                password: "temporal"
+                maxConns: 5
+                maxIdleConns: 5
+                maxConnLifetime: "1h"
+
+global:
+    membership:
+        maxJoinDuration: 30s
+        broadcastAddress: "POD_IP_PLACEHOLDER"
+    pprof:
+        port: 0
+    # Temporal's own Prometheus endpoint. This is what the lab's annotation-based scrape finds, at the port
+    # declared in the server pod's `prometheus.io/port`.
+    metrics:
+        prometheus:
+            timerType: histogram
+            listenAddress: "0.0.0.0:8000"
+    authorization:
+        jwtKeyProvider:
+            keySourceURIs: []
+        permissionsClaimName: permissions
+
+services:
+    frontend:
+        rpc:
+            grpcPort: 7233
+            membershipPort: 6933
+            bindOnIP: "0.0.0.0"
+            httpPort: 7243
+
+    matching:
+        rpc:
+            grpcPort: 7235
+            membershipPort: 6935
+            bindOnIP: "0.0.0.0"
+
+    history:
+        rpc:
+            grpcPort: 7234
+            membershipPort: 6934
+            bindOnIP: "0.0.0.0"
+
+    worker:
+        rpc:
+            grpcPort: 7239
+            membershipPort: 6939
+            bindOnIP: "0.0.0.0"
+
+clusterMetadata:
+    enableGlobalNamespace: false
+    failoverVersionIncrement: 10
+    masterClusterName: "active"
+    currentClusterName: "active"
+    clusterInformation:
+        active:
+            enabled: true
+            initialFailoverVersion: 1
+            rpcName: "frontend"
+            rpcAddress: "POD_IP_PLACEHOLDER:7233"
+            httpAddress: "POD_IP_PLACEHOLDER:7243"
+
+dcRedirectionPolicy:
+    policy: "noop"
+
+archival:
+    history:
+        state: "disabled"
+    visibility:
+        state: "disabled"
+
+dynamicConfigClient:
+    filepath: "/etc/temporal/config/dynamicconfig/dynamic.yaml"
+    pollInterval: "5s"

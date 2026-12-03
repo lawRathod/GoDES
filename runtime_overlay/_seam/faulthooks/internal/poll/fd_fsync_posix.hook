@@ -1,0 +1,14 @@
+# internal/poll/fd_fsync_posix.go
+#
+# Fsync is its own site rather than part of the write path: durability is where a slow or failing
+# disk shows up first, and a bench that scales write latency but not fsync would be measuring the
+# wrong thing.
+#
+# The mark is held for the WHOLE call (defer), not just the dispatch: the body then calls
+# syscall.Fsync, whose hook and the Syscall6 trap hook would otherwise charge the same operation
+# again. Measured: a 20 ms dose cost 40 virtual ms for four concurrent fsyncs through os.
+@@ after	func (fd *FD) Fsync() error {
+	if err := dstIOBegin(dstIOOpFsync, int32(fd.Sysfd), 0, false); err != nil {
+		return err
+	}
+	defer dstIOEnd()

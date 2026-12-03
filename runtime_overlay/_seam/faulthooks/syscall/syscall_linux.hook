@@ -1,0 +1,17 @@
+# syscall/syscall_linux.go
+#
+# THE FUNNEL. Every raw syscall in the process crosses Syscall or Syscall6 here, whoever issued it:
+# package os arrives via internal/poll (already hooked), engines like bbolt call syscall.Fdatasync
+# (already hooked), and a pure-Go database port -- modernc's SQLite, i.e. Temporal's store -- arrives
+# as ___syscall_cp -> golang.org/x/sys/unix.Syscall6 -> syscall.Syscall6, bypassing both wrappers.
+#
+# Both functions are //go:nosplit and call runtime_entersyscall() BEFORE the trap, which decides where
+# a charge may go: the hook runs first, while the goroutine still holds its P, because a goroutine
+# inside entersyscall cannot park and a virtual sleep needs a park. This is the experiment that says
+# whether injecting here links at all (nosplit callers) and whether a virtual delay charges.
+@@ after	func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {
+	// Count only (see dstTrapHook): this frame is nosplit, so nothing here may park or allocate.
+	_ = dstTrapHook(trap, a1)
+@@ after	func Syscall6(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err Errno) {
+	// Count only (see dstTrapHook): this frame is nosplit, so nothing here may park or allocate.
+	_ = dstTrapHook(trap, a1)

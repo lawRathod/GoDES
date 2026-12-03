@@ -1,0 +1,26 @@
+# net/dial.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block when
+# one line is not unique. A block runs to the next marker; do not separate
+# blocks with blank lines (a blank line would become part of the block).
+#
+# Both sites pass the caller's context through: a simulated dial must still
+# honour a deadline, or the seam would change program behaviour rather than
+# transport. Both return the hook's error when ok is true, so a simulated
+# endpoint that does not exist fails as a transport error instead of falling back
+# to a real socket.
+@@ after	func (d *Dialer) DialContext(ctx context.Context, network, address string) (Conn, error) {
+	if c, err, ok := dstNetDialHook(ctx, network, address); ok {
+		return c, err
+	}
+@@ after	func (lc *ListenConfig) Listen(ctx context.Context, network, address string) (Listener, error) {
+	if l, err, ok := dstNetListenHook(ctx, network, address); ok {
+		return l, err
+	}

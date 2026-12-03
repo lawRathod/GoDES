@@ -1,0 +1,17 @@
+# T1 at a 16 MiB quota: the brief-02 ladder (experiments/metastable/cell2.sh).
+#
+# Same trigger and workload as metastable-t1-2mib.pins, but the quota sits ABOVE the plateau: the no-trigger
+# control never refuses, so whatever a cell shows is caused by the trigger and the client's queue shape
+# (queue_cap: -1 open loop, 0 unbounded, >0 bounded), not by a quota that was going to close anyway.
+#
+# A cell varies: rate, arm, burst_writes, queue_cap. Everything else is this file. Auto-compaction (2 s) stays
+# an environment knob (DST_AUTOCOMPACT) until the arms are re-measured, because moving it would be a change
+# to a measured world rather than a change to where the world is written down.
+#   spotlight/etcd/experiments/metastable/brief02.sh 20
+#
+# Overridable from the environment by the caller: DST_QUOTA -> quota_bytes.
+quota_bytes=16777216
+operator_delay_ms=1000
+keys=20
+burst_at_ms=120000
+horizon_ms=300000

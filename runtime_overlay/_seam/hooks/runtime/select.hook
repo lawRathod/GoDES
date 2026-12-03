@@ -1,0 +1,22 @@
+# runtime/select.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; do not put a comment or a
+# blank line between two blocks — it becomes part of the previous block, which is how the
+# first version of the adoption recipe injected its own comments into select.go.
+#
+# ADOPTION (ADR-140): allSynctest (a few lines below the second block) decides the park
+# reason, and it is false if ANY case's channel has no bubble — which is how a package-init
+# channel freezes a bubble's clock. Adopting the case's channel before that computation makes
+# the select idle when the goroutine is in a bubble.
+@@ replace			j := cheaprandn(uint32(norder + 1))
+		j := dstRandn(dstSiteSelect, uint32(norder+1))
+@@ before			if cas.c.bubble != nil {
+		dstAdopt(&cas.c.bubble)

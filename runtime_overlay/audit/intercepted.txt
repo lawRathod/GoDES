@@ -1,0 +1,7 @@
+# Functions / states the runtime_overlay seam intercepts, and why the rest is inert.
+rand            # funnel: math/rand, math/rand/v2, hash/maphash, sync.Pool
+cheaprand       # funnel: covers cheaprandn and every caller that used it
+cheaprandn
+nanotime        # virtualised inside bubbles, incl. the g0 fallback
+cheaprand64     # now routed via dstCheapRandU64 (state mp.cheaprand64)
+cheaprandu64

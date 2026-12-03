@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: tasqueue-unknown-task-driver
+  labels:
+    faultlab.dev/scenario: tasqueue-unknown-task
+spec:
+  backoffLimit: 0            # one attempt: a retry would mask a race we are here to measure
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        faultlab.dev/scenario: tasqueue-unknown-task
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: driver
+          image: faultlab-tasqueue        # the exact tag is set by kustomization.yaml's images: block
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-mode=driver"
+            - "-redis=redis.tasqueue.svc.cluster.local:6379"
+            - "-jobs=6"
+            - "-unroutable=1"
+            - "-settle=60s"
+            - "-permanence=10s"
+          resources:
+            requests:
+              cpu: 20m
+              memory: 24Mi
+            limits:
+              cpu: 200m
+              memory: 96Mi

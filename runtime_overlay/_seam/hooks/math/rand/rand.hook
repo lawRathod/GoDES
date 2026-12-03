@@ -1,0 +1,25 @@
+# math/rand/rand.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ after	// The returned [Source] implements [Source64].
+// schedshowcaseSeed is [runtime.dstPrivateSeed], pushed via linkname.
+//
+//go:linkname schedshowcaseSeed runtime.dstPrivateSeed
+func schedshowcaseSeed(seed int64) int64
+
+@@ replace		return newSource(seed)
+	// Under a simulation the seed is derived from the calling goroutine's
+	// stream, so a generator seeded from the clock is reproducible too. With
+	// the seam off this is the identity, and a deliberate fixed seed is
+	// preserved.
+	return newSource(schedshowcaseSeed(seed))

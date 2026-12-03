@@ -1,0 +1,11 @@
+# World G of the etcd case study: a fixed 200-key set overwritten with 256 B values,
+# no compaction. Use for the cost-per-write and t_latch cells.
+# Cell axis: quota_bytes (and every_ms for the arrival rate). Everything else is this file.
+#   GODES_EXPERIMENT=churn ./scripts/bench.sh etcd -seed 1 \
+#     -pinfile spotlight/etcd/pins/thesis-churn-g.pins -pin quota_bytes=2097152 -pin every_ms=2
+keys=200
+value_bytes=256
+over=120
+quota_bytes=0
+sample_every=200
+every_ms=0

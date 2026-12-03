@@ -1,0 +1,18 @@
+version: "2"
+
+linters:
+  exclusions:
+    rules:
+      # Test helpers close and clean up best-effort; a failed Close there is not a product bug.
+      - path: '_test\.go'
+        linters:
+          - errcheck
+      # The command tools and the spotlight benches are experiment drivers: they
+      # print to stdout, read wall-clock time and ignore close errors on purpose.
+      # Their own tests are the gate.
+      - path: '(^|/)(cmd|spotlight)/'
+        linters:
+          - errcheck
+          - staticcheck
+          - unused
+          - ineffassign

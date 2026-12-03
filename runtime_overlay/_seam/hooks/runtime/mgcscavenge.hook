@@ -1,0 +1,34 @@
+# runtime/mgcscavenge.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ after	func (s *scavengerState) ready() {
+	if dstActive() {
+		// sysmon polls sysmonWake on its own wall-clock timer; letting it
+		// inject the scavenger makes the run queue host-time dependent.
+		return
+	}
+@@ after	func (s *scavengerState) wake() {
+	if dstActive() {
+		return
+	}
+@@ after		c <- 1
+	if dstActive() {
+		// The scavenger's wakeups are driven by real mapped memory
+		// (mappedReady / RSS) plus sysmon's wall-clock poll, so it injects
+		// host-time-dependent ready events into an otherwise pinned schedule.
+		// A simulation run blocks it for good: select{} with no cases is
+		// durably blocked (waitReasonSelectNoCases), so the bubble still
+		// reaches quiescence, and leaving parked false keeps scavenge.wake
+		// from injecting it back into the run queue.
+		select {}
+	}

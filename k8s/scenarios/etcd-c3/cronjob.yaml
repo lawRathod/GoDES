@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: etcd-defrag
+  namespace: faultlab-etcd-c3
+  labels:
+    faultlab.dev/scenario: etcd-c3
+spec:
+  schedule: "*/1 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 20
+  failedJobsHistoryLimit: 10
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: etcd-defrag
+              image: ghcr.io/ahrtr/etcd-defrag:latest
+              imagePullPolicy: IfNotPresent
+              args:
+                - "--endpoints=http://etcd-0.etcd.faultlab-etcd-c3.svc.cluster.local:2379,http://etcd-1.etcd.faultlab-etcd-c3.svc.cluster.local:2379,http://etcd-2.etcd.faultlab-etcd-c3.svc.cluster.local:2379"
+                - "--etcd-storage-quota-bytes=2200000"
+                - "--defrag-rule=dbQuotaUsage > 0.8"
+                - "--auto-disalarm"
+                - "--disalarm-threshold=0.9"
+              resources:
+                requests: {cpu: 100m, memory: 64Mi}
+                limits: {memory: 256Mi}

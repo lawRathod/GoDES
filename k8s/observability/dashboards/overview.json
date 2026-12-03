@@ -1,0 +1,57 @@
+{
+  "uid": "faultlab-overview",
+  "title": "faultlab overview",
+  "description": "Is the instrument healthy? One glance, before reading any scenario. If targets are down here, every scenario verdict below is meaningless.",
+  "timezone": "browser",
+  "editable": true,
+  "schemaVersion": 39,
+  "refresh": "2s",
+  "time": { "from": "now-5m", "to": "now" },
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "scrape targets up (by job)",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0, "max": 2 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "up", "legendFormat": "{{job}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "scraped scenarios (by finding label)",
+      "description": "A scenario appears here only once its pods declare prometheus.io/scrape. An absent finding means no data was collected for it -- absence is not a clean result.",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "min": 0 }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "up{finding!=\"\"}", "legendFormat": "{{finding}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "scrape duration (s)",
+      "description": "At a 1s scrape interval this must stay well under 1s, or Prometheus starts missing the interesting seconds.",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 8 },
+      "datasource": { "type": "prometheus", "uid": "prometheus" },
+      "fieldConfig": { "defaults": { "unit": "s" }, "overrides": [] },
+      "targets": [
+        { "refId": "A", "expr": "scrape_duration_seconds", "legendFormat": "{{job}}", "datasource": { "type": "prometheus", "uid": "prometheus" } }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "text",
+      "title": "how to read these dashboards",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
+      "options": {
+        "mode": "markdown",
+        "content": "**The server's own metrics will look perfect during these faults.** nats reports the message stored; the kernel reports no loss.\n\nThe disagreement exists only against the **caller's** counters, which is why each scenario emits its own `demo_*` series.\n\nEvery scenario also prints a **verdict line** (`DIVERGENCE OBSERVED` / `NOT REPRODUCED` / `PARTIAL`). That line is the evidence; this page is the story.\n\nContract and order of work: `GoDES/k8s/README.md`."
+      }
+    }
+  ]
+}

@@ -1,0 +1,453 @@
+package runner
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"github.com/lawRathod/GoDES/net/seam"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/faults/machine"
+)
+
+// armedOf names what a schedule armed, nil-safely: the quiet arm has no schedule at all, and a row must be
+// able to say "nothing was armed" without the renderer dereferencing a nil pointer to find that out.
+func armedOf(s *faults.Schedule) []string {
+	if s == nil {
+		return nil
+	}
+	return faults.Describe(s.Faults())
+}
+
+// Record is one run's row.
+type Record struct {
+	// Identity. Every row carries the process facts, so a file stays readable after being
+	// concatenated across sweeps, machines and commits.
+	Bench         string `json:"bench"`
+	Seed          int64  `json:"seed"`
+	SchemaVersion int    `json:"schema_version,omitempty"`
+	Exp           string `json:"exp,omitempty"`
+	Arm           string `json:"arm"`
+	Profile       string `json:"profile"`
+	Outcome       string `json:"outcome"` // ran | setup-failed | run-failed | refused | wedged | budget-aborted
+	Phase         string `json:"phase,omitempty"`
+	Failure       string `json:"failure,omitempty"`
+	Commit        string `json:"commit,omitempty"`
+	Toolchain     string `json:"toolchain,omitempty"`
+	Tags          string `json:"tags,omitempty"`
+	Overlay       string `json:"overlay,omitempty"`
+	At            string `json:"at,omitempty"`
+
+	World    any    `json:"world,omitempty"`
+	Describe string `json:"describe,omitempty"`
+	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
+	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
+	HorizonMs int64          `json:"horizon_ms,omitempty"`
+	Pinned    []string       `json:"pinned,omitempty"`
+	Details   any            `json:"details,omitempty"`
+	Deadlines map[string]int `json:"deadlines,omitempty"`
+	Regime    *Regime        `json:"regime,omitempty"`
+	Series    []Series       `json:"series,omitempty"`
+	Phases    []Phase        `json:"phases,omitempty"`
+	Wedge     string         `json:"wedge,omitempty"`
+
+	Faults Faults `json:"faults"`
+
+	Checks []CheckRecord `json:"checks,omitempty"`
+
+	Envelope           string `json:"envelope,omitempty"`
+	Fingerprint        string `json:"fingerprint,omitempty"`
+	FingerprintControl string `json:"fingerprint_control,omitempty"`
+
+	WallMs       int64  `json:"wall_ms"`
+	WallMsUnread string `json:"wall_ms_unread,omitempty"`
+
+	Network *Network `json:"network,omitempty"`
+
+	RunDir string `json:"-"`
+}
+
+type Faults struct {
+	Declared  uint64       `json:"declared"`
+	Reached   uint64       `json:"reached"`
+	Fired     uint64       `json:"fired"`
+	Decisions uint64       `json:"decisions,omitempty"`
+	Transport Plane        `json:"transport"`
+	Machine   MachinePlane `json:"machine"`
+	Armed     []string     `json:"armed,omitempty"`
+	// NoPlane names declared faults whose plane was never installed, and Unreached those the owning
+	// plane never reached. An armed fault that reached nothing makes its cell INCONCLUSIVE, not clean.
+	NoPlane   []string `json:"no_plane,omitempty"`
+	Unreached []string `json:"unreached,omitempty"`
+	Unread    string   `json:"unread,omitempty"`
+}
+
+// Plane is one plane's engagement.
+type Plane struct {
+	Declared uint64 `json:"declared"`
+	Reached  uint64 `json:"reached"`
+	Fired    uint64 `json:"fired"`
+}
+
+// CheckRecord is one invariant's verdict, as data.
+type CheckRecord struct {
+	Name   string `json:"name"`
+	State  string `json:"state"` // PASS | FAIL | NA
+	Detail string `json:"detail,omitempty"`
+}
+
+// MachinePlane is the machine plane's section: the dose counters every plane reports, plus the file charge's own account when the bench declared a cost model.
+type MachinePlane struct {
+	Plane
+	FileIO *seam.FileIO `json:"file_io,omitempty"`
+}
+
+// Network is the transport plane's account of a run: what each link carried, how that moved over virtual time, and whether any socket escaped the simulation.
+type Network struct {
+	// Links is one row per labelled endpoint pair, in label order.
+	Links []LinkStat `json:"links,omitempty"`
+	// Series buckets the run on the schedule's own 100ms grid, so the series and the fault window
+	// share an axis.
+	Series []Bucket `json:"series,omitempty"`
+	// Bypasses is how many addresses escaped the seam. It must be zero for a simulated run to mean
+	// anything, which is why it is recorded rather than assumed.
+	Bypasses int   `json:"bypasses"`
+	Folded   int64 `json:"folded,omitempty"`
+}
+
+// LinkStat is one link's accounting.
+type LinkStat struct {
+	Link         string `json:"link"` // "<conn> -> <peer>", the labels the seam resolves addresses to
+	Messages     int64  `json:"messages"`
+	Bytes        int64  `json:"bytes"`
+	Drops        int64  `json:"drops,omitempty"`
+	MaxQueue     int64  `json:"max_queue,omitempty"`
+	Delayed      int64  `json:"delayed,omitempty"`
+	LatencyMsSum int64  `json:"latency_ms_sum,omitempty"`
+	LatencyMsMax int64  `json:"latency_ms_max,omitempty"`
+}
+
+// Bucket is one interval of the run's traffic.
+type Bucket struct {
+	AtMs     int64 `json:"at_ms"`
+	Messages int64 `json:"messages"`
+	MaxQueue int64 `json:"max_queue,omitempty"`
+}
+
+// --- the sink ---------------------------------------------------------------------------------------
+
+// recordRoot is the sink. DST_RECORD=<dir> is the ROOT of a run-per-directory layout; unset writes
+// nothing.
+func recordRoot() string { return os.Getenv("DST_RECORD") }
+
+// runStamp renders the UTC instant at the head of a run's directory name. Second resolution and a
+// fixed-width layout, so the names sort as strings into run order.
+func runStamp(t time.Time) string { return t.UTC().Format("20060102T150405Z") }
+
+// pathToken makes one path component out of a bench name.
+func pathToken(s string) string {
+	out := strings.Map(func(r rune) rune {
+		switch {
+		case r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9', r == '-', r == '_', r == '.':
+			return r
+		}
+		return '_'
+	}, s)
+	if out == "" {
+		return "bench"
+	}
+	return out
+}
+
+// newRunDir creates and returns <root>/<bench>/<exp>/<stamp>-s<seed> for a run that starts at `at`.
+func newRunDir(root, bench, exp string, seed int64, at time.Time) (string, error) {
+	base := filepath.Join(root, pathToken(bench), pathToken(exp))
+	if err := os.MkdirAll(base, 0o755); err != nil {
+		return "", fmt.Errorf("runner: creating %s: %w", base, err)
+	}
+	id := fmt.Sprintf("%s-s%d", runStamp(at), seed)
+	for n := 1; ; n++ {
+		name := id
+		if n > 1 {
+			name = fmt.Sprintf("%s-%d", id, n)
+		}
+		dir := filepath.Join(base, name)
+		switch err := os.Mkdir(dir, 0o755); {
+		case err == nil:
+			return dir, nil
+		case os.IsExist(err):
+			// Taken by a run in the same second; try the next suffix.
+		default:
+			return "", fmt.Errorf("runner: creating %s: %w", dir, err)
+		}
+	}
+}
+
+type identity struct {
+	commit    string
+	toolchain string
+	tags      string
+	overlay   string
+}
+
+var (
+	identityOnce  sync.Once
+	identityValue identity
+)
+
+func identityOf() identity {
+	identityOnce.Do(func() {
+		identityValue = identity{
+			toolchain: runtime.Version(),
+			tags:      os.Getenv("DST_RECORD_TAGS"),
+			commit:    headCommit(),
+			overlay:   hashFile(os.Getenv("DST_RECORD_OVERLAY")),
+		}
+	})
+	return identityValue
+}
+
+// headCommit is the GoDES commit this binary was built from, or empty when git cannot answer.
+func headCommit() string {
+	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(out))
+}
+
+// hashFile is the first 12 hex characters of a file's SHA-256, or "none" when there is no such file.
+// The overlay's identity matters because the runtime it patches is half of what a run is.
+func hashFile(path string) string {
+	if path == "" {
+		return "none"
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "unreadable"
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:])[:12]
+}
+
+// stamp fills the process facts and the timestamp.
+func (r *Record) stamp() {
+	id := identityOf()
+	r.Commit, r.Toolchain, r.Tags, r.Overlay = id.commit, id.toolchain, id.tags, id.overlay
+	if r.At == "" {
+		r.At = time.Now().UTC().Format(time.RFC3339)
+	}
+}
+
+// emitRow writes one row as one pretty-printed JSON object at <runDir>/record.json.
+func emitRow(r Record) error {
+	root := recordRoot()
+	if root == "" {
+		return nil
+	}
+	r.stamp()
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
+	}
+	b = append(b, '\n')
+	dir := r.RunDir
+	if dir == "" {
+		at := time.Now()
+		if r.At != "" {
+			if started, perr := time.Parse(time.RFC3339, r.At); perr == nil {
+				at = started
+			}
+		}
+		exp := r.Exp
+		if exp == "" {
+			exp = r.Profile
+		}
+		if dir, err = newRunDir(root, r.Bench, exp, r.Seed, at); err != nil {
+			return err
+		}
+	}
+	path := filepath.Join(dir, "record.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		return fmt.Errorf("runner: writing %s: %w", path, err)
+	}
+	return nil
+}
+
+// emit is emitRow for a run that returned, reporting a failure on the run's own line.
+func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, details any, envelope string, regime *Regime) {
+	key := rowKey(Record{Bench: o.BenchName, Seed: o.BenchSeed, Profile: o.BenchProfile, Arm: o.BenchArm})
+	if failureRowsWritten[key] {
+		return
+	}
+	at := ""
+	if !o.startedAt.IsZero() {
+		at = o.startedAt.UTC().Format(time.RFC3339)
+	}
+	row := Record{
+		Bench:        o.BenchName,
+		Seed:         o.BenchSeed,
+		Arm:          o.BenchArm,
+		Profile:      o.BenchProfile,
+		Outcome:      "run-failed",
+		Failure:      err.Error(),
+		At:           at,
+		Describe:     desc,
+		Faults:       Faults{Armed: o.BenchArmed, Unread: "the run failed before the planes were read"},
+		Details:      details,
+		Regime:       regime,
+		Exp:          o.exp(),
+		RunDir:       o.RunDir,
+		Pinned:       PinNames(),
+		WallMsUnread: "written inside the bubble, where the clock is virtual",
+	}
+	verdictsInto(&row, verdicts)
+	row.Envelope = envelope
+	if names := PinNames(); len(names) > 0 && !strings.Contains(row.Envelope, "pinned=") {
+		row.Envelope += " pinned=" + strings.Join(names, "+")
+	}
+	if row.Envelope == "" {
+		row.Envelope = "describe:" + desc
+	}
+	row.Fingerprint = fingerprintOf(row)
+	if emitErr := emitRow(row); emitErr != nil {
+		fmt.Fprintf(os.Stderr, "runner: %v (after a run failure: the row is all that is left of it)\n", emitErr)
+		return
+	}
+	failureRowsWritten[key] = true
+}
+
+// verdictsInto copies a bench's verdicts onto a row, the same way the normal path does: a failed run deserves
+// the same reading as any other, and until this existed it got none.
+func verdictsInto(r *Record, verdicts []Verdict) {
+	for _, v := range verdicts {
+		r.Checks = append(r.Checks, CheckRecord{Name: v.Name, State: v.State.String(), Detail: v.Detail})
+	}
+}
+
+// emitRefusal writes a row for a run the runner REFUSED before it started anything, and returns whether the row went out.
+func emitRefusal(o Options, why string) {
+	if err := emitRow(Record{
+		Bench:    o.BenchName,
+		Seed:     o.BenchSeed,
+		Arm:      o.BenchArm,
+		Profile:  o.BenchProfile,
+		Outcome:  "refused",
+		Failure:  why,
+		Describe: "the run never started: the runner refused the declaration before installing anything",
+		Faults:   Faults{Armed: o.BenchArmed, Unread: "nothing was installed, so there are no counters to read"},
+		Exp:      o.exp(),
+		RunDir:   o.RunDir,
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "runner: %v (refusing: %s)\n", err, why)
+	}
+}
+
+// emit writes one arm's row.
+func emit(t *testing.T, r Record) {
+	t.Helper()
+	if failureRowsWritten[rowKey(r)] {
+		return
+	}
+	if err := emitRow(r); err != nil {
+		t.Errorf("runner: %v", err)
+	}
+}
+
+// failureRowsWritten names the cells whose row was written by emitRunFailure. Process-global because one
+// process runs a seed's arms sequentially, which is the same reason the watchdog can name the arm it kills.
+var failureRowsWritten = map[string]bool{}
+
+// rowKey identifies one arm of one cell, which is the unit a record file may only carry once.
+func rowKey(r Record) string {
+	return fmt.Sprintf("%s@%d/%s/%s", r.Bench, r.Seed, r.Profile, r.Arm)
+}
+
+// emitAbort is the budget path's writer.
+func emitAbort(o Options) {
+	if err := emitRow(Record{
+		Bench:   o.BenchName,
+		Seed:    o.BenchSeed,
+		Arm:     o.BenchArm,
+		Profile: o.BenchProfile,
+		Outcome: "budget-aborted",
+		Exp:     o.exp(),
+		RunDir:  o.RunDir,
+		// Which step it died in: the abort is written from OUTSIDE the bubble, where the bench's own
+		// snapshot cannot be read safely or correctly. See Record.Phase.
+		Phase: o.phaseName(),
+		// The dose travelled into the watchdog, so it is known and recorded; the counters are not, and
+		// saying so is the whole point of this row.
+		Faults: Faults{
+			Armed:  o.BenchArmed,
+			Unread: fmt.Sprintf("budget %s exhausted: the planes were never read", o.Budget),
+		},
+		WallMs: o.elapsedMs(),
+	}); err != nil {
+		fmt.Fprintf(os.Stderr, "runner: %v\n", err)
+	}
+}
+
+// --- the structured fault account -------------------------------------------------------------------
+
+// coverageOf is the one place the fault planes' engagement is read.
+func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
+	if s == nil {
+		return Faults{}, ""
+	}
+	mArmed, mReached, mFired := machine.Stats()
+
+	var (
+		tArmed, tReached, tFired uint64
+		unreached, noPlane       []string
+	)
+	for _, c := range s.Coverage() {
+		// A machine-owned site's row in this ledger can never move, so it is neither a transport count
+		// nor evidence of an unreached fault.
+		if machine.Owns(c.Fault.Site) {
+			continue
+		}
+		if !netPlane {
+			noPlane = append(noPlane, fmt.Sprintf("%s/%s", c.Fault.Site, c.Fault.Kind))
+			continue
+		}
+		tArmed++
+		if c.Reached {
+			tReached++
+		} else {
+			unreached = append(unreached, fmt.Sprintf("%s/%s", c.Fault.Site, c.Fault.Kind))
+		}
+		tFired += c.Fired
+	}
+
+	f := Faults{
+		Armed:     armedOf(s),
+		Declared:  tArmed + mArmed,
+		Reached:   tReached + mReached,
+		Fired:     tFired + mFired,
+		Decisions: s.Decisions(),
+		Transport: Plane{Declared: tArmed, Reached: tReached, Fired: tFired},
+		Machine:   MachinePlane{Plane: Plane{Declared: mArmed, Reached: mReached, Fired: mFired}},
+		NoPlane:   noPlane,
+		Unreached: unreached,
+	}
+
+	out := fmt.Sprintf("faults=%d/%d/%d transport=%d/%d/%d machine=%d/%d/%d",
+		f.Declared, f.Reached, f.Fired, tArmed, tReached, tFired, mArmed, mReached, mFired)
+	if len(unreached) > 0 {
+		out += fmt.Sprintf(" unreached=%d %v", len(unreached), unreached)
+	}
+	if len(noPlane) > 0 {
+		out += fmt.Sprintf(" no_plane=%d %v", len(noPlane), noPlane)
+	}
+	return f, out
+}

@@ -1,0 +1,58 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: tasqueue-worker
+  labels:
+    faultlab.dev/system: tasqueue
+    app.kubernetes.io/name: tasqueue-worker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: tasqueue-worker
+  template:
+    metadata:
+      labels:
+        faultlab.dev/system: tasqueue
+        app.kubernetes.io/name: tasqueue-worker
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "2112"
+    spec:
+      containers:
+        - name: worker
+          image: faultlab-tasqueue        # the exact tag is set by kustomization.yaml's images: block
+          imagePullPolicy: IfNotPresent
+          # -service-ms is declared, not defaulted: the retry-overlap demo's precondition is a handler that
+          # outlives the deadline the client sets, and a hidden default would make that precondition invisible.
+          args: ["-mode=worker", "-redis=redis:6379", "-service-ms=50"]
+          ports:
+            - name: metrics
+              containerPort: 2112
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: metrics
+            initialDelaySeconds: 1
+            periodSeconds: 2
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 500m
+              memory: 128Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: tasqueue-worker
+  labels:
+    faultlab.dev/system: tasqueue
+spec:
+  selector:
+    app.kubernetes.io/name: tasqueue-worker
+  ports:
+    - name: metrics
+      port: 2112
+      targetPort: metrics

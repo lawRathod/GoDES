@@ -1,0 +1,6 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: faultlab-raft-lease-boundary
+  labels:
+    faultlab.dev/scenario: raft-lease-boundary

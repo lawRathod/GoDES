@@ -1,0 +1,41 @@
+# runtime/runtime2.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*2 <anchor>   ... at exactly 2 occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+
+@@ after		valgrindStackID uintptr
+
+	// runtime_overlay simulation-determinism seam (see runtime/rand.go).
+	//
+	// dstSeed is this goroutine's decision-stream identity: a hash of its spawn
+	// path, so it denotes the same goroutine in every run. 0 = unstamped, which
+	// means "use the stock runtime source". The rest are per-site decision
+	// counters; a draw's address is (dstSeed, site, counter).
+	dstSeed   uint64
+	dstRunq   uint32
+	dstSelect uint32
+	dstMap    uint32
+	dstTimer  uint32
+	dstRand   uint32
+	dstCheap  uint32
+	dstCrypto uint32
+	dstChild  uint32
+	// dstSlot is this goroutine's 1-based index in the identity table (feature
+	// C/F), or 0 when it was never registered. The index is cached so freeing
+	// the entry is O(1) with no lookup.
+	dstSlot uint32
+	// dstDelay counts this goroutine's switch-delay yields (feature D), so a
+	// delay is addressable by (actor, site, ordinal) like any other decision.
+	dstDelay uint32
+@@ after	var isIdleInSynctest = [len(waitReasonStrings)]bool{
+	waitReasonSyncMutexLock:         true,
+	waitReasonSyncRWMutexLock:       true,
+	waitReasonSyncRWMutexRLock:      true,

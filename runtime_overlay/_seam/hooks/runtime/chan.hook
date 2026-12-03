@@ -1,0 +1,21 @@
+# runtime/chan.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*N <anchor>   ... at exactly N occurrences
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; trailing
+# blank lines are not part of it, so blank lines may separate blocks.
+#
+# ADOPTION (ADR-140). The same guard appears five times in this file — non-blocking and
+# blocking sends, the queued send, close, and both receives — and the count is identical in
+# go1.26.6 and go1.27.1, so one recipe covers them. The call goes BEFORE the guard, so a
+# channel with no bubble is assigned to the calling goroutine's bubble first, and the guard
+# then compares equal instead of fataling. A goroutine outside any bubble assigns nothing
+# (getg().bubble is nil) and is still refused by the guard, which is the behaviour we want.
+@@ before*5		if c.bubble != nil && getg().bubble != c.bubble {
+	dstAdopt(&c.bubble)

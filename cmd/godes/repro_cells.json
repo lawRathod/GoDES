@@ -1,0 +1,7642 @@
+[
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "drop",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c1-exp-r12-drop",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "arrival=exp",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdArrival: world C1 control stays healthy under exponential arrivals at 9 and 12 writes/s, retrying and dropping client",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c1-exp-r12-retry",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "arrival=exp",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdArrival: world C1 control stays healthy under exponential arrivals at 9 and 12 writes/s, retrying and dropping client",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "drop",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c1-exp-r9-drop",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "arrival=exp",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdArrival: world C1 control stays healthy under exponential arrivals at 9 and 12 writes/s, retrying and dropping client",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c1-exp-r9-retry",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "arrival=exp",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdArrival: world C1 control stays healthy under exponential arrivals at 9 and 12 writes/s, retrying and dropping client",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r168-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=168",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL",
+   "backlog_cap_not_reached": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r168-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=168",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL",
+   "backlog_cap_not_reached": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r18-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r18-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r40-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=40",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL",
+   "backlog_cap_not_reached": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r40-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=40",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r9-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=300000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r9-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=300000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r90-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=90",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL",
+   "backlog_cap_not_reached": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster",
+   "DST_QUEUE_CAP": "32768"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "c3-exp-r90-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=90",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=180000",
+   "queue_cap=32768"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdPoisson; §EtcdArrival: 600-write burst over 2 s at 30 s, three seeds with and without",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q128kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=131072",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "FAIL",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q1mib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=1048576",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "FAIL",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q256kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=262144",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "FAIL",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q2mib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=2097152",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "FAIL",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q32kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=32768",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "ANY",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q512kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "FAIL",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-arrivals",
+  "Faults": "",
+  "Label": "exp-q64kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=65536",
+   "every_ms=2",
+   "arrival=exp"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch/Appendix app:etcd-arrival; E-03: seven quotas, twenty seeds each, exponential gaps of the same mean",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "writes_refused_only_past_the_quota": "ANY",
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "Experiment": "etcd-c3-cluster",
+  "Faults": "",
+  "Label": "c3-bench-p60-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=exp",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "poll_ms=60000",
+   "horizon_ms=300000"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster prose: matched bench at the 60 s repair interval (1 212 accepted, duty 0.899)",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "Experiment": "etcd-c3-cluster",
+  "Faults": "",
+  "Label": "c3-bench-p60-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=exp",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "poll_ms=60000",
+   "horizon_ms=300000"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster prose: matched bench at the 60 s repair interval (1 212 accepted, duty 0.899)",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\npids=\"\"\nfor i in 0 1 2; do\n  kubectl -n faultlab-etcd-c3 port-forward \"pod/etcd-$i\" \"$((23791+i)):2379\" > \"$OUT/pf-$i.log\" 2>&1 &\n  pids=\"$pids $!\"\ndone\ntrap 'kill $pids 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791,http://127.0.0.1:23792,http://127.0.0.1:23793 -keys 200 -value 4096 -workers 16 -fill\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791,http://127.0.0.1:23792,http://127.0.0.1:23793 -keys 200 -value 4096 -rate 18 -horizon 300s -burst-at 30s -burst-writes 600 -burst-window 2s -workers 8 -retry 250ms -queue-cap 4096 -label c3 -out \"$OUT/c3.csv\"",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-c3-cluster",
+  "Faults": "",
+  "Label": "c3-cluster",
+  "PinFile": [],
+  "Pins": [
+   "rate=18",
+   "arrival=const",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "poll_ms=60000",
+   "horizon_ms=300000",
+   "queue_cap=4096"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster prose: three Kubernetes members, etcd-defrag every 60 s, one run and one control",
+  "Test": "",
+  "Timeout": "15m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-etcd-c3 --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/etcd-c3\nkubectl -n faultlab-etcd-c3 wait --for=condition=ready pod/etcd-0 pod/etcd-1 pod/etcd-2 --timeout=240s",
+  "Cleanup": "kubectl delete namespace faultlab-etcd-c3 --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd-story port-forward svc/etcd 23791:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -workers 64 -fill\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -rate 37 -horizon 31m -burst-at 30s -burst-writes 20000 -burst-window 30s -workers 64 -retry 250ms -queue-cap 0 -label story -out \"$OUT/story.csv\"",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-cluster",
+  "Faults": "",
+  "Label": "world-k-r37-burst",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=67108864",
+   "value_bytes=4096",
+   "keys=6600",
+   "rate=37",
+   "burst_writes=20000",
+   "burst_window_ms=30000",
+   "horizon_ms=1920000",
+   "poll_ms=60000",
+   "auto_compact=5s",
+   "workers=64",
+   "queue_cap=0",
+   "burst_at_ms=30000",
+   "retry_ms=250"
+  ],
+  "Seeds": [
+   1,
+   2
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster world K; out/thesis/etcd/rerun-3.7.2/story-driver.log: below run 1-2 rate 37 burst 20000 qcap 0",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true\nkubectl kustomize k8s/scenarios/etcd-registry-story | sed 's#--auto-compaction-retention=RETENTION#--auto-compaction-retention=5s#' | kubectl apply -f -\nkubectl -n etcd-story wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd-story port-forward svc/etcd 23791:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -workers 64 -fill\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -rate 93 -horizon 31m -burst-at 30s -burst-writes 20000 -burst-window 30s -workers 64 -retry 250ms -queue-cap 0 -label story -out \"$OUT/story.csv\"",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-cluster",
+  "Faults": "",
+  "Label": "world-k-r93-burst",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=67108864",
+   "value_bytes=4096",
+   "keys=6600",
+   "rate=93",
+   "burst_writes=20000",
+   "burst_window_ms=30000",
+   "horizon_ms=1920000",
+   "poll_ms=60000",
+   "auto_compact=5s",
+   "workers=64",
+   "queue_cap=0",
+   "burst_at_ms=30000",
+   "retry_ms=250"
+  ],
+  "Seeds": [
+   1,
+   2
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster world K; Figure fig:EtcdStory: 2 runs each, boundary 62 writes/s",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true\nkubectl kustomize k8s/scenarios/etcd-registry-story | sed 's#--auto-compaction-retention=RETENTION#--auto-compaction-retention=5s#' | kubectl apply -f -\nkubectl -n etcd-story wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd-story port-forward svc/etcd 23791:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -workers 64 -fill\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -rate 93 -horizon 31m -burst-at 30s -burst-writes 0 -burst-window 30s -workers 64 -retry 250ms -queue-cap 0 -label story -out \"$OUT/story.csv\"",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-cluster",
+  "Faults": "",
+  "Label": "world-k-r93-control",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=67108864",
+   "value_bytes=4096",
+   "keys=6600",
+   "rate=93",
+   "burst_writes=0",
+   "burst_window_ms=30000",
+   "horizon_ms=1920000",
+   "poll_ms=60000",
+   "auto_compact=5s",
+   "workers=64",
+   "queue_cap=0",
+   "burst_at_ms=30000",
+   "retry_ms=250"
+  ],
+  "Seeds": [
+   1,
+   2
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster world K; Figure fig:EtcdStory: 2 runs each, boundary 62 writes/s",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true\nkubectl kustomize k8s/scenarios/etcd-registry-story | sed 's#--auto-compaction-retention=RETENTION#--auto-compaction-retention=5s#' | kubectl apply -f -\nkubectl -n etcd-story wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd-story port-forward svc/etcd 23791:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -workers 64 -fill\ngo run ./cmd/storyclient -endpoints http://127.0.0.1:23791 -keys 6600 -value 4096 -rate 93 -horizon 31m -burst-at 30s -burst-writes 20000 -burst-window 30s -workers 64 -retry 250ms -queue-cap 3000 -label story -out \"$OUT/story.csv\"",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-cluster",
+  "Faults": "",
+  "Label": "world-k-r93-queue3000-burst",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=67108864",
+   "value_bytes=4096",
+   "keys=6600",
+   "rate=93",
+   "burst_writes=20000",
+   "burst_window_ms=30000",
+   "horizon_ms=1920000",
+   "poll_ms=60000",
+   "auto_compact=5s",
+   "workers=64",
+   "queue_cap=3000",
+   "burst_at_ms=30000",
+   "retry_ms=250"
+  ],
+  "Seeds": [
+   1,
+   2
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster world K; out/thesis/etcd/rerun-3.7.2/story-driver.log: fix run 1-2 rate 93 burst 20000 qcap 3000",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true\nkubectl kustomize k8s/scenarios/etcd-registry-story | sed 's#--auto-compaction-retention=RETENTION#--auto-compaction-retention=5s#' | kubectl apply -f -\nkubectl -n etcd-story wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd-story --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r12-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r12-control",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r6-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=6",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r6-control",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=6",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r9-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-cycle",
+  "Faults": "",
+  "Label": "c1-r9-control",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdMeta; Figure fig:EtcdMeta; E-07: healthy at 6, cycling at 9 and 12, with matched controls",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd port-forward svc/etcd 2379:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/recoverystorm --load-only --workers=64 --value=2048 --queue=2000000 --storm=3m --retry=backoff",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "arrival-law-cluster-256mib",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=268435456",
+   "value_bytes=2048",
+   "workers=64",
+   "keys=200"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw cluster rows: one member, 2 KiB values, 64 closed-loop writers",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd --ignore-not-found --wait=true\nkubectl kustomize k8s/systems/etcd | sed 's#--quota-backend-bytes=[0-9]*#--quota-backend-bytes=268435456#' | kubectl apply -f -\nkubectl -n etcd wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "set -e\nkubectl -n etcd port-forward svc/etcd 2379:2379 > \"$OUT/pf.log\" 2>&1 &\nPF=$!\ntrap 'kill $PF 2>/dev/null || true' EXIT\nsleep 2\ncd spotlight/etcd\ngo run ./cmd/recoverystorm --load-only --workers=64 --value=2048 --queue=2000000 --storm=8m --retry=backoff",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "arrival-law-cluster-64mib",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=67108864",
+   "value_bytes=2048",
+   "workers=64",
+   "keys=200"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw cluster rows: one member, 2 KiB values, 64 closed-loop writers",
+  "Test": "",
+  "Timeout": "45m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace etcd --ignore-not-found --wait=true\nkubectl kustomize k8s/systems/etcd | sed 's#--quota-backend-bytes=[0-9]*#--quota-backend-bytes=67108864#' | kubectl apply -f -\nkubectl -n etcd wait --for=condition=ready pod/etcd-0 --timeout=240s",
+  "Cleanup": "kubectl delete namespace etcd --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "capacity-512k-v1024",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "value_bytes=1024"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch prose: 512 KiB quota, stored payload 49–63 % across the value sizes tried",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "capacity-512k-v256",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "value_bytes=256"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch prose: 512 KiB quota, stored payload 49–63 % across the value sizes tried",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "capacity-512k-v4096",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "value_bytes=4096"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch prose: 512 KiB quota, stored payload 49–63 % across the value sizes tried",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "capacity-512k-v64",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "value_bytes=64"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch prose: 512 KiB quota, stored payload 49–63 % across the value sizes tried",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "churn-g",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch; E-01: 384 B/write at 256 B, 3.06 MB file holding 52 kB after 8 000 writes",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "churn-g-2kib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "value_bytes=2048"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdTlatch prose: about 4 120 B per write at 2 KiB values",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q1048576",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=1048576",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q131072",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=131072",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q2097152",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=2097152",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q24576",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=24576",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q262144",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=262144",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q524288",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=524288",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL",
+   "writes_refused_only_past_the_quota": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "churn"
+  },
+  "Experiment": "etcd-first-refusal",
+  "Faults": "",
+  "Label": "tlatch-q65536",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-churn-g.pins"
+  ],
+  "Pins": [
+   "quota_bytes=65536",
+   "every_ms=2"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdArrivalLaw (bench rows); E-02: seven quotas, 500 writes/s, three seeds each",
+  "Test": "^TestChurn$",
+  "Timeout": "25m",
+  "Expect": {
+   "compaction_returns_space_to_the_file": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-interventions",
+  "Faults": "",
+  "Label": "poll-20s-r6",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "poll_ms=20000",
+   "rate=6",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdInterventions; E-08: doubling P makes 6 writes/s persistent, three runs",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-interventions",
+  "Faults": "",
+  "Label": "poll-5s-r12",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "poll_ms=5000",
+   "rate=12",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdInterventions; E-08: halving P ends the cycle at 12 writes/s, three runs",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-interventions",
+  "Faults": "",
+  "Label": "poll-5s-r12-control",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "poll_ms=5000",
+   "rate=12",
+   "horizon_ms=1000000",
+   "burst_writes=0"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdInterventions; control at the halved poll, 12/s, three runs",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-interventions",
+  "Faults": "",
+  "Label": "poll-5s-r20",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "poll_ms=5000",
+   "rate=20",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdInterventions prose: at 20 writes/s and P = 5 s the member stayed in the cycle, 193 repairs",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-interventions",
+  "Faults": "",
+  "Label": "poll-5s-r20-control",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "poll_ms=5000",
+   "rate=20",
+   "burst_writes=0",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdInterventions prose: the 20 writes/s controls were healthy",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "lifecycle-bench"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "lifecycle-2mib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-lifecycle-l-2mib.pins"
+  ],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch; Figure fig:EtcdLifecycle; E-04: 375–379 ms window across three seeds, 500 ms renewed refusal",
+  "Test": "^TestLifecycle$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "lifecycle-bench"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "lifecycle-2mib-disk4ms",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-lifecycle-l-2mib.pins"
+  ],
+  "Pins": [
+   "quota_bytes=2097152",
+   "disk_fsync_ms=4"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch prose: with 4 ms charged on every fsync; 2 MiB window 420 ms, 8 MiB 1 512–1 530 ms",
+  "Test": "^TestLifecycle$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "lifecycle-bench"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "lifecycle-8mib",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-lifecycle-l-2mib.pins"
+  ],
+  "Pins": [
+   "quota_bytes=8388608"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch; E-04: at 8 MiB re-latches at 1 250–1 500 ms in three runs",
+  "Test": "^TestLifecycle$",
+  "Timeout": "25m",
+  "Expect": {
+   "relatch_lands_at_500ms": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "lifecycle-bench"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "lifecycle-8mib-disk4ms",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-lifecycle-l-2mib.pins"
+  ],
+  "Pins": [
+   "quota_bytes=8388608",
+   "disk_fsync_ms=4"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch prose: with 4 ms charged on every fsync; 2 MiB window 420 ms, 8 MiB 1 512–1 530 ms",
+  "Test": "^TestLifecycle$",
+  "Timeout": "25m",
+  "Expect": {
+   "relatch_lands_at_500ms": "ANY"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "metrics"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "metrics-512k",
+  "PinFile": [],
+  "Pins": [
+   "quota_bytes=524288",
+   "keys=200",
+   "value_bytes=256",
+   "over=10"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch; E-05: 512 KiB gauge inversion (alloc ≈102 %, in_use 28 %)",
+  "Test": "^TestMetrics$",
+  "Timeout": "25m",
+  "Expect": {
+   "quota_follows_the_guidance_metric": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "quota"
+  },
+  "Experiment": "etcd-latch",
+  "Faults": "",
+  "Label": "quota-disarm-first",
+  "PinFile": [],
+  "Pins": [
+   "order=disarm-first",
+   "quota_bytes=524288",
+   "value_bytes=4096"
+  ],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§EtcdLatch; Figure fig:EtcdGates; E-05: one run through the wrong exit order",
+  "Test": "^TestQuota$",
+  "Timeout": "25m",
+  "Expect": {
+   "one_remedy_recovers_the_member": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "350",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-queue-capacity",
+  "Faults": "",
+  "Label": "queue-350-snap10000",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10000",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdQueue; queue 350 at snapshot 10 000, twenty runs; records in out/thesis/etcd/recovery-drop-q350",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL 1/20"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "400",
+   "DST_STORM_RETRY": "drop",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-queue-capacity",
+  "Faults": "",
+  "Label": "queue-400-snap1000",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=1000",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdQueue; queue 400 at snapshots 1 000/10 000, five runs each; records in out/thesis/etcd",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL 3/5"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "400",
+   "DST_STORM_RETRY": "drop",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-queue-capacity",
+  "Faults": "",
+  "Label": "queue-400-snap10000",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10000",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdQueue; queue 400 at snapshots 1 000/10 000, five runs each; records in out/thesis/etcd",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL 4/5"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "450",
+   "DST_STORM_RETRY": "drop",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-queue-capacity",
+  "Faults": "",
+  "Label": "queue-450-snap1000",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=1000",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdQueue; queue 450 at snapshots 1 000/10 000, five runs each; records in out/thesis/etcd",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL 5/5"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "450",
+   "DST_STORM_RETRY": "drop",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-queue-capacity",
+  "Faults": "",
+  "Label": "queue-450-snap10000",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10000",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdQueue; queue 450 at snapshots 1 000/10 000, five runs each; records in out/thesis/etcd",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL 5/5"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DST_QUEUE": "100",
+   "DST_STORM_RETRY": "sync",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "bounded-queue-100",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies row 1; E-11: bounded queue below the headroom, 3 runs",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_QUEUE": "1500",
+   "DST_STORM_RETRY": "drop",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "drop-1500",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   91,
+   92,
+   93,
+   94,
+   95,
+   96,
+   97,
+   98,
+   99,
+   100
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 2–3; E-11: shed from 1 500 (100 runs), five retry policies (89–100 each)",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "drop",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "drop-c1-r12",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 4–5; §EtcdMeta: recovered at both 9 and 12, six runs total",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "drop",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "drop-c1-r9",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 4–5; §EtcdMeta: recovered at both 9 and 12, six runs total",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "budget5",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "give-up-5-c1-r12",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=12",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 4–5; §EtcdMeta: recovered at both 9 and 12, six runs total",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_AUTOCOMPACT": "1s",
+   "DST_QUEUE_CAP": "0",
+   "DST_RETRY": "budget5",
+   "GODES_EXPERIMENT": "metastable-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "give-up-5-c1-r9",
+  "PinFile": [
+   "spotlight/etcd/pins/metastable-l13.pins"
+  ],
+  "Pins": [
+   "rate=9",
+   "burst_writes=500",
+   "horizon_ms=1000000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 4–5; §EtcdMeta: recovered at both 9 and 12, six runs total",
+  "Test": "^TestMetastable$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_QUEUE": "1500",
+   "DST_STORM_RETRY": "backoff",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "retry-backoff-l",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   91,
+   92,
+   93,
+   94,
+   95,
+   96,
+   97,
+   98,
+   99,
+   100
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 2–3; E-11: shed from 1 500 (100 runs), five retry policies (89–100 each)",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_QUEUE": "1500",
+   "DST_STORM_RETRY": "bounded",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "retry-bounded-l",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   91,
+   92,
+   93,
+   94,
+   95,
+   96,
+   97,
+   98,
+   99,
+   100
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 2–3; E-11: shed from 1 500 (100 runs), five retry policies (89–100 each)",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_QUEUE": "1500",
+   "DST_STORM_RETRY": "jitter",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "retry-jitter-l",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89,
+   90,
+   91,
+   92,
+   93,
+   94,
+   95,
+   96,
+   97,
+   98,
+   99,
+   100
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 2–3; E-11: shed from 1 500 (100 runs), five retry policies (89–100 each)",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "DST_QUEUE": "1500",
+   "DST_STORM_RETRY": "sync",
+   "GODES_EXPERIMENT": "recovery-bench"
+  },
+  "Experiment": "etcd-remedies",
+  "Faults": "",
+  "Label": "retry-sync-l",
+  "PinFile": [],
+  "Pins": [
+   "snapshot_count=10",
+   "quota_bytes=2097152"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18,
+   19,
+   20,
+   21,
+   22,
+   23,
+   24,
+   25,
+   26,
+   27,
+   28,
+   29,
+   30,
+   31,
+   32,
+   33,
+   34,
+   35,
+   36,
+   37,
+   38,
+   39,
+   40,
+   41,
+   42,
+   43,
+   44,
+   45,
+   46,
+   47,
+   48,
+   49,
+   50,
+   51,
+   52,
+   53,
+   54,
+   55,
+   56,
+   57,
+   58,
+   59,
+   60,
+   61,
+   62,
+   63,
+   64,
+   65,
+   66,
+   67,
+   68,
+   69,
+   70,
+   71,
+   72,
+   73,
+   74,
+   75,
+   76,
+   77,
+   78,
+   79,
+   80,
+   81,
+   82,
+   83,
+   84,
+   85,
+   86,
+   87,
+   88,
+   89
+  ],
+  "Skip": "",
+  "Source": "Table tab:EtcdRemedies rows 2–3; E-11: shed from 1 500 (100 runs), five retry policies (89–100 each)",
+  "Test": "^TestRecovery$",
+  "Timeout": "25m",
+  "Expect": {
+   "recovered_member_stays_readable": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "Experiment": "etcd-replication",
+  "Faults": "",
+  "Label": "c3-r18-const-burst",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=const",
+   "burst_writes=600",
+   "burst_window_ms=2000",
+   "horizon_ms=180000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster prose: constant 18 writes/s, burst left C3 cycling 3/3 with healthy controls",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {
+   "state_outlasts_the_trigger": "FAIL"
+  }
+ },
+ {
+  "Bench": "etcd",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "Experiment": "etcd-replication",
+  "Faults": "",
+  "Label": "c3-r18-const-control",
+  "PinFile": [
+   "spotlight/etcd/pins/thesis-c3.pins"
+  ],
+  "Pins": [
+   "rate=18",
+   "arrival=const",
+   "burst_writes=0",
+   "burst_window_ms=2000",
+   "horizon_ms=180000"
+  ],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§EtcdCluster prose: constant 18 writes/s, burst left C3 cycling 3/3 with healthy controls",
+  "Test": "^TestMetastableCluster$",
+  "Timeout": "25m",
+  "Expect": {}
+ },
+ {
+  "Bench": "shell",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {},
+  "Experiment": "godes-cost",
+  "Faults": "",
+  "Label": "wall-time",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [],
+  "Skip": "read wall_ms from any record; there is no separate cell",
+  "Source": "§eval-cost: 'wall_ms in any record is the measurement'; no separate cell",
+  "Test": "",
+  "Timeout": "",
+  "Expect": {}
+ },
+ {
+  "Bench": "shell",
+  "Budget": "",
+  "Command": "scripts/determinism_check.sh etcd 10",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "godes-determinism",
+  "Faults": "",
+  "Label": "etcd-10",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§eval-determinism: ten fresh processes of seed 1; scripts/determinism_check.sh etcd 10",
+  "Test": "",
+  "Timeout": "",
+  "Expect": {}
+ },
+ {
+  "Bench": "shell",
+  "Budget": "",
+  "Command": "scripts/determinism_check.sh raft 10",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "godes-determinism",
+  "Faults": "",
+  "Label": "raft-10",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§eval-determinism: ten fresh processes of seed 1; scripts/determinism_check.sh raft 10",
+  "Test": "",
+  "Timeout": "",
+  "Expect": {}
+ },
+ {
+  "Bench": "shell",
+  "Budget": "",
+  "Command": "scripts/determinism_check.sh temporal 10",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "godes-determinism",
+  "Faults": "",
+  "Label": "temporal-10",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "§eval-determinism: ten fresh processes of seed 1; scripts/determinism_check.sh temporal 10",
+  "Test": "",
+  "Timeout": "",
+  "Expect": {}
+ },
+ {
+  "Experiment": "tasqueue-lost-job",
+  "Label": "k8s-unknown-task",
+  "Bench": "tasqueue",
+  "Test": "",
+  "Seeds": [
+   1
+  ],
+  "Env": {},
+  "Pins": [],
+  "PinFile": [],
+  "Faults": "",
+  "Budget": "",
+  "Timeout": "",
+  "Record": "",
+  "Skip": "",
+  "Command": "k8s/scripts/tasqueue-unknown-task.sh",
+  "Source": "k8s/scenarios/tasqueue-unknown-task/README.md: six jobs, five terminal, one vanished, stored status queued",
+  "Derived": false,
+  "Expect": {}
+ },
+ {
+  "Bench": "tasqueue",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TQ_PINS": "unroutable=1,timeout_ms=0,drain_ms=2000"
+  },
+  "Experiment": "tasqueue-lost-job",
+  "Faults": "",
+  "Label": "unroutable",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   42
+  ],
+  "Skip": "",
+  "Source": "§ff-tasqueue: six jobs, five complete; the sixth dispatched with no handler, status stays queued, failure/drop/queue counters zero",
+  "Test": "^TestBenchFinding$",
+  "Timeout": "5m",
+  "Expect": {
+   "unroutable_task_resolved": "FAIL",
+   "accounting": "FAIL",
+   "quiesced": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1429,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-control-z035",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', no trigger at load 0.35",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1111,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-control-z045",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', no trigger at load 0.45",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 2/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-control-z060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', no trigger at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 8/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=620,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-n-1613",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival caption: 'Congestion also reproduced under exponential gaps, in world N at 1.613 requests per second'",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1429,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-z035",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', with trigger at load 0.35",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 8/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1111,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-z045",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', with trigger at load 0.45",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,arrivals=poisson",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-arrivals",
+  "Faults": "",
+  "Label": "poisson-z060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalArrival, row 'exponential gaps', with trigger at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "bystander",
+   "TEMPORAL_BUDGET_MS": "480000",
+   "TEMPORAL_DRAIN_MS": "60000",
+   "TEMPORAL_PINS": "max_runs=8",
+   "TEMPORAL_RUN_MS": "16000"
+  },
+  "Experiment": "temporal-bystander",
+  "Faults": "",
+  "Label": "armed",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "Skip": "",
+  "Source": "§ff-bystander: eight workflows, 8 slots, heartbeat blackout 0-15 s; 4/6 simple lost in seeds 1,2,6,7,8 and 3/6 in 3,4,5; 2/2 heartbeat recovered",
+  "Test": "^TestBenchBystander$",
+  "Timeout": "8m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "GODES_EXPERIMENT": "bystander",
+   "TEMPORAL_BUDGET_MS": "480000",
+   "TEMPORAL_DRAIN_MS": "60000",
+   "TEMPORAL_PINS": "hb_blackout_ms=0,max_runs=8",
+   "TEMPORAL_RUN_MS": "16000"
+  },
+  "Experiment": "temporal-bystander",
+  "Faults": "",
+  "Label": "control",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8
+  ],
+  "Skip": "",
+  "Source": "§ff-bystander: same eight seeds without the fault; all eight completed, one attempt each",
+  "Test": "^TestBenchBystander$",
+  "Timeout": "8m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-armed",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Figure fig:TemporalQueueWait / Table tab:TemporalInterventions row 'deadline doubled to 20.8 s' (world A, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-aware",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Figure fig:TemporalQueueWait / Table tab:TemporalInterventions row 'deadline doubled to 20.8 s' (world A, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-control",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18
+  ],
+  "Skip": "",
+  "Source": "Figure fig:TemporalQueueWait and prose: 'the controls ended at zero' (world A, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=783,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-l1277",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.277/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=762,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-l1313",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.313/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=739,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-congestion",
+  "Faults": "",
+  "Label": "world-a-l1354",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.354/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "k8s",
+  "Budget": "",
+  "Command": "set -e\nkubectl kustomize k8s/scenarios/temporal-deadline-collapse | sed -e 's/^  ACTIVITY_SLOTS: .*/  ACTIVITY_SLOTS: \"10\"/' -e 's/^  S2S_MS: .*/  S2S_MS: \"1000\"/' -e 's/^  OUTAGE_AT_S: .*/  OUTAGE_AT_S: \"5\"/' -e 's/^  OUTAGE_S: .*/  OUTAGE_S: \"15\"/' -e 's/^  RATE_PER_SEC: .*/  RATE_PER_SEC: \"10\"/' | kubectl apply -f -\nkubectl -n faultlab-temporal-deadline-collapse wait --for=condition=complete job/driver --timeout=300s\nkubectl -n faultlab-temporal-deadline-collapse logs job/driver > \"$OUT/driver.log\"",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "k8s-cap-10",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Kubernetes cell; reps 1-2 exist at out/thesis/temporal-k8s/cells.log lines 85 and 87 (10 slots, 0.0% loss); this command runs rep 3.",
+  "Test": "",
+  "Timeout": "10m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-deadline-collapse --ignore-not-found --wait=true",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-deadline-collapse --ignore-not-found --wait=true",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "k8s",
+  "Budget": "",
+  "Command": "set -e\nkubectl kustomize k8s/scenarios/temporal-deadline-collapse | sed -e 's/^  ACTIVITY_SLOTS: .*/  ACTIVITY_SLOTS: \"2\"/' -e 's/^  S2S_MS: .*/  S2S_MS: \"1000\"/' -e 's/^  OUTAGE_AT_S: .*/  OUTAGE_AT_S: \"5\"/' -e 's/^  OUTAGE_S: .*/  OUTAGE_S: \"15\"/' -e 's/^  RATE_PER_SEC: .*/  RATE_PER_SEC: \"10\"/' | kubectl apply -f -\nkubectl -n faultlab-temporal-deadline-collapse wait --for=condition=complete job/driver --timeout=300s\nkubectl -n faultlab-temporal-deadline-collapse logs job/driver > \"$OUT/driver.log\"",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "k8s-cap-2",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Kubernetes cell; reps 1-2 exist at out/thesis/temporal-k8s/cells.log lines 69 and 71 (2 slots, 59.5% loss); this command runs rep 3.",
+  "Test": "",
+  "Timeout": "10m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-deadline-collapse --ignore-not-found --wait=true",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-deadline-collapse --ignore-not-found --wait=true",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=5,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=2000,pollers=2",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "latency-p2",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/remedy; out/thesis/temporal/law-test/OUTCOME.md signal inversion",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=5,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=2000,pollers=8",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "latency-p8",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/remedy; out/thesis/temporal/law-test/OUTCOME.md signal inversion",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=3,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=1000",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-3-s1000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=3,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=2000",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-3-s2000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=5,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=1500",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-5-s1500",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=5,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=3000",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-5-s3000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=8,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=1000",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-8-s1000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "300000",
+   "TEMPORAL_DRAIN_MS": "25000",
+   "TEMPORAL_PINS": "workload=charge,every_ms=100,activity_ms=200,act_conc=8,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=2000",
+   "TEMPORAL_RUN_MS": "20000"
+  },
+  "Experiment": "temporal-deletion",
+  "Faults": "",
+  "Label": "law-8-s2000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "out/thesis/temporal/law-test; out/thesis/temporal/law-test/OUTCOME.md table (slots, S)",
+  "Test": "^TestBenchDeadlineCollapse$",
+  "Timeout": "7m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,ds_growth=2,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp2-z020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.20 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,ds_growth=2,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp2-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.61 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,ds_growth=3,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp3-z020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.20 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,ds_growth=3,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp3-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.61 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,ds_growth=4,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp4-z020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.20 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,ds_growth=4,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-exponent",
+  "Faults": "",
+  "Label": "exp4-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalInterventions prose: exponents 2, 3 and 4 at load 0.61 (T-06)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1087,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-aware-z046",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.46",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-aware-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.61",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=704,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-aware-z071",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.71",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1087,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z046",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.46",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.61",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=704,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z071",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.71",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,ds_kill_at_ms=120000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "repair-z070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions row 'downstream repaired' / Table tab:TemporalDownstreamRemedies (base world, load 0.70, repair from 120 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "world-a-armed",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Figure fig:TemporalQueueWait / Table tab:TemporalInterventions row 'deadline doubled to 20.8 s' (world A, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=14,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-interventions",
+  "Faults": "",
+  "Label": "world-b-cap",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions row 'slots capped at the knee' / Table tab:TemporalDownstreamRemedies row 'slots at the knee' (world B, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.20)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2000,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base025",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.25)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1786,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base028",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.28)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1667,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base030",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.30)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1515,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base033",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.33)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1429,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base035",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.35)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1111,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base045",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.45)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.60)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: matched control for the 0.61 sweeps",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "ctrl-base070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap caption: 'so were the controls at the same loads' (load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.20",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2000,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a025",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.25",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1786,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a028",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.28",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1667,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a030",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.30",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1515,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a033",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.33",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1429,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a035",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.35",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1111,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a045",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.45",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-a070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'stops at deadline' column, load 0.70",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2500,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z020",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.20",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=2000,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z025",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.25",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 3/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1786,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z028",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.28",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 8/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1667,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z030",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.30",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 8/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1515,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z033",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.33",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1429,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z035",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.35",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1111,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z045",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.45",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "latch-z070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalLatchMap, 'ignores cancellation' column, load 0.70",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=2000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t02-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 2 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 1/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=4000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t04-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 4 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=5000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t05-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 5 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=6000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t06-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 6 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=7000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t07-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 7 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=8000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t08-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 8 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=9000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t09-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 9 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=10000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t10-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 10 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=11000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t11-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 11 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=12000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t12-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 12 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=13000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t13-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 13 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_slow_at_ms=30000,ds_slow_ms=14000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-loop",
+  "Faults": "",
+  "Label": "trigger-t14-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "prose, sec:TemporalTimeoutLatch: 'At a load of 0.61, every slowdown from 4 s to 14 s ... one of 2 s' (T = 14 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-no-trigger",
+  "Faults": "",
+  "Label": "base060",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:syn-seed: 0.60, 0 of 9 fell",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-no-trigger",
+  "Faults": "",
+  "Label": "base070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:syn-seed: 0.70, 0 of 9 fell",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=667,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-no-trigger",
+  "Faults": "",
+  "Label": "base075",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:syn-seed: 0.75, 4 of 9 fell; first all-16-in-flight 20-127 s",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL 4/9"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=625,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-no-trigger",
+  "Faults": "",
+  "Label": "base080",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:syn-seed: 0.80, 9 of 9 fell; first all-16-in-flight 8-103 s",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1087,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-aware-z046",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.46",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-aware-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.61",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=704,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-aware-z071",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, stops at deadline', load 0.71",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1087,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z046",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.46",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=820,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z061",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.61",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=704,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,act_max_attempts=1",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "one-attempt-zombie-z071",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions, row 'one attempt, ignores cancellation', load 0.71",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,ds_kill_at_ms=120000",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "repair-z070",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions row 'downstream repaired' / Table tab:TemporalDownstreamRemedies (base world, load 0.70, repair from 120 s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "world-a-armed",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "Figure fig:TemporalQueueWait / Table tab:TemporalInterventions row 'deadline doubled to 20.8 s' (world A, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=714,act_conc=14,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-remedies",
+  "Faults": "",
+  "Label": "world-b-cap",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9,
+   10,
+   11,
+   12,
+   13,
+   14,
+   15,
+   16,
+   17,
+   18
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalInterventions row 'slots capped at the knee' / Table tab:TemporalDownstreamRemedies row 'slots at the knee' (world B, load 0.70)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=1000,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "base-1000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'At 1.00 request per second in the base world, the worker served 7.4 per cent ... in three runs each'",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "set -e\ncd k8s/scenarios/temporal-zombie\ntag=$(awk '/newTag:/{gsub(/[\" ]/,\"\",$2); print $2; exit}' kustomization.yaml)\n./cell.sh \"C-S1-r$REP\" \"$tag\" TASK_QUEUE=\"c-s1-r$REP\" RUN_S=400 RATE_PER_SEC=1.00 ACTIVITY_SLOTS=16 STC_MS=10400 DOWNSTREAM_URL=http://downstream-base:8080 VARIANT=zombie DRAIN_S=60 TRIGGER_AT_S=30 TRIGGER_S=15\nkubectl -n faultlab-temporal-zombie logs \"job/driver-c-s1-r$REP\" > \"$OUT/driver.log\"",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "rate_per_s=1.00,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_s=30,ds_slow_s=15,variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "cluster-base-1000",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: cluster timeout loop at 1.00/s, 7.5-7.7 per cent",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "20m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/temporal-zombie\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-base --timeout=120s\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-n --timeout=120s",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nrm -f k8s/scenarios/temporal-zombie/driver-*.yaml",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "set -e\ncd k8s/scenarios/temporal-zombie\ntag=$(awk '/newTag:/{gsub(/[\" ]/,\"\",$2); print $2; exit}' kustomization.yaml)\n./cell.sh \"C-S2-r$REP\" \"$tag\" TASK_QUEUE=\"c-s2-r$REP\" RUN_S=400 RATE_PER_SEC=1.68 ACTIVITY_SLOTS=16 STC_MS=20800 DOWNSTREAM_URL=http://downstream-n:8080 VARIANT=zombie DRAIN_S=60 TRIGGER_AT_S=30 TRIGGER_S=15\nkubectl -n faultlab-temporal-zombie logs \"job/driver-c-s2-r$REP\" > \"$OUT/driver.log\"",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "rate_per_s=1.68,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_s=30,ds_slow_s=15,variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "cluster-n-168",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'At 1.68, 12 to 17 requests ... in six runs' (cluster world N)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "20m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/temporal-zombie\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-base --timeout=120s\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-n --timeout=120s",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nrm -f k8s/scenarios/temporal-zombie/driver-*.yaml",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "set -e\ncd k8s/scenarios/temporal-zombie\ntag=$(awk '/newTag:/{gsub(/[\" ]/,\"\",$2); print $2; exit}' kustomization.yaml)\n./cell.sh \"C-S2-ctl-r$REP\" \"$tag\" TASK_QUEUE=\"c-s2-ctl-r$REP\" RUN_S=400 RATE_PER_SEC=1.68 ACTIVITY_SLOTS=16 STC_MS=20800 DOWNSTREAM_URL=http://downstream-n:8080 VARIANT=zombie DRAIN_S=60 \nkubectl -n faultlab-temporal-zombie logs \"job/driver-c-s2-ctl-r$REP\" > \"$OUT/driver.log\"",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "rate_per_s=1.68,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "cluster-n-168-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'All controls on the cluster served every request' (C-S2-ctl)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "20m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/temporal-zombie\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-base --timeout=120s\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-n --timeout=120s",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nrm -f k8s/scenarios/temporal-zombie/driver-*.yaml",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "set -e\ncd k8s/scenarios/temporal-zombie\ntag=$(awk '/newTag:/{gsub(/[\" ]/,\"\",$2); print $2; exit}' kustomization.yaml)\n./cell.sh \"S2b-r$REP\" \"$tag\" TASK_QUEUE=\"s2b-r$REP\" RUN_S=400 RATE_PER_SEC=1.84 ACTIVITY_SLOTS=16 STC_MS=20800 DOWNSTREAM_URL=http://downstream-n:8080 VARIANT=zombie DRAIN_S=60 TRIGGER_AT_S=30 TRIGGER_S=15\nkubectl -n faultlab-temporal-zombie logs \"job/driver-s2b-r$REP\" > \"$OUT/driver.log\"",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "rate_per_s=1.84,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_s=30,ds_slow_s=15,variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "cluster-n-184",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'At 1.84, the number of unserved requests grew ... in three runs' (cluster world N)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "20m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/temporal-zombie\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-base --timeout=120s\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-n --timeout=120s",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nrm -f k8s/scenarios/temporal-zombie/driver-*.yaml",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "set -e\ncd k8s/scenarios/temporal-zombie\ntag=$(awk '/newTag:/{gsub(/[\" ]/,\"\",$2); print $2; exit}' kustomization.yaml)\n./cell.sh \"C-K-r$REP\" \"$tag\" TASK_QUEUE=\"c-k-r$REP\" RUN_S=400 RATE_PER_SEC=1.68 ACTIVITY_SLOTS=16 STC_MS=20800 DOWNSTREAM_URL=http://downstream-n:8080 VARIANT=zombie DRAIN_S=60 TRIGGER_AT_S=30 TRIGGER_S=15 KILL_AT_S=120\nkubectl -n faultlab-temporal-zombie logs \"job/driver-c-k-r$REP\" > \"$OUT/driver.log\"",
+  "Derived": true,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "rate_per_s=1.68,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_s=30,ds_slow_s=15,repair_at_s=120,variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "cluster-repair-168",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'Repairing the downstream service ended the state, in ... three on the cluster' (C-K)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "20m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/temporal-zombie\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-base --timeout=120s\nkubectl -n faultlab-temporal-zombie rollout status deploy/downstream-n --timeout=120s",
+  "Cleanup": "kubectl delete namespace faultlab-temporal-zombie --ignore-not-found --wait=true\nrm -f k8s/scenarios/temporal-zombie/driver-*.yaml",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=783,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-a-l1277",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.277/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=762,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-a-l1313",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.313/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=739,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-a-l1354",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: world A load ladder, 1.354/s (T-04)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=695,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-n-1438",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'The lower rate returned to its control's state' (world N, 1.438/s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=695,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-n-1438-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: control for world N at 1.438/s",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=620,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-n-1613",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: 'the higher still had a growing backlog at the horizon' (world N, 1.613/s)",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_BUDGET_MS": "1800000",
+   "TEMPORAL_DRAIN_MS": "20000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=620,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=7000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "690000",
+   "TEMPORAL_SAMPLE_MS": "1000"
+  },
+  "Experiment": "temporal-validation",
+  "Faults": "",
+  "Label": "world-n-1613-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5,
+   6,
+   7,
+   8,
+   9
+  ],
+  "Skip": "",
+  "Source": "§TemporalOutOfSample prose: controls for world N at 1.613/s",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "45m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=15,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w1",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW, world W1 at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=15,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w1-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW caption: 'All controls were healthy', world W1",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=12500,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w2",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW, world W2 at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=12500,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w2-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW caption: 'All controls were healthy', world W2",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=9000,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w3",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW, world W3 at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=9000,ds_c=14,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w3-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW caption: 'All controls were healthy', world W3",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=13,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w4",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW, world W4 at load 0.60",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY",
+   "system_drained": "FAIL"
+  }
+ },
+ {
+  "Bench": "temporal",
+  "Budget": "",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "TEMPORAL_DRAIN_MS": "5000",
+   "TEMPORAL_PINS": "workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=13,ds_l0_ms=8000,ds_variant=zombie",
+   "TEMPORAL_RUN_MS": "195000"
+  },
+  "Experiment": "temporal-worlds",
+  "Faults": "",
+  "Label": "w4-ctl",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3
+  ],
+  "Skip": "",
+  "Source": "Table tab:TemporalW caption: 'All controls were healthy', world W4",
+  "Test": "^TestBenchZombie$",
+  "Timeout": "10m",
+  "Expect": {
+   "all_runs_finished": "ANY",
+   "no_execution_left_open": "ANY"
+  }
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "set -e\nfor p in raft-node-0 raft-node-1 raft-node-2; do\n  kubectl -n faultlab-raft-lease-boundary exec \"$p\" -- wget -qO- --post-data=1 \"http://127.0.0.1:2112/delay?ms=250&dir=both\" >/dev/null\ndone\nkubectl -n faultlab-raft-lease-boundary exec raft-node-0 -- faultlab-raftnode -mode=load -load-nodes=raft-node-0.raft-node:2112,raft-node-1.raft-node:2112,raft-node-2.raft-node:2112 -load-every=200ms -load-dur=8s",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "CLUSTER-250",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:RaftVenues (k8s): two-way 250 ms, full service 3/5, 3 lease resignations, 0 stale; n=5",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "15m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/raft-lease-boundary\nkubectl -n faultlab-raft-lease-boundary rollout status sts/raft-node --timeout=290s",
+  "Cleanup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "set -e\nfor p in raft-node-0 raft-node-1 raft-node-2; do\n  kubectl -n faultlab-raft-lease-boundary exec \"$p\" -- wget -qO- --post-data=1 \"http://127.0.0.1:2112/delay?ms=260&dir=both\" >/dev/null\ndone\nkubectl -n faultlab-raft-lease-boundary exec raft-node-0 -- faultlab-raftnode -mode=load -load-nodes=raft-node-0.raft-node:2112,raft-node-1.raft-node:2112,raft-node-2.raft-node:2112 -load-every=200ms -load-dur=8s",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "CLUSTER-260",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:RaftVenues (k8s): two-way 260 ms, full service 3/5, 7 lease resignations, 0 stale; n=5",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "15m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/raft-lease-boundary\nkubectl -n faultlab-raft-lease-boundary rollout status sts/raft-node --timeout=290s",
+  "Cleanup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "set -e\nfor p in raft-node-0 raft-node-1 raft-node-2; do\n  kubectl -n faultlab-raft-lease-boundary exec \"$p\" -- wget -qO- --post-data=1 \"http://127.0.0.1:2112/delay?ms=516&dir=both\" >/dev/null\ndone\nkubectl -n faultlab-raft-lease-boundary exec raft-node-0 -- faultlab-raftnode -mode=load -load-nodes=raft-node-0.raft-node:2112,raft-node-1.raft-node:2112,raft-node-2.raft-node:2112 -load-every=200ms -load-dur=8s",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "CLUSTER-516",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "Table tab:RaftVenues (k8s): one-way 516 ms, no service 5/5, 20 lease + 1 stale; n=5",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "15m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/raft-lease-boundary\nkubectl -n faultlab-raft-lease-boundary rollout status sts/raft-node --timeout=290s",
+  "Cleanup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "set -e\nfor p in raft-node-0 raft-node-1 raft-node-2; do\n  kubectl -n faultlab-raft-lease-boundary exec \"$p\" -- wget -qO- --post-data=1 \"http://127.0.0.1:2112/delay?ms=520&dir=both\" >/dev/null\ndone\nsleep 5\nfor p in raft-node-0 raft-node-1 raft-node-2; do\n  kubectl -n faultlab-raft-lease-boundary exec \"$p\" -- wget -qO- --post-data=1 \"http://127.0.0.1:2112/delay?ms=0\" >/dev/null\ndone\nkubectl -n faultlab-raft-lease-boundary exec raft-node-0 -- faultlab-raftnode -mode=load -load-nodes=raft-node-0.raft-node:2112,raft-node-1.raft-node:2112,raft-node-2.raft-node:2112 -load-every=200ms -load-dur=8s",
+  "Derived": false,
+  "Env": {},
+  "Experiment": "raft-lease",
+  "Faults": "quiet",
+  "Label": "CLUSTER-HEAL-520",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   5
+  ],
+  "Skip": "",
+  "Source": "§RaftRecovery: one-way 520 ms for 5 s, 5 reps; service returned in 0.51-1.58 s",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "15m",
+  "Cluster": true,
+  "Setup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true\nkubectl apply -k k8s/scenarios/raft-lease-boundary\nkubectl -n faultlab-raft-lease-boundary rollout status sts/raft-node --timeout=290s",
+  "Cleanup": "kubectl delete namespace faultlab-raft-lease-boundary --ignore-not-found --wait=true",
+  "Expect": {}
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "LB_CELL": "control-quiet",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "256",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Experiment": "raft-lease",
+  "Faults": "quiet",
+  "Label": "control-quiet",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1
+  ],
+  "Skip": "",
+  "Source": "Table R-01: matched control, -faults quiet, 50/50, 0 changes ; 2026-12-03: dropped inert DSTANCHOR,DSTRATE,DSTWINDOW (a quiet profile arms nothing, so spotlight/runner refused them as no-ops)",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "300s",
+  "Expect": {}
+ },
+ {
+  "Experiment": "raft-lease",
+  "Label": "DEF-d248",
+  "Bench": "raft",
+  "Test": "^TestLeaseBoundary$",
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Faults": "slowlink",
+  "Budget": "200s",
+  "Timeout": "300s",
+  "Command": "",
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.496",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d248",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "248",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Pins": [],
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Expect": {}
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.500",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d250",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "250",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "DEF-d250",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Skip": "",
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "300s",
+  "Expect": {}
+ },
+ {
+  "Experiment": "raft-lease",
+  "Label": "DEF-d252",
+  "Bench": "raft",
+  "Test": "^TestLeaseBoundary$",
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Faults": "slowlink",
+  "Budget": "200s",
+  "Timeout": "300s",
+  "Command": "",
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.504",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d252",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "252",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Pins": [],
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Expect": {}
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.508",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d254",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "254",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "DEF-d254",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Skip": "",
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "300s",
+  "Expect": {}
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.512",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d256",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "256",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "DEF-d256",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Skip": "",
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "300s",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ },
+ {
+  "Experiment": "raft-lease",
+  "Label": "DEF-d258",
+  "Bench": "raft",
+  "Test": "^TestLeaseBoundary$",
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Faults": "slowlink",
+  "Budget": "200s",
+  "Timeout": "300s",
+  "Command": "",
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.516",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d258",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "258",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Pins": [],
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ },
+ {
+  "Bench": "raft",
+  "Budget": "200s",
+  "Command": "",
+  "Derived": false,
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.520",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d260",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "260",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Experiment": "raft-lease",
+  "Faults": "slowlink",
+  "Label": "DEF-d260",
+  "PinFile": [],
+  "Pins": [],
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Skip": "",
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Test": "^TestLeaseBoundary$",
+  "Timeout": "300s",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ },
+ {
+  "Experiment": "raft-lease",
+  "Label": "DEF-d262",
+  "Bench": "raft",
+  "Test": "^TestLeaseBoundary$",
+  "Seeds": [
+   1,
+   2,
+   3,
+   4,
+   7
+  ],
+  "Faults": "slowlink",
+  "Budget": "200s",
+  "Timeout": "300s",
+  "Command": "",
+  "Env": {
+   "DSTANCHOR": "drive",
+   "DSTDOSE": "0.524",
+   "DSTRATE": "1000",
+   "DSTWINDOW": "1,0",
+   "LB_CELL": "DEF-d262",
+   "LB_CM": "10",
+   "LB_CMDS": "50",
+   "LB_DELAY": "262",
+   "LB_EL": "1000",
+   "LB_HB": "1000",
+   "LB_LEASE": "500",
+   "LB_NODES": "3",
+   "RAFT_LOG": "WARN"
+  },
+  "Pins": [],
+  "Source": "§RaftBoundary sweep: 500 ms lease, 50 commands; up to 254 ms all serve, from 256 ms only the first",
+  "Expect": {
+   "commands_applied": "FAIL",
+   "leadership_churn": "FAIL"
+  }
+ }
+]

@@ -1,0 +1,33 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: verdict
+  labels:
+    faultlab.dev/scenario: raft-replayed-timeoutnow
+spec:
+  backoffLimit: 0            # one attempt: a retry would hide a bring-up race behind a second, luckier run
+  ttlSecondsAfterFinished: 3600
+  template:
+    metadata:
+      labels:
+        faultlab.dev/scenario: raft-replayed-timeoutnow
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: probe
+          image: faultlab-raftnode        # the exact tag is set by kustomization.yaml's images: block
+          imagePullPolicy: IfNotPresent
+          args:
+            - "-mode=probe"
+            - "-nodes=raft-node-0.raft-node:2112,raft-node-1.raft-node:2112,raft-node-2.raft-node:2112"
+            # 3s is 5x the 600ms election timeout: long enough for a forced election to complete and settle,
+            # short enough that a cluster still churning from bring-up cannot pass as "stable".
+            - "-settle=3s"
+            - "-timeout=120s"
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              cpu: 200m
+              memory: 64Mi

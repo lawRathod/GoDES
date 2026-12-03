@@ -1,0 +1,10 @@
+# Generated build inputs: mkpatch.py regenerates these from $GOROOT in ~100ms.
+# The committed artifact is mkpatch.py plus patch/goroot.patch (the delta).
+patch/*
+!patch/goroot.patch
+
+# Built by `go build ./...` in audit/ — a tool, not an artifact to commit.
+/audit/audit
+
+# Keep the nested-module marker; everything else under patch/ is generated.
+!patch/go.mod

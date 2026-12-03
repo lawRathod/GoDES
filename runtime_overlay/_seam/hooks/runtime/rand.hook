@@ -1,0 +1,47 @@
+# runtime/rand.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+#   @@ <mode>*N <anchor>   ... at exactly N occurrences
+#   @@ <mode>[guards] ...  ... only when the TARGET's Go version satisfies the guard
+#
+# The anchor is the rest of the line after the TAB, or a <<< ... >>> block
+# when one line is not unique. A block runs to the next marker; do not put a comment or a
+# blank line between two blocks — it becomes part of the previous block.
+#
+# VERSION GUARDS (2026-10-05). A recipe is the INTENT; an anchor is how that intent lands in
+# one version. The 64-bit cheap draw is a function of its own on go1.27 (`cheaprandu64()`,
+# which is where the wyrand body lives) and two 32-bit draws on go1.26 (`cheaprand64()`
+# composed from `cheaprand()`), so the same intent has no single anchor. Guarding the recipe
+# keeps both branches in this one file, where a reviewer comparing toolchains looks, instead
+# of duplicating whole files per version (which drifts) or loosening anchors to patterns
+# (which cannot work, because the injected text differs too — `return v` is a uint64 in one
+# and a uint32 in the other).
+#
+# The go1.27 branch is deliberately first and unguarded-on-its-own terms: it is the anchor the
+# published seam uses, so regenerating for go1.27 must stay byte-identical to the committed
+# patch. `mkpatch.py --selftest` checks the comparison itself.
+
+@@ after	func rand() uint64 {
+	if v, ok := dstRandUint64(); ok {
+		return v
+	}
+@@ after	func maps_rand() uint64 {
+	if v, ok := dstMapDraw(); ok {
+		return v
+	}
+@@ after	func cheaprand() uint32 {
+	if v, ok := dstCheapRand(); ok {
+		return v
+	}
+@@ after[go>=1.27]		// by the compiler should be in this list.
+	if v, ok := dstCheapRandU64(); ok {
+		return v
+	}
+@@ after[go<1.27]	func cheaprand64() int64 {
+	if v, ok := dstCheapRandU64(); ok {
+		return int64(v)
+	}

@@ -1,0 +1,14 @@
+# The duty-cycle world of the etcd case study: 2 MiB quota, 200 keys of 4 KiB overwritten in
+# rotation, an operator that reacts one second after the alarm, no trigger. The cell axis is
+# `rate` (5-180 writes/s); the thesis Table tab:EtcdCycle compares predicted and measured duty.
+#   GODES_EXPERIMENT=metastable-bench ./scripts/bench.sh etcd -seed 1 \
+#     -pinfile spotlight/etcd/pins/thesis-duty.pins -pin rate=180 -pin horizon_ms=300000
+quota_bytes=2097152
+value_bytes=4096
+keys=200
+workers=8
+operator_delay_ms=1000
+poll_ms=1000
+retry_ms=10
+horizon_ms=600000
+queue_cap=-1

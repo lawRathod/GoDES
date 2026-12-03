@@ -1,0 +1,26 @@
+//go:build dstseed && faultcheck
+
+package overlaycheck
+
+import _ "unsafe" // for go:linkname
+
+//go:linkname dstFaultStats runtime.dstFaultStats
+func dstFaultStats() (armed, reached, fired uint64)
+
+//go:linkname dstFaultCfg runtime.dstFaultCfg
+func dstFaultCfg() (nwins uint32, clockPermille, deadlinePermille, lostWakePermille, strandPermille, skewOffsetMs uint64)
+
+//go:linkname dstFaultAt runtime.dstFaultAt
+func dstFaultAt(i uint64) (kind uint32, at int64, actor, ordinal uint64)
+
+//go:linkname dstFaultRecCount runtime.dstFaultRecCount
+func dstFaultRecCount() uint64
+
+//go:linkname dstFaultRecCapN runtime.dstFaultRecCapN
+func dstFaultRecCapN() uint64
+
+//go:linkname dstFaultBaseN runtime.dstFaultBaseN
+func dstFaultBaseN() int64
+
+//go:linkname dstFaultReset runtime.dstFaultReset
+func dstFaultReset()

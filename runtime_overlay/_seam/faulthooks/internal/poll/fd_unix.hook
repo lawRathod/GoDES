@@ -1,0 +1,29 @@
+# internal/poll/fd_unix.go
+#
+# The machine's I/O site (ADR-142): the four data-path entry points of an fd. Everything that
+# reads or writes a file, pipe or device through package os arrives here, so hooking these four
+# is hooking the storage. They are ordinary functions -- not //go:nosplit -- so the fault action
+# may wait on the program's clock or allocate.
+#
+# A nil action (no faults armed) makes each of these the exact identity: dstIOFault returns nil
+# without touching anything else.
+@@ after	func (fd *FD) Read(p []byte) (int, error) {
+	if err := dstIOBegin(dstIOOpRead, int32(fd.Sysfd), len(p), false); err != nil {
+		return 0, err
+	}
+	defer dstIOEnd()
+@@ after	func (fd *FD) Pread(p []byte, off int64) (int, error) {
+	if err := dstIOBegin(dstIOOpPread, int32(fd.Sysfd), len(p), false); err != nil {
+		return 0, err
+	}
+	defer dstIOEnd()
+@@ after	func (fd *FD) Write(p []byte) (int, error) {
+	if err := dstIOBegin(dstIOOpWrite, int32(fd.Sysfd), len(p), false); err != nil {
+		return 0, err
+	}
+	defer dstIOEnd()
+@@ after	func (fd *FD) Pwrite(p []byte, off int64) (int, error) {
+	if err := dstIOBegin(dstIOOpPwrite, int32(fd.Sysfd), len(p), false); err != nil {
+		return 0, err
+	}
+	defer dstIOEnd()
