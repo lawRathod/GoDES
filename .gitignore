@@ -68,3 +68,6 @@ out/
 # MkDocs build output
 /site/
 
+# Amp orb runtime state
+.amp/portals/
+
