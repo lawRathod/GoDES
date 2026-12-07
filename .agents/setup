@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# Prepare a fresh Amp orb for GoDES: the pinned Go toolchain, the generated
+# runtime overlay, golangci-lint, the Go module caches and the Python tool venv.
+#
+# Idempotent: every step checks for the result it would produce, so a stale
+# snapshot rerun only pays for what is missing.
+set -euo pipefail
+
+# mkpatch.py reads `go env GOROOT`. If Go switched to a downloaded toolchain,
+# the overlay would be generated from the wrong GOROOT and `overlay verify`
+# would disagree with the installed toolchain.
+export GOTOOLCHAIN=local
+
+root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$root"
+
+total_start=$SECONDS
+step_start=$SECONDS
+step() {
+  printf '\n==> %s\n' "$*"
+  step_start=$SECONDS
+}
+done_step() {
+  printf '    (%ds)\n' "$((SECONDS - step_start))"
+}
+
+as_root() {
+  if [ "$(id -u)" -eq 0 ]; then "$@"; else sudo -n "$@"; fi
+}
+
+tmpdir="$(mktemp -d)"
+trap 'rm -rf "$tmpdir"' EXIT
+
+case "$(uname -m)" in
+  x86_64 | amd64) arch=amd64 ;;
+  aarch64 | arm64) arch=arm64 ;;
+  *)
+    echo "setup: unsupported architecture $(uname -m)" >&2
+    exit 1
+    ;;
+esac
+
+# --- Go ---------------------------------------------------------------------
+# All modules pin an exact goX.Y.Z, and runtime_overlay/mkpatch.py refuses any
+# other toolchain. The committed goroot.patch also embeds the generating GOROOT
+# in its banners; this repository's patch was generated from /usr/lib/go, so
+# installing there keeps `make overlay` from rewriting a tracked file.
+pinned_go="$(awk '$1 == "go" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $2; exit }' go.mod)"
+if [ -z "$pinned_go" ]; then
+  echo "setup: go.mod does not pin a full Go X.Y.Z version" >&2
+  exit 1
+fi
+
+step "Go ${pinned_go}"
+if command -v go >/dev/null 2>&1 &&
+  [ "$(go env GOVERSION 2>/dev/null)" = "go${pinned_go}" ] &&
+  [ "$(go env GOROOT 2>/dev/null)" = /usr/lib/go ]; then
+  echo "    already installed at /usr/lib/go"
+else
+  go_archive="go${pinned_go}.linux-${arch}.tar.gz"
+  echo "    downloading ${go_archive}"
+  curl -fsSL --compressed -o "$tmpdir/$go_archive" "https://go.dev/dl/${go_archive}"
+  go_sha="$(curl -fsSL --compressed 'https://go.dev/dl/?mode=json&include=all' |
+    python3 -c '
+import json, sys
+
+name = sys.argv[1]
+for release in json.load(sys.stdin):
+    for f in release["files"]:
+        if f["filename"] == name:
+            print(f["sha256"])
+            raise SystemExit
+raise SystemExit(f"no published checksum for {name}")
+' "$go_archive")"
+  printf '%s  %s\n' "$go_sha" "$tmpdir/$go_archive" | sha256sum -c -
+  as_root rm -rf /usr/lib/go
+  as_root tar -C /usr/lib -xzf "$tmpdir/$go_archive"
+  as_root ln -sf /usr/lib/go/bin/go /usr/local/bin/go
+  as_root ln -sf /usr/lib/go/bin/gofmt /usr/local/bin/gofmt
+  hash -r
+  if [ "$(go env GOVERSION)" != "go${pinned_go}" ] || [ "$(go env GOROOT)" != /usr/lib/go ]; then
+    echo "setup: installed Go does not match go${pinned_go} at /usr/lib/go" >&2
+    exit 1
+  fi
+  echo "    installed $(go version)"
+fi
+done_step
+
+# --- golangci-lint ----------------------------------------------------------
+# Keep the version in lockstep with CI instead of a second hard-coded pin.
+step "golangci-lint"
+lint_version="$(sed -n 's#.*golangci-lint/v2/cmd/golangci-lint@v\([0-9][0-9.]*\).*#\1#p' .github/workflows/test.yml | head -n 1)"
+lint_version="${lint_version:-2.15.0}"
+if command -v golangci-lint >/dev/null 2>&1 &&
+  golangci-lint version 2>/dev/null | grep -Eq "version ${lint_version}([[:space:]]|$)"; then
+  echo "    already installed: $(golangci-lint version)"
+else
+  lint_archive="golangci-lint-${lint_version}-linux-${arch}.tar.gz"
+  echo "    downloading ${lint_archive}"
+  curl -fsSL --compressed -o "$tmpdir/$lint_archive" \
+    "https://github.com/golangci/golangci-lint/releases/download/v${lint_version}/${lint_archive}"
+  tar -xzf "$tmpdir/$lint_archive" -C "$tmpdir"
+  as_root install -m 0755 "$tmpdir/golangci-lint-${lint_version}-linux-${arch}/golangci-lint" \
+    /usr/local/bin/golangci-lint
+  echo "    installed $(golangci-lint version)"
+fi
+done_step
+
+# --- Go modules -------------------------------------------------------------
+# Mirrors MODULES in the Makefile (the CI build/test set). Root first: it owns
+# the Temporal server graph and is the largest download by far.
+step "Go module dependencies"
+for dir in . core faults seed simtest export/seam net/fake net/seam net/fakenats \
+  spotlight/runner spotlight/etcd spotlight/nats spotlight/asynq \
+  runtime_overlay/check runtime_overlay/audit; do
+  printf '    %s\n' "$dir"
+  (cd "$dir" && go mod download)
+done
+done_step
+
+# --- Runtime overlay --------------------------------------------------------
+# The first run on a machine needs this once per toolchain; the generated files
+# under runtime_overlay/patch/ are gitignored. `make overlay` also builds the
+# `go tool godes` command the repository's entrypoints use.
+step "Runtime overlay"
+make overlay
+done_step
+
+# --- Python tools -----------------------------------------------------------
+# The Makefile addresses .venv/bin/python for the Streamlit dashboard and the
+# MkDocs site. uv ships with the orb base; skip rather than fail if it is gone.
+step "Python tools (.venv)"
+if command -v uv >/dev/null 2>&1; then
+  uv venv --allow-existing .venv
+  uv pip install --python .venv/bin/python \
+    -r dashboard/requirements.txt -r docs/requirements.txt
+else
+  echo "    uv is not installed; skipping the dashboard/docs environment" >&2
+fi
+done_step
+
+# --- Agent guidance ---------------------------------------------------------
+# The GOROOT/toolchain pin is subtle and easy for an agent to break by
+# "upgrading" Go, so state it in the per-orb guidance file.
+step "Orb agent guidance"
+guidance="$HOME/.config/amp/AGENTS.md"
+marker="<!-- godes-orb-setup -->"
+if [ -f "$guidance" ] && grep -Fq "$marker" "$guidance"; then
+  echo "    already present in $guidance"
+else
+  mkdir -p "$(dirname "$guidance")"
+  cat >>"$guidance" <<EOF
+
+$marker
+## GoDES orb environment
+
+- Go ${pinned_go} is installed at \`/usr/lib/go\` (\`go\` and \`gofmt\` are linked into
+  \`/usr/local/bin\`). \`runtime_overlay/patch/goroot.patch\` embeds that GOROOT and is
+  pinned to go${pinned_go}; do not upgrade Go or regenerate the overlay with another
+  toolchain.
+- Go module caches and the generated overlay in \`runtime_overlay/patch/\` are already
+  populated by \`.agents/setup\`, so \`make overlay\` is fast and keeps the tree clean.
+- \`.venv\` at the repository root holds the dashboard and docs requirements; use it via
+  \`uv run --python .venv/bin/python ...\`, \`make docs\`, or \`make dashboard\`.
+- \`golangci-lint\` ${lint_version} is on PATH, matching the version CI installs.
+EOF
+  echo "    appended to $guidance"
+fi
+done_step
+
+printf '\nsetup: ready in %ds\n' "$((SECONDS - total_start))"

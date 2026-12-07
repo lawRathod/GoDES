@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Fast, idempotent repair after an orb wakes. Installs belong to .agents/setup;
+# this only restores the /usr/local/bin links a refreshed base image can drop.
+set -euo pipefail
+
+link() {
+  local src="$1" dst="$2"
+  [ -x "$src" ] || return 0
+  if [ -e "$dst" ] && [ "$(readlink -f "$dst")" = "$(readlink -f "$src")" ]; then
+    return 0
+  fi
+  if [ "$(id -u)" -eq 0 ]; then
+    ln -sf "$src" "$dst"
+  else
+    sudo -n ln -sf "$src" "$dst"
+  fi
+  echo "resume: linked $dst -> $src"
+}
+
+link /usr/lib/go/bin/go /usr/local/bin/go
+link /usr/lib/go/bin/gofmt /usr/local/bin/gofmt
