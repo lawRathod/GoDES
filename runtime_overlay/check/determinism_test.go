@@ -8,6 +8,7 @@ import (
 	"fmt"
 	mrand "math/rand"
 	"os"
+	"runtime"
 	"sort"
 	"strings"
 	"testing"
@@ -106,11 +107,10 @@ func TestCrossProcessDeterminism(t *testing.T) {
 		fifo   string
 		probes []string
 	}{
-		// Map iteration is not a cross-process probe: Go seeds each map's hash
-		// key from bootstrapRand at process start (internal/runtime/maps.AlgInit),
-		// and no current recipe seeds bootstrapRand. TestContractMapSeed proves
-		// the maps_rand draw within a process; cross-process map order is a
-		// later-phase question, recorded as an open item in the PR.
+		// Map iteration has its own cross-process contract below
+		// (TestContractMapHashCrossProcess): the runtime hash key and the
+		// iterator offsets both follow DSTSEED, so map order is reproducible
+		// across processes.
 		{"fifo", "1", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
 		{"seeded", "0", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
 	}
@@ -196,6 +196,109 @@ func compareProbe(name string, seeds []string, perSeed map[string][]string, seed
 		seen[v] = seed
 	}
 	return nil
+}
+
+// mapOrderSignature builds int- and string-keyed maps, grows them, and records
+// iteration order. Both the process-wide hash key (which places keys in
+// buckets) and the per-iterator start offsets come from DSTSEED, so the whole
+// string is a function of the seed.
+func mapOrderSignature() string {
+	var b strings.Builder
+
+	ints := make(map[int]int, 1024)
+	for i := 0; i < 1024; i++ {
+		ints[i*7919] = i
+	}
+	for k := range ints {
+		fmt.Fprintf(&b, "i%d,", k)
+	}
+	b.WriteByte('|')
+
+	strs := make(map[string]int, 512)
+	for i := 0; i < 512; i++ {
+		// 53 bytes takes memhash past its 48-byte multi-block path.
+		strs[fmt.Sprintf("%048d-%04d", i*2654435761, i)] = i
+	}
+	for k := range strs {
+		b.WriteString(k)
+		b.WriteByte(',')
+	}
+	b.WriteByte('|')
+
+	// Delete a third, then grow: tombstones and a rehash after the first
+	// iteration must not change the order two processes produce.
+	for i := 0; i < 1024; i += 3 {
+		delete(ints, i*7919)
+	}
+	for i := 1024; i < 2048; i++ {
+		ints[1<<40+i*104729] = i
+	}
+	for k := range ints {
+		fmt.Fprintf(&b, "g%d,", k)
+	}
+	return b.String()
+}
+
+func TestChildMapOrder(t *testing.T) {
+	if os.Getenv("OVERLAY_CHILD_MAPORDER") != "1" {
+		t.Skip("child probe")
+	}
+	runtime.GOMAXPROCS(1)
+	dstSetSeed(dstSeedValue())
+	fmt.Printf("MAPORDER %s\n", digest(mapOrderSignature()))
+	fmt.Printf("AES %d\n", boolInt(dstMapAESProbe()))
+}
+
+func boolInt(v bool) int {
+	if v {
+		return 1
+	}
+	return 0
+}
+
+// TestContractMapHashCrossProcess proves the process-wide map hash key is
+// derived from DSTSEED. The same probe runs in three fresh processes for three
+// seeds; within a seed the order must agree, and across seeds it must differ.
+// The fallback leg turns off AES hashing so hashkey, not aeskeysched, places
+// the keys, which keeps both hash tables covered.
+func TestContractMapHashCrossProcess(t *testing.T) {
+	declareContract(t,
+		"hooks/runtime/proc.hook:99",
+		"hooks/runtime/proc.hook:104",
+		"hooks/runtime/rand.hook:48",
+	)
+
+	seeds := []string{"42", "7", "1234"}
+	modes := []struct {
+		name    string
+		godebug string
+		aes     int
+	}{
+		{"aes", "asyncpreemptoff=1", 1},
+		{"fallback", "asyncpreemptoff=1,cpu.aes=off", 0},
+	}
+
+	for _, mode := range modes {
+		perSeed := map[string][]string{}
+		for _, seed := range seeds {
+			for proc := 0; proc < 3; proc++ {
+				out := mustChild(t, "TestChildMapOrder", map[string]string{
+					"OVERLAY_CHILD_MAPORDER": "1",
+					"DSTSEED":                seed,
+					"GOMAXPROCS":             "1",
+					"GODEBUG":                mode.godebug,
+				}, 60*time.Second)
+				if got := field(t, out, "AES"); got != fmt.Sprint(mode.aes) {
+					t.Fatalf("mode %s seed %s process %d: AES=%s, want %d\n%s",
+						mode.name, seed, proc, got, mode.aes, out)
+				}
+				perSeed[seed] = append(perSeed[seed], field(t, out, "MAPORDER"))
+			}
+		}
+		if err := compareProbe("map", seeds, perSeed, true); err != nil {
+			t.Errorf("mode %s: %v", mode.name, err)
+		}
+	}
 }
 
 // TestDeterminismNegativeControl feeds compareProbe a probe that disagrees with

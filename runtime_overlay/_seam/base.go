@@ -1,6 +1,10 @@
 package runtime
 
-import _ "unsafe" // for go:linkname
+import (
+	"internal/runtime/maps"
+
+	_ "unsafe" // for go:linkname
+)
 
 const (
 	dstSiteRunq uint32 = iota + 1
@@ -11,6 +15,7 @@ const (
 	dstSiteRand
 	dstSiteCheap
 	dstSiteCrypto
+	dstSiteMapHash
 )
 
 var dstSeedState uint64
@@ -44,6 +49,72 @@ func dstSetSeed(seed uint64) {
 //go:linkname dstActive
 //go:nosplit
 func dstActive() bool { return dstSeedState != 0 }
+
+// ---- process map hash seed ----
+//
+// Go seeds the map hash key (internal/runtime/maps.hashkey and aeskeysched)
+// from bootstrapRand inside maps.AlgInit. That runs in schedinit before
+// goenvs, so DSTSEED is not parsed yet, and the key is process-wide: changing
+// it after a map exists would orphan every entry hashed under the old key.
+// Instead the seed is read from the raw argv environment before AlgInit, and
+// the bootstrap draws made inside AlgInit become pure functions of
+// (DSTSEED, ordinal).
+
+var (
+	dstMapHashOn  uint32
+	dstMapHashOrd uint32
+)
+
+//go:nosplit
+func dstMapHashBegin() {
+	dstMapHashOrd = 0
+	dstMapHashOn = 1
+}
+
+//go:nosplit
+func dstMapHashEnd() { dstMapHashOn = 0 }
+
+//go:nosplit
+func dstMapHashDraw() (uint64, bool) {
+	if dstMapHashOn == 0 || dstSeedState == 0 {
+		return 0, false
+	}
+	o := dstMapHashOrd
+	dstMapHashOrd++
+	return dstDraw(dstSeedState, dstSiteMapHash, o), true
+}
+
+//go:linkname dstMapAESProbe
+func dstMapAESProbe() bool { return maps.UseAeshash }
+
+// dstSeedBeforeStartup reads DSTSEED before goenvs copies the environment.
+// Without it, maps.AlgInit takes the hash key from host entropy and a later
+// dstSetSeed cannot repair keys already used to place map entries.
+func dstSeedBeforeStartup() {
+	if s, ok := dstEnvEarly("DSTSEED"); ok {
+		dstSeedFromEnv(s)
+		return
+	}
+	dstSetSeed(dstSeedDefault)
+}
+
+// dstEnvEarly scans the raw argv environment block that goenvs later copies
+// into envs. It uses gogetenv's first-match rule.
+func dstEnvEarly(key string) (string, bool) {
+	if argv == nil {
+		return "", false
+	}
+	for i := argc + 1; ; i++ {
+		p := argv_index(argv, i)
+		if p == nil {
+			return "", false
+		}
+		s := gostringnocopy(p)
+		if len(s) > len(key) && s[len(key)] == '=' && envKeyEqual(s[:len(key)], key) {
+			return s[len(key)+1:], true
+		}
+	}
+}
 
 //go:linkname dstActor
 //go:nosplit

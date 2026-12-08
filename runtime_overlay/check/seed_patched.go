@@ -128,6 +128,9 @@ func dstGateMask() uint64
 //go:linkname dstSeedValue runtime.dstSeedValue
 func dstSeedValue() uint64
 
+//go:linkname dstMapAESProbe runtime.dstMapAESProbe
+func dstMapAESProbe() bool
+
 //go:linkname dstReplayOverflow runtime.dstReplayOverflow
 func dstReplayOverflow() uint64
 

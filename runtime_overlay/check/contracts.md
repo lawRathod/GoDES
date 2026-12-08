@@ -49,6 +49,8 @@ deletion.
 | `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay |
 | `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSwitchDelay |
+| `hooks/runtime/proc.hook:99` | schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists. | TestContractMapHashCrossProcess |
+| `hooks/runtime/proc.hook:104` | The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock. | TestContractMapHashCrossProcess |
 | `hooks/runtime/proc.hook:34` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
 | `hooks/runtime/proc.hook:42` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:44` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
@@ -63,6 +65,7 @@ deletion.
 | `faulthooks/runtime/proc.hook:14` | A run-queue put selected by the strand fault drops the goroutine, so the work it owed never completes. | TestContractFaultStrand |
 | `hooks/runtime/rand.hook:28` | runtime.rand draws from the seeded stream; math/rand's global source consumes it. | TestContractMathRandSeed |
 | `hooks/runtime/rand.hook:32` | maps_rand draws from the seeded stream, so map iteration order is reproducible. | TestContractMapSeed |
+| `hooks/runtime/rand.hook:48` | bootstrapRand inside maps.AlgInit derives the map hash key from DSTSEED instead of host entropy, so map bucket placement is reproducible across processes. | TestContractMapHashCrossProcess |
 | `hooks/runtime/rand.hook:36` | runtime.cheaprand draws from the seeded stream. | TestContractCheapRandSeed |
 | `hooks/runtime/rand.hook:40` | runtime.cheaprandu64 draws from the seeded stream (go1.27 shape). | TestContractCheapRandSeed |
 | `hooks/runtime/rand.hook:44` | runtime.cheaprand64 draws from the seeded stream (go<1.27 shape). | allowlisted: version-guarded off on go1.27.x; the go1.27 recipe at line 40 carries the same intent on this toolchain |
@@ -114,6 +117,7 @@ deletion.
 | `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
 | `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:42`<br>`hooks/runtime/proc.hook:46` |
 | `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
+| `TestContractMapHashCrossProcess` | `hooks/runtime/proc.hook:104`<br>`hooks/runtime/proc.hook:99`<br>`hooks/runtime/rand.hook:48` |
 | `TestContractMapSeed` | `hooks/runtime/rand.hook:32` |
 | `TestContractMathRandSeed` | `hooks/math/rand/rand.hook:20`<br>`hooks/runtime/rand.hook:28` |
 | `TestContractMutexProfileOff` | `hooks/runtime/lock_spinbit.hook:14` |
