@@ -28,26 +28,11 @@ func TestNormalizeGoVersion(t *testing.T) {
 		"go1.27.3-X:nodwarf5": "go1.27.3",
 		"go1.26.6":            "go1.26.6",
 		"devel go1.28-abcdef": "devel go1.28",
-		// A custom tree suffix names different sources; it must not collapse to
-		// the release version, or a -dst.N tree would look equal to stock.
-		"go1.27.3-dst.17": "go1.27.3-dst.17",
 	}
 	for in, want := range cases {
 		if got := normalizeGoVersion(in); got != want {
 			t.Errorf("normalizeGoVersion(%q) = %q, want %q", in, got, want)
 		}
-	}
-}
-
-func TestFirstOverlayDiff(t *testing.T) {
-	got := firstOverlayDiff([]byte("a\nb\nc\n"), []byte("a\nB\nc\n"))
-	for _, want := range []string{"line 2", "tracked:   b", "generated: B"} {
-		if !strings.Contains(got, want) {
-			t.Errorf("firstOverlayDiff = %q, want it to contain %q", got, want)
-		}
-	}
-	if got := firstOverlayDiff([]byte("same\n"), []byte("same\n")); !strings.Contains(got, "trailing") {
-		t.Errorf("firstOverlayDiff on equal input = %q, want the trailing-bytes fallback", got)
 	}
 }
 

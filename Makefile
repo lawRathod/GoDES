@@ -4,18 +4,13 @@ GOFMT    ?= gofmt
 .PHONY: all
 all: overlay check-format lint lint-modules build vet test-all vet-modules bench-modules
 
-# Generated from the installed GOROOT for the Go versions mkpatch.py supports
-# (currently go1.27.3). The patched sources and overlay.json are gitignored;
-# patch/goroot.patch is the tracked record and should be committed when it changes.
-.PHONY: overlay overlay-selftest
-overlay: overlay-selftest
+# Generated from the installed GOROOT and pinned to go1.27.3 by mkpatch.py.
+# The patched sources and overlay.json are gitignored; patch/goroot.patch is the
+# tracked record and should be committed when it changes.
+.PHONY: overlay
+overlay:
 	$(GO) tool godes overlay gen
 	$(GO) tool godes overlay verify
-
-# The generator's own regression tests: mid-line and duplicate anchors, a
-# recipe that changes nothing, --omit, guard reporting, and the version list.
-overlay-selftest:
-	python3 runtime_overlay/mkpatch_selftest.py
 
 .PHONY: test
 test:

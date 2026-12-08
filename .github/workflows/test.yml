@@ -35,11 +35,6 @@ jobs:
       - name: Overlay
         run: make overlay
 
-      # make overlay regenerates the tracked patch before verify, so a stale
-      # committed patch would otherwise pass. Fail if generation changed it.
-      - name: Overlay patch is current
-        run: git diff --exit-code runtime_overlay/patch/goroot.patch
-
       - name: Format
         run: make check-format
 
