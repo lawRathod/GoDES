@@ -71,3 +71,4 @@ out/
 # Amp orb runtime state
 .amp/portals/
 
+!docs/overrides/**/*.html
