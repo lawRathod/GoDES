@@ -5,6 +5,7 @@ package overlaycheck
 import (
 	crand "crypto/rand"
 	"crypto/sha256"
+	"encoding/json"
 	"fmt"
 	mrand "math/rand"
 	"os"
@@ -15,6 +16,23 @@ import (
 	"testing/synctest"
 	"time"
 )
+
+// probeGoldenFile pins every probe's digest for every seed and scheduling mode
+// the cross-process driver runs. The values are a function of the seeded
+// runtime, not of the host or the toolchain: go1.27.3 and go1.27.4 produce the
+// same table. A change here is a change in the instrument, so it must be made
+// on purpose and reviewed as a diff.
+const (
+	probeGoldenPath    = "determinism_goldens.json"
+	probeGoldenComment = "Expected digests for the cross-process determinism driver in determinism_test.go. " +
+		"Regenerate on purpose with `make goldens` from the repository root, then review the diff. " +
+		"Both supported toolchains (go1.27.3 and go1.27.4) produce this same table."
+)
+
+type probeGoldenFile struct {
+	Comment string            `json:"comment"`
+	Goldens map[string]string `json:"goldens"`
+}
 
 // probeDigests is one child process's canonical result for every probe.
 func probeDigests(t *testing.T, seed uint64) map[string]string {
@@ -115,6 +133,9 @@ func TestCrossProcessDeterminism(t *testing.T) {
 		{"seeded", "0", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
 	}
 
+	// got[mode/seed/probe] = the digest every process agreed on. It becomes the
+	// committed table under DSTGOLDEN_UPDATE and is compared with it otherwise.
+	got := map[string]string{}
 	for _, mode := range modes {
 		// observed[probe][seed] = one digest per process
 		observed := map[string]map[string][]string{}
@@ -155,8 +176,88 @@ func TestCrossProcessDeterminism(t *testing.T) {
 			if err := compareProbe(probe, seeds, observed[probe], probe != "runq" || mode.fifo == "0"); err != nil {
 				t.Errorf("mode %s: %v", mode.name, err)
 			}
+			for _, seed := range seeds {
+				key := probeGoldenKey(mode.name, seed, probe)
+				if got[key] != "" && got[key] != observed[probe][seed][0] {
+					t.Fatalf("probe %s produced two digests in this run: %s and %s", key, got[key], observed[probe][seed][0])
+				}
+				got[key] = observed[probe][seed][0]
+			}
 		}
 	}
+	checkProbeGoldens(t, got)
+}
+
+// probeGoldenKey names one expected value: scheduling mode, seed, probe.
+func probeGoldenKey(mode, seed, probe string) string { return mode + "/" + seed + "/" + probe }
+
+// checkProbeGoldens compares this run with the committed table, or rewrites it
+// when DSTGOLDEN_UPDATE=1. The comparison is a pure function so its failing
+// directions have unit tests of their own.
+func checkProbeGoldens(t *testing.T, got map[string]string) {
+	t.Helper()
+	if os.Getenv("DSTGOLDEN_UPDATE") == "1" {
+		if os.Getenv("DSTDET_NOISE") != "" {
+			t.Fatalf("refusing to write probe goldens with DSTDET_NOISE set: the values are deliberately noisy")
+		}
+		if t.Failed() {
+			t.Fatalf("refusing to write probe goldens after a failed determinism comparison")
+		}
+		if len(got) == 0 {
+			t.Fatalf("refusing to write empty probe goldens")
+		}
+		b, err := json.MarshalIndent(probeGoldenFile{Comment: probeGoldenComment, Goldens: got}, "", "  ")
+		if err != nil {
+			t.Fatalf("encoding %s: %v", probeGoldenPath, err)
+		}
+		if err := os.WriteFile(probeGoldenPath, append(b, '\n'), 0o644); err != nil {
+			t.Fatalf("writing %s: %v", probeGoldenPath, err)
+		}
+		t.Logf("wrote %d probe digests to %s", len(got), probeGoldenPath)
+		return
+	}
+
+	b, err := os.ReadFile(probeGoldenPath)
+	if err != nil {
+		t.Fatalf("reading %s: %v (regenerate with `make goldens` from the repository root)", probeGoldenPath, err)
+	}
+	var want probeGoldenFile
+	if err := json.Unmarshal(b, &want); err != nil {
+		t.Fatalf("decoding %s: %v (regenerate with `make goldens` from the repository root)", probeGoldenPath, err)
+	}
+	for _, msg := range compareProbeGoldens(want.Goldens, got) {
+		t.Error(msg)
+	}
+}
+
+// compareProbeGoldens reports every digest that changed, every expected value
+// the driver no longer produced, and every new value it produced. It returns
+// human-readable messages, each naming the mode, seed and probe.
+func compareProbeGoldens(want, got map[string]string) []string {
+	var keys []string
+	for k := range want {
+		keys = append(keys, k)
+	}
+	for k := range got {
+		if _, ok := want[k]; !ok {
+			keys = append(keys, k)
+		}
+	}
+	sort.Strings(keys)
+	var out []string
+	for _, key := range keys {
+		w, ok := want[key]
+		g, have := got[key]
+		switch {
+		case !have:
+			out = append(out, fmt.Sprintf("probe %s: the driver no longer produces this digest (golden %s); remove the entry with `make goldens` or restore the probe", key, w))
+		case !ok:
+			out = append(out, fmt.Sprintf("probe %s: no golden is committed for digest %s; if this probe is intended, add it with `make goldens`", key, g))
+		case w != g:
+			out = append(out, fmt.Sprintf("probe %s changed: got %s, golden %s; if intended, run `make goldens` from the repository root and review the diff", key, g, w))
+		}
+	}
+	return out
 }
 
 // compareProbe enforces the two halves of the determinism claim: one digest per
@@ -298,6 +399,42 @@ func TestContractMapHashCrossProcess(t *testing.T) {
 		if err := compareProbe("map", seeds, perSeed, true); err != nil {
 			t.Errorf("mode %s: %v", mode.name, err)
 		}
+	}
+}
+
+// TestProbeGoldenComparisonRejectsBothDirections is the goldens check's own
+// failing control: a changed digest, a missing entry and a stale entry must
+// each be reported, and an identical table must not be.
+func TestProbeGoldenComparisonRejectsBothDirections(t *testing.T) {
+	want := map[string]string{
+		"fifo/42/select": "aaaa",
+		"fifo/42/runq":   "bbbb",
+	}
+	got := map[string]string{
+		"fifo/42/select": "cccc",
+	}
+	msgs := strings.Join(compareProbeGoldens(want, got), "\n")
+	for _, wantSub := range []string{"probe fifo/42/select changed", "probe fifo/42/runq"} {
+		if !strings.Contains(msgs, wantSub) {
+			t.Errorf("comparison missed %q in:\n%s", wantSub, msgs)
+		}
+	}
+	if !strings.Contains(msgs, "make goldens") {
+		t.Errorf("failure messages do not name the regeneration command:\n%s", msgs)
+	}
+
+	got["fifo/42/runq"] = "bbbb"
+	got["fifo/7/timer"] = "dddd"
+	msgs = strings.Join(compareProbeGoldens(want, got), "\n")
+	if !strings.Contains(msgs, "probe fifo/7/timer: no golden") {
+		t.Errorf("comparison did not report a new probe/seed value:\n%s", msgs)
+	}
+	if strings.Contains(msgs, "fifo/42/runq") {
+		t.Errorf("comparison reported a matching entry:\n%s", msgs)
+	}
+
+	if msgs := compareProbeGoldens(want, want); len(msgs) != 0 {
+		t.Errorf("comparison rejected an identical table: %v", msgs)
 	}
 }
 

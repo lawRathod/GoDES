@@ -1,0 +1,77 @@
+{
+  "schema": 1,
+  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults and network. The only exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir (host path), and commit, toolchain, tags, overlay (build identity). Regenerate on purpose with `make goldens` and review the diff.",
+  "regen": "make goldens",
+  "cells": [
+    {
+      "bench": "./examples/workerpool",
+      "seed": 1,
+      "faults": "quiet",
+      "budget": "2m"
+    },
+    {
+      "bench": "./examples/workerpool",
+      "seed": 1,
+      "faults": "adversarial",
+      "budget": "2m"
+    },
+    {
+      "bench": "./examples/workerpool",
+      "seed": 2,
+      "faults": "quiet",
+      "budget": "2m"
+    },
+    {
+      "bench": "./examples/workerpool",
+      "seed": 2,
+      "faults": "adversarial",
+      "budget": "2m"
+    },
+    {
+      "bench": "etcd",
+      "seed": 1,
+      "faults": "quiet",
+      "budget": "5m"
+    },
+    {
+      "bench": "etcd",
+      "seed": 1,
+      "faults": "partition",
+      "budget": "5m"
+    },
+    {
+      "bench": "etcd",
+      "seed": 2,
+      "faults": "quiet",
+      "budget": "5m"
+    },
+    {
+      "bench": "etcd",
+      "seed": 2,
+      "faults": "partition",
+      "budget": "5m"
+    }
+  ],
+  "records": {
+    "etcd/1/partition/armed": "c073392aaf0bff5e",
+    "etcd/1/partition/control": "27caa39d2d82d720",
+    "etcd/1/partition/control-again": "2e6e9ce1aea06d4c",
+    "etcd/1/quiet/quiet": "2089eb819d20fe8b",
+    "etcd/1/quiet/quiet-again": "e4ded518a6a5682b",
+    "etcd/2/partition/armed": "455352da373e0eb3",
+    "etcd/2/partition/control": "5a4ff21586b03149",
+    "etcd/2/partition/control-again": "7eb6008bebc7bc7e",
+    "etcd/2/quiet/quiet": "c8e1e11233ad5f1f",
+    "etcd/2/quiet/quiet-again": "4b5f13ab7193dcda",
+    "workerpool/1/adversarial/armed": "d840c258b69846f5",
+    "workerpool/1/adversarial/control": "c5be2adb835e5789",
+    "workerpool/1/adversarial/control-again": "53d4043095f1e068",
+    "workerpool/1/quiet/quiet": "784cf8ff78a2b206",
+    "workerpool/1/quiet/quiet-again": "dc279ef87ffc3f90",
+    "workerpool/2/adversarial/armed": "c30aa01de31ed0a3",
+    "workerpool/2/adversarial/control": "97eaacbb6aecaa2a",
+    "workerpool/2/adversarial/control-again": "0fc07ab559dd8dee",
+    "workerpool/2/quiet/quiet": "0c8c31697c800086",
+    "workerpool/2/quiet/quiet-again": "5ad5ec073b0f50b3"
+  }
+}

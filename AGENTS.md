@@ -5,8 +5,10 @@ seed. Docs: `docs/` (MkDocs), published index for agents at `llms.txt` / `llms-f
 
 ## Setup
 
-- Linux amd64, `git`, `python3`, and Go **1.27.3 exactly**. The runtime overlay is generated from the
-  installed `GOROOT`; `go tool godes overlay verify` fails on any other version.
+- Linux amd64, `git`, `python3`, and Go **1.27.4 (primary) or 1.27.3 (also supported)**. Both are in
+  CI; `runtime_overlay/mkpatch.py`'s `SUPPORTED_GO` is the source of truth. The runtime overlay is
+  generated from the installed `GOROOT`; `go tool godes overlay verify` fails on any release outside
+  that list.
 - Generate the overlay once per clone and toolchain: `go tool godes overlay gen`. Keep the Go that
   generated it first on `PATH` for every later run (an overlay from one Go install does not link with
   another, even at the same version). `overlay gen` rewrites the tracked file

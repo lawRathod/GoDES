@@ -87,6 +87,13 @@ jobs:
           GOMAXPROCS: 1
         run: make test-all
 
+      # Whole-record digests for workerpool and etcd, on the primary toolchain.
+      # The probe digests run in the overlay workflow on every supported toolchain.
+      - name: Record goldens (workerpool, etcd)
+        env:
+          GOMAXPROCS: 1
+        run: make check-record-goldens
+
       # A schedule and its samplers are shared by one goroutine per connection and by the
       # machine plane's syscall goroutines, so these modules are exercised with the race detector.
       - name: Race detector (core, faults, net)
