@@ -24,3 +24,9 @@ func dstFaultBaseN() int64
 
 //go:linkname dstFaultReset runtime.dstFaultReset
 func dstFaultReset()
+
+//go:linkname dstIORead runtime.dstIORead
+func dstIORead() uint64
+
+//go:linkname dstTrapRead runtime.dstTrapRead
+func dstTrapRead() uint64

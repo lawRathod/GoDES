@@ -393,3 +393,22 @@ func dstSeedValue() uint64 { return dstSeedState }
 //go:linkname dstGoid
 //go:noinline
 func dstGoid() uint64 { return getg().goid }
+
+// Test-facing probes for runtime-internal draw sites that have no exported
+// language surface. They call the same functions the hooks call, so omitting a
+// hook changes their result; they add no behaviour of their own.
+//
+//go:linkname dstCheapRandProbe
+//go:nosplit
+func dstCheapRandProbe() uint32 { return cheaprand() }
+
+//go:linkname dstCheapRandU64Probe
+//go:nosplit
+func dstCheapRandU64Probe() uint64 { return cheaprandu64() }
+
+//go:linkname dstMutexSampleContentionProbe
+func dstMutexSampleContentionProbe() bool { return mutexSampleContention() }
+
+//go:linkname dstNanotimeProbe
+//go:nosplit
+func dstNanotimeProbe() int64 { return nanotime() }

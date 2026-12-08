@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -36,7 +37,7 @@ type httpResult struct {
 func TestHTTPInBubble(t *testing.T) {
 	var (
 		results  [][]httpResult
-		ok, fail int
+		ok, fail atomic.Int64
 		routed   bool
 		virtual  time.Duration
 	)
@@ -102,9 +103,9 @@ func TestHTTPInBubble(t *testing.T) {
 					res := getOnce(client, url, bubbleStart)
 					results[c] = append(results[c], res)
 					if res.ok {
-						ok++
+						ok.Add(1)
 					} else {
-						fail++
+						fail.Add(1)
 					}
 					time.Sleep(httpPace)
 				}
@@ -130,11 +131,11 @@ func TestHTTPInBubble(t *testing.T) {
 			}
 			return at
 		}
-		if fail == 0 {
-			t.Fatalf("no request failed during the partition window: %d ok, %d fail", ok, fail)
+		if fail.Load() == 0 {
+			t.Fatalf("no request failed during the partition window: %d ok, %d fail", ok.Load(), fail.Load())
 		}
-		if ok == 0 {
-			t.Fatalf("every request failed: %d fail", fail)
+		if ok.Load() == 0 {
+			t.Fatalf("every request failed: %d fail", fail.Load())
 		}
 		if last(true) <= last(false) {
 			t.Fatalf("no request succeeded after the last failure (last ok=%d, last fail=%d): "+
@@ -150,7 +151,7 @@ func TestHTTPInBubble(t *testing.T) {
 		t.Skip("net seam absent: build with -tags dstseam and the overlay")
 	}
 	fmt.Printf("NETSEAMHTTP ok=%d fail=%d virtual_ms=%d wall_ms=%d digest=%016x\n",
-		ok, fail, virtual.Milliseconds(), wallMs, digest(results))
+		ok.Load(), fail.Load(), virtual.Milliseconds(), wallMs, digest(results))
 }
 
 // getOnce issues one request and records whether it succeeded and when it

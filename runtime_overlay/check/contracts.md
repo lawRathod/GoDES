@@ -1,0 +1,133 @@
+# Overlay recipe contracts
+
+Generated from `contracts.go` (set `UPDATE_CONTRACTS=1` and run
+`go test -run TestOverlayContractInventory .` to rewrite it).
+
+Every recipe `mkpatch.py --list-recipes` prints appears exactly once, except
+recipes recorded as removed below. A contract test asserts the observable
+result the recipe exists for; a
+build-only recipe is a compile prerequisite whose omission fails the
+overlay build; an allowlisted recipe has a stated reason why no test can
+distinguish its absence. The mutation gate (`mutation_gate.py`) omits one
+recipe at a time and requires a declared contract failure, a build
+failure, or an allowlist entry.
+
+## Removed recipes
+
+These recipes are not in the generator because the seam's invariants make
+their branch unreachable. The proof is part of the record, not a silent
+deletion.
+
+| Recipe | Why it was removed |
+| --- | --- |
+| `hooks/internal/sync/mutex.hook:57` | TryLock's CAS can fail only if the state changes between the load and the CAS; GOMAXPROCS=1 with asyncpreemptoff=1 leaves no preemption point between those instructions, so the branch is unreachable. |
+
+## Recipes
+
+| Recipe | Behaviour | Contract test(s) |
+| --- | --- | --- |
+| `hooks/crypto/internal/sysrand/rand.hook:22` | Declares the linkname through which crypto/internal/sysrand.Read reaches the seeded runtime fill. | build-only |
+| `hooks/crypto/internal/sysrand/rand.hook:28` | crypto/rand.Read fills from the seeded decision stream instead of the kernel entropy source. | TestContractCryptoRandSeed |
+| `hooks/internal/sync/mutex.hook:14` | Removes the original Mutex declaration so the next recipe can reinsert it below the lock-cost declarations; omitting it redeclares Mutex. | build-only |
+| `hooks/internal/sync/mutex.hook:27` | Declares the dstLock* kinds and the linkname target dstLockWait, which every lock-cost hook calls. | build-only |
+| `hooks/internal/sync/mutex.hook:45` | A failed TryLock on an already held or starving mutex is counted as a try. | TestContractLockAccounting |
+| `hooks/internal/sync/mutex.hook:50` | Entering lockSlow is counted as contention. | TestContractLockAccounting |
+| `hooks/internal/sync/mutex.hook:52` | A waiter that actually blocks after failing to acquire is counted as blocked. | TestContractLockAccounting |
+| `hooks/math/rand/rand.hook:14` | Declares the linkname seed hook used by NewSource. | build-only |
+| `hooks/math/rand/rand.hook:20` | NewSource derives its seed from the calling goroutine's decision stream, so clock-seeded generators are reproducible; a deliberate fixed seed survives when the seam is off. | TestContractMathRandSeed |
+| `faulthooks/math/rand/rand.hook:12` | Declares the linkname collapse predicate used by NewSource under fault injection. | build-only |
+| `faulthooks/math/rand/rand.hook:19` | When the seed-collapse fault is active, every NewSource seed collapses to one, so independent generators agree. | TestContractFaultSeedCollapse |
+| `hooks/net/dial.hook:19` | DialContext calls the registered dial hook and returns its conn and error when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetDialRoutes<br>TestContractNetDialConcurrent |
+| `hooks/net/dial.hook:23` | ListenConfig.Listen calls the registered listen hook and returns its listener when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetListenRoutes |
+| `hooks/runtime/chan.hook:20` | A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle. | TestContractChanAdoption |
+| `hooks/runtime/lock_spinbit.hook:14` | mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run. | TestContractMutexProfileOff |
+| `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result |
+| `hooks/runtime/mgc.hook:14` | Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs. | TestContractGCSuppressed |
+| `hooks/runtime/mgc.hook:18` | The background sweep goroutine is not woken while the seam is active. | allowlisted: reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P |
+| `hooks/runtime/mgcscavenge.hook:14` | scavengerState.ready does not arm sysmon's scavenger wake while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay |
+| `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSwitchDelay |
+| `hooks/runtime/proc.hook:34` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
+| `hooks/runtime/proc.hook:42` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:44` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
+| `hooks/runtime/proc.hook:46` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:52` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
+| `hooks/runtime/proc.hook:54` | sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active. | TestContractSysmonOff |
+| `hooks/runtime/proc.hook:69` | runqput uses no runnext slot by default (FIFO order) and a seeded coin when DSTSCHED_FIFO=0. | TestContractRunQueueFIFO |
+| `hooks/runtime/proc.hook:75` | runqputslow's batch shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:81` | runqputslow's batch shuffle draws from the seeded stream instead of cheaprandn. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:87` | runqputbatch's local-queue shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:93` | runqputbatch's local-queue shuffle draws from the seeded stream. | TestContractRunQueueShuffle |
+| `faulthooks/runtime/proc.hook:14` | A run-queue put selected by the strand fault drops the goroutine, so the work it owed never completes. | TestContractFaultStrand |
+| `hooks/runtime/rand.hook:28` | runtime.rand draws from the seeded stream; math/rand's global source consumes it. | TestContractMathRandSeed |
+| `hooks/runtime/rand.hook:32` | maps_rand draws from the seeded stream, so map iteration order is reproducible. | TestContractMapSeed |
+| `hooks/runtime/rand.hook:36` | runtime.cheaprand draws from the seeded stream. | TestContractCheapRandSeed |
+| `hooks/runtime/rand.hook:40` | runtime.cheaprandu64 draws from the seeded stream (go1.27 shape). | TestContractCheapRandSeed |
+| `hooks/runtime/rand.hook:44` | runtime.cheaprand64 draws from the seeded stream (go<1.27 shape). | allowlisted: version-guarded off on go1.27.x; the go1.27 recipe at line 40 carries the same intent on this toolchain |
+| `hooks/runtime/runtime2.hook:14` | Adds the per-g seed, per-site decision counters, identity slot and switch-delay counter to the g struct. | build-only |
+| `hooks/runtime/runtime2.hook:38` | Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock. | TestContractMutexWaitIdle |
+| `hooks/runtime/select.hook:19` | select's case choice draws from the seeded stream. | TestContractSelectSeed |
+| `hooks/runtime/select.hook:21` | A select case's channel is adopted into the current bubble before idleness is computed. | TestContractSelectAdoption |
+| `hooks/runtime/time.hook:14` | The timer heap's tie-break order draws from the seeded stream. | TestContractTimerOrder |
+| `faulthooks/runtime/time.hook:14` | Sleep and timer deadlines are scaled by the active deadline fault. | TestContractFaultDeadlineScale |
+| `faulthooks/runtime/time.hook:16` | A timer arming selected by the drop fault is pushed to maxWhen, deferring the deadline instead of hanging. | TestContractFaultTimerDrop |
+| `hooks/runtime/time_nofake.hook:14` | nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine. | TestContractBubbleTime |
+| `faulthooks/internal/poll/fd_fsync_posix.hook:10` | FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once. | allowlisted: reachable; no observable effect: on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation |
+| `faulthooks/internal/poll/fd_unix.hook:10` | FD.Read applies the machine.io delay/fail action. | TestContractFaultIORead |
+| `faulthooks/internal/poll/fd_unix.hook:15` | FD.Pread applies the machine.io delay/fail action. | TestContractFaultIOPread |
+| `faulthooks/internal/poll/fd_unix.hook:20` | FD.Write applies the machine.io delay/fail action. | TestContractFaultIOWrite |
+| `faulthooks/internal/poll/fd_unix.hook:25` | FD.Pwrite applies the machine.io delay/fail action. | TestContractFaultIOPwrite |
+| `faulthooks/runtime/sema.hook:14` | A semaphore release selected by the lost-wake fault skips the wake, stranding a waiter. | TestContractFaultLostWake |
+| `faulthooks/runtime/synctest.hook:14` | Initializes the fault base when a bubble starts, so window offsets are relative to bubble time. | allowlisted: reachable; no observable effect: the same base is initialized lazily by the first fault hook, so no deterministic probe distinguishes the two orders |
+| `faulthooks/runtime/synctest.hook:16` | Every bubble clock advance goes through the fault transform, applying clock scale and clock skew. | TestContractFaultClockScale<br>TestContractFaultSkew |
+| `faulthooks/syscall/syscall_linux.hook:12` | Syscall counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall |
+| `faulthooks/syscall/syscall_linux.hook:15` | Syscall6 counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall6 |
+| `faulthooks/syscall/zsyscall_linux_amd64.hook:11` | Fdatasync enters the durability site directly, so stores that bypass package os still see fsync faults. | TestContractFaultRawFsync |
+| `faulthooks/syscall/zsyscall_linux_amd64.hook:16` | Fsync enters the durability site directly, so stores that bypass package os still see fsync faults. | TestContractFaultRawFsync |
+
+## Contracts
+
+| Contract | Recipes |
+| --- | --- |
+| `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
+| `TestContractChanAdoption` | `hooks/runtime/chan.hook:20` |
+| `TestContractCheapRandSeed` | `hooks/runtime/rand.hook:36`<br>`hooks/runtime/rand.hook:40` |
+| `TestContractClockEscapes` | `hooks/runtime/proc.hook:44` |
+| `TestContractCryptoRandSeed` | `hooks/crypto/internal/sysrand/rand.hook:28` |
+| `TestContractFaultClockScale` | `faulthooks/runtime/synctest.hook:16` |
+| `TestContractFaultDeadlineScale` | `faulthooks/runtime/time.hook:14` |
+| `TestContractFaultIOPread` | `faulthooks/internal/poll/fd_unix.hook:15` |
+| `TestContractFaultIOPwrite` | `faulthooks/internal/poll/fd_unix.hook:25` |
+| `TestContractFaultIORead` | `faulthooks/internal/poll/fd_unix.hook:10` |
+| `TestContractFaultIOWrite` | `faulthooks/internal/poll/fd_unix.hook:20` |
+| `TestContractFaultLostWake` | `faulthooks/runtime/sema.hook:14` |
+| `TestContractFaultRawFsync` | `faulthooks/syscall/zsyscall_linux_amd64.hook:11`<br>`faulthooks/syscall/zsyscall_linux_amd64.hook:16` |
+| `TestContractFaultSeedCollapse` | `faulthooks/math/rand/rand.hook:19` |
+| `TestContractFaultSkew` | `faulthooks/runtime/synctest.hook:16` |
+| `TestContractFaultStrand` | `faulthooks/runtime/proc.hook:14` |
+| `TestContractFaultTimerDrop` | `faulthooks/runtime/time.hook:16` |
+| `TestContractFaultTrapSyscall` | `faulthooks/syscall/syscall_linux.hook:12` |
+| `TestContractFaultTrapSyscall6` | `faulthooks/syscall/syscall_linux.hook:15` |
+| `TestContractFeatureGates` | `hooks/runtime/proc.hook:18` |
+| `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
+| `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:42`<br>`hooks/runtime/proc.hook:46` |
+| `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
+| `TestContractMapSeed` | `hooks/runtime/rand.hook:32` |
+| `TestContractMathRandSeed` | `hooks/math/rand/rand.hook:20`<br>`hooks/runtime/rand.hook:28` |
+| `TestContractMutexProfileOff` | `hooks/runtime/lock_spinbit.hook:14` |
+| `TestContractMutexWaitIdle` | `hooks/runtime/runtime2.hook:38` |
+| `TestContractNetDialConcurrent` | `hooks/net/dial.hook:19` |
+| `TestContractNetDialRoutes` | `hooks/net/dial.hook:19` |
+| `TestContractNetListenRoutes` | `hooks/net/dial.hook:23` |
+| `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
+| `TestContractRunQueueFIFO` | `hooks/runtime/proc.hook:69` |
+| `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:75`<br>`hooks/runtime/proc.hook:81`<br>`hooks/runtime/proc.hook:87`<br>`hooks/runtime/proc.hook:93` |
+| `TestContractSeedEnv` | `hooks/runtime/proc.hook:18` |
+| `TestContractSelectAdoption` | `hooks/runtime/select.hook:21` |
+| `TestContractSelectSeed` | `hooks/runtime/select.hook:19` |
+| `TestContractSwitchDelay` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:18` |
+| `TestContractSysmonOff` | `hooks/runtime/proc.hook:54` |
+| `TestContractTimerOrder` | `hooks/runtime/time.hook:14` |
+| `TestContractTraceEvents` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:34`<br>`hooks/runtime/proc.hook:52` |

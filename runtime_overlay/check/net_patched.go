@@ -14,8 +14,6 @@ func dstNetRegister(
 	listen func(ctx context.Context, network, address string) (net.Listener, error, bool),
 )
 
-const netSeamPresent = true
-
 func netSeamRegister(
 	dial func(ctx context.Context, network, address string) (net.Conn, error, bool),
 	listen func(ctx context.Context, network, address string) (net.Listener, error, bool),

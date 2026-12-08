@@ -1,0 +1,11 @@
+raw_clock_gettime leak
+raw_getrandom leak
+uname leak
+getpid leak
+hostname leak
+uid_gid leak
+num_cpu leak
+time_local leak
+file_mtime leak
+proc_self leak
+map_hash_seed leak

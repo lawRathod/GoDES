@@ -17,6 +17,37 @@ overlay: overlay-selftest
 overlay-selftest:
 	python3 runtime_overlay/mkpatch_selftest.py
 
+# Contract suite for the overlay: each test asserts the observable result a
+# recipe exists for. A missing contract is a failure (TestMain checks the
+# registry); the cross-process determinism driver and the leak scoreboard run
+# in the same pass.
+.PHONY: check-overlay
+check-overlay: overlay
+	cd runtime_overlay/check && \
+		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 OVERLAY_CONTRACT_SUITE=1 \
+		$(GO) test -tags dstseed,faultcheck,dstfault \
+			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
+			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestLeakScoreboard|TestOverlayContractInventory)$$' \
+			-count=1 -timeout 600s .
+
+# The generated net hook keeps a re-entrancy guard and a skip counter shared by
+# all goroutines. Build the concurrent-dial contract with the race detector so
+# an unsynchronised guard is a test failure, not a latent race.
+.PHONY: check-overlay-race
+check-overlay-race: overlay
+	cd runtime_overlay/check && \
+		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) test -race -tags dstseed,faultcheck,dstfault \
+			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
+			-run '^(TestContractNetDialConcurrent|TestContractNetDialRoutes|TestContractNetListenRoutes)$$' \
+			-count=1 -timeout 300s .
+
+# One recipe at a time: omit it, build, run the contracts, require a declared
+# failure, a build failure, or an allowlist entry. Writes mutation-matrix.md.
+.PHONY: mutation-gate
+mutation-gate: overlay
+	python3 -I runtime_overlay/check/mutation_gate.py
+
 .PHONY: test
 test:
 	$(GO) test ./...
