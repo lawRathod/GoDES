@@ -194,12 +194,6 @@ var reproExperiments = []reproExperiment{
 		Thesis:  "queue 100 held; drop 6/6; halved poll 6/6",
 	},
 	{
-		Name:    "raft-lease",
-		Section: "ch. 6, §6.3, sec:ff-raft",
-		Claim:   "the leader lease is lost between 254 and 256 ms one-way delay",
-		Thesis:  "254 ms serves 50/50; 256 ms serves 1/50 with 8 resignations, contact age 510.0 ms",
-	},
-	{
 		Name:    "temporal-deletion",
 		Section: "ch. 6, §6.3, sec:ff-sts",
 		Claim:   "the schedule-to-start deadline deletes admitted work during a worker outage",
@@ -210,12 +204,6 @@ var reproExperiments = []reproExperiment{
 		Section: "ch. 6, §6.3, sec:ff-bystander",
 		Claim:   "a heartbeat blackout in two workflows deletes work in the unrelated simple cohort",
 		Thesis:  "2/2 heartbeat recovered; simple lost 4/6 in seeds 1,2,6,7,8 and 3/6 in 3,4,5; control 8/8",
-	},
-	{
-		Name:    "tasqueue-lost-job",
-		Section: "ch. 6, §6.3, sec:ff-tasqueue",
-		Claim:   "a job for an unregistered task is destroyed without a trace",
-		Thesis:  "six jobs, five complete, the sixth dispatched with no handler; status stays queued; counters zero",
 	},
 	{
 		Name:    "temporal-no-trigger",
@@ -733,8 +721,8 @@ func runClusterCell(w io.Writer, root string, exp reproExperiment, cell reproCel
 		runLog := filepath.Join(dir, "run.log")
 		runErr := runClusterStep(w, root, dir, rep, cell.Command, "run.log", cell.Env, timeout, verbose)
 		fmt.Fprintf(w, "   log=%s\n", relTo(root, runLog))
-		// Cleanup always runs: the raft cells delete the scenario namespace, which removes a
-		// lease-25 StatefulSet patched by setup; the next setup applies the committed manifest.
+		// Cleanup always runs: a cluster cell may delete the scenario namespace, which removes
+		// anything setup patched; the next setup applies the committed manifest.
 		cleanupErr := runClusterCleanup(w, root, dir, rep, cell.Cleanup)
 		if runErr != nil {
 			fmt.Fprintf(w, "   FAIL: %v\n", runErr)

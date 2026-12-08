@@ -124,9 +124,7 @@ artifact:
 	trap 'rm -f "$$list"' EXIT; \
 	find out/thesis -type f > "$$list"; \
 	for d in out/determinism out/investigate/k8s-c3 \
-	         out/repro/raft-lease/cluster-* \
 	         out/repro/temporal-deletion/k8s-cap-* \
-	         out/repro/tasqueue-lost-job/k8s-unknown-task \
 	         out/repro/etcd-c3-cluster/c3-cluster; do \
 	  [ -d "$$d" ] || continue; \
 	  find "$$d" -type f >> "$$list"; \
@@ -187,8 +185,8 @@ K8S_TIMEOUT ?= 300s
 GODES_NS    ?= faultlab-observability
 OBS         ?=
 
-# The etcd and raft cells declare their own members inside scenarios/, so
-# systems/etcd and systems/raft are not prerequisites for those cells.
+# The etcd cells declare their own members inside scenarios/, so systems/etcd
+# is not a prerequisite for those cells.
 .PHONY: setup-cluster
 setup-cluster:
 	@command -v $(KUBECTL) >/dev/null 2>&1 || { echo "setup-cluster: kubectl is not on PATH"; exit 1; }
@@ -198,27 +196,6 @@ setup-cluster:
 	echo "setup-cluster: using context $$ctx"
 	@command -v $(DOCKER) >/dev/null 2>&1 || { echo "setup-cluster: docker is not on PATH (needed to build the worktree images)"; exit 1; }
 	$(MAKE) -C $(K8S) up
-	@set -e; \
-	if out=$$($(K8S)/systems/tasqueue/build.sh --check); then \
-	  echo "setup-cluster: $$out"; \
-	else \
-	  echo "setup-cluster: building faultlab-tasqueue from this worktree"; \
-	  $(K8S)/systems/tasqueue/build.sh; \
-	fi
-	@set -e; \
-	lease=$(K8S)/scenarios/raft-lease-boundary/kustomization.yaml; \
-	replay=$(K8S)/scenarios/raft-replayed-timeoutnow/kustomization.yaml; \
-	tag=$$(awk '/name: faultlab-raftnode$$/{s=1; next} s && /newTag:/{gsub(/[" ]/,"",$$2); print $$2; exit}' $$lease); \
-	[ -n "$$tag" ] || { echo "setup-cluster: no faultlab-raftnode newTag in $$lease"; exit 1; }; \
-	if $(DOCKER) image inspect faultlab-raftnode:$$tag >/dev/null 2>&1; then \
-	  echo "setup-cluster: image faultlab-raftnode:$$tag present"; \
-	else \
-	  echo "setup-cluster: building faultlab-raftnode from this worktree (ordinal tag)"; \
-	  $(K8S)/scenarios/raft-replayed-timeoutnow/build.sh; \
-	  new=$$(awk '/name: faultlab-raftnode$$/{s=1; next} s && /newTag:/{gsub(/[" ]/,"",$$2); print $$2; exit}' $$replay); \
-	  [ -n "$$new" ] || { echo "setup-cluster: build.sh left no newTag in $$replay"; exit 1; }; \
-	  sed -i "s/newTag: \"$$tag\"/newTag: \"$$new\"/" $$lease; \
-	fi
 	@set -e; \
 	tag=$$(awk '/newTag:/{gsub(/[" ]/,"",$$2); print $$2; exit}' $(K8S)/scenarios/temporal-zombie/kustomization.yaml); \
 	[ -n "$$tag" ] || { echo "setup-cluster: no faultlab-temporal-zombie newTag in its kustomization.yaml"; exit 1; }; \
@@ -241,12 +218,10 @@ setup-cluster:
 	  echo "setup-cluster: building faultlab-temporal-s2s from this worktree (ordinal tag)"; \
 	  $(K8S)/scenarios/temporal-deadline-collapse/build.sh; \
 	fi
-	$(MAKE) -C $(K8S) temporal tasqueue
+	$(MAKE) -C $(K8S) temporal
 	$(KUBECTL) -n temporal rollout status deploy/postgres --timeout=$(K8S_TIMEOUT)
 	$(KUBECTL) -n temporal wait --for=condition=complete job/schema --timeout=$(K8S_TIMEOUT)
 	$(KUBECTL) -n temporal rollout status sts/temporal-server --timeout=$(K8S_TIMEOUT)
-	$(KUBECTL) -n tasqueue rollout status deploy/redis --timeout=$(K8S_TIMEOUT)
-	$(KUBECTL) -n tasqueue rollout status deploy/tasqueue-worker --timeout=$(K8S_TIMEOUT)
 	@echo "setup-cluster: ensuring the Temporal default namespace"
 	@$(KUBECTL) -n temporal delete pod godes-temporal-namespace --ignore-not-found >/dev/null 2>&1 || true
 	@$(KUBECTL) -n temporal run godes-temporal-namespace --rm -i --restart=Never \

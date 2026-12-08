@@ -17,9 +17,6 @@ configMapGenerator:
       - dashboards/temporal-server.json
       - dashboards/godes-observatory.json
       - dashboards/etcd-quota-demo.json
-      - dashboards/tasqueue-unknown-task.json
-      - dashboards/tasqueue-retry-overlap.json
-      - dashboards/consul-raft.json
 generatorOptions:
   # A stable name, so the Deployment's volume reference does not need chasing on every change.
   disableNameSuffixHash: true
