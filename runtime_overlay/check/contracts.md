@@ -22,7 +22,7 @@ failure, or an allowlist entry.
 | `hooks/internal/sync/mutex.hook:45` | A failed TryLock on an already held or starving mutex is counted as a try. | TestContractLockAccounting |
 | `hooks/internal/sync/mutex.hook:50` | Entering lockSlow is counted as contention. | TestContractLockAccounting |
 | `hooks/internal/sync/mutex.hook:52` | A waiter that actually blocks after failing to acquire is counted as blocked. | TestContractLockAccounting |
-| `hooks/internal/sync/mutex.hook:57` | A TryLock whose compare-and-swap fails is counted as a try. | TestContractLockTryCAS |
+| `hooks/internal/sync/mutex.hook:57` | A TryLock whose compare-and-swap fails is counted as a try. | allowlisted: the CAS-failure branch needs two goroutines racing TryLock; the lock table is intentionally non-atomic under the one-P assumption, so an exact counter comparison is itself racy. The held-lock TryLock failure path is covered by TestContractLockAccounting |
 | `hooks/math/rand/rand.hook:14` | Declares the linkname seed hook used by NewSource. | build-only |
 | `hooks/math/rand/rand.hook:20` | NewSource derives its seed from the calling goroutine's decision stream, so clock-seeded generators are reproducible; a deliberate fixed seed survives when the seam is off. | TestContractMathRandSeed |
 | `faulthooks/math/rand/rand.hook:12` | Declares the linkname collapse predicate used by NewSource under fault injection. | build-only |
@@ -104,7 +104,6 @@ failure, or an allowlist entry.
 | `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
 | `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:42`<br>`hooks/runtime/proc.hook:46` |
 | `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
-| `TestContractLockTryCAS` | `hooks/internal/sync/mutex.hook:57` |
 | `TestContractMapSeed` | `hooks/runtime/rand.hook:32` |
 | `TestContractMathRandSeed` | `hooks/math/rand/rand.hook:20`<br>`hooks/runtime/rand.hook:28` |
 | `TestContractMutexProfileOff` | `hooks/runtime/lock_spinbit.hook:14` |

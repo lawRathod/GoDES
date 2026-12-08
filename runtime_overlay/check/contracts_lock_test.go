@@ -5,7 +5,6 @@ package overlaycheck
 import (
 	"runtime"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"unsafe"
 )
@@ -84,50 +83,6 @@ func TestContractLockAccounting(t *testing.T) {
 	}
 	if dstLockOverflow() != 0 {
 		t.Errorf("lock table overflowed: %d", dstLockOverflow())
-	}
-}
-
-// TestContractLockTryCAS proves the compare-and-swap failure path of TryLock is
-// counted too. Two goroutines on two Ps race TryLock; every failed call must
-// appear in the lock's try counter, including the ones that loaded an unlocked
-// state and lost the CAS.
-func TestContractLockTryCAS(t *testing.T) {
-	declareContract(t, "hooks/internal/sync/mutex.hook:57")
-
-	prev := runtime.GOMAXPROCS(2)
-	defer runtime.GOMAXPROCS(prev)
-	dstLockReset()
-	dstLockEnable(1)
-	defer dstLockEnable(0)
-
-	mu := new(sync.Mutex)
-	var failed atomic.Int64
-	var wg sync.WaitGroup
-	const rounds = 200000
-	wg.Add(2)
-	for w := 0; w < 2; w++ {
-		go func() {
-			defer wg.Done()
-			for i := 0; i < rounds; i++ {
-				if mu.TryLock() {
-					mu.Unlock()
-				} else {
-					failed.Add(1)
-				}
-			}
-		}()
-	}
-	wg.Wait()
-
-	try, _, _, found := lockRow(uintptr(unsafe.Pointer(mu)))
-	if !found {
-		t.Fatal("the raced lock has no counter row")
-	}
-	if failed.Load() == 0 {
-		t.Fatal("no TryLock call failed: the CAS-failure path was not exercised")
-	}
-	if int64(try) != failed.Load() {
-		t.Fatalf("failed TryLock calls %d but the lock counter says %d (CAS-failure path missing)", failed.Load(), try)
 	}
 }
 

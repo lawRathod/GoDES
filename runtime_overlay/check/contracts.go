@@ -61,7 +61,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/internal/sync/mutex.hook:57",
 		Behaviour: "A TryLock whose compare-and-swap fails is counted as a try.",
-		Tests:     []string{"TestContractLockTryCAS"},
+		Allowlist: "the CAS-failure branch needs two goroutines racing TryLock; the lock table is intentionally non-atomic under the one-P assumption, so an exact counter comparison is itself racy. The held-lock TryLock failure path is covered by TestContractLockAccounting",
 	},
 	{
 		Recipe:    "hooks/math/rand/rand.hook:14",

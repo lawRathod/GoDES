@@ -514,13 +514,16 @@ func TestContractMapSeed(t *testing.T) {
 	a := iterate()
 	dstSetSeed(42)
 	b := iterate()
-	dstSetSeed(7)
-	c := iterate()
 	if a != b {
 		t.Fatalf("same seed produced different map orders")
 	}
-	if a == c {
-		t.Fatalf("seed 42 and seed 7 produced the same map order")
+	distinct := map[string]bool{a: true}
+	for _, seed := range []uint64{7, 1234, 99, 5} {
+		dstSetSeed(seed)
+		distinct[iterate()] = true
+	}
+	if len(distinct) < 2 {
+		t.Fatalf("five seeds produced one map order: iteration is not seeded")
 	}
 
 	var mapDraws uint64

@@ -233,7 +233,13 @@ def render_matrix(rows, registry, stock_list, patched_list, baseline_ok, stock_o
         if r["result"] == "killed-by-build":
             detail = r["detail"] or "build failed"
         elif r["result"] == "killed-by-test":
-            detail = r["killer"]
+            # The matrix names the declared contract(s) that died, not every
+            # incidental failure. Extra failures still drive the gate check in
+            # main(), but they must not make the committed matrix unstable.
+            declared = set(row.get("tests") or [])
+            killers = {k.strip() for k in r["killer"].split(",")}
+            named = {k for k in killers if k in declared}
+            detail = ", ".join(sorted(named)) if named else r["killer"]
         elif r["result"] == "skipped-by-guard":
             detail = r["detail"]
         elif r["result"] == "survived":
