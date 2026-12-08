@@ -50,13 +50,12 @@ build:
 	$(GO) build ./...
 
 # The repo is a set of modules. The root module covers cmd/, export/, observe/ and the
-# temporal/raft/tasqueue benches; the rest are nested so their dependency graphs stay separate.
-# spotlight/cockroach needs a source checkout and is not part of the published build;
+# temporal bench; the rest are nested so their dependency graphs stay separate.
 # runtime_overlay/patch is generated GOROOT source guarded by its own go.mod.
 MODULES := core faults seed simtest export/seam net/fake net/seam net/fakenats \
-           spotlight/runner spotlight/etcd spotlight/nats spotlight/asynq \
+           spotlight/runner spotlight/etcd \
            runtime_overlay/check runtime_overlay/audit
-BENCH_MODULES := spotlight/etcd spotlight/nats spotlight/asynq
+BENCH_MODULES := spotlight/etcd
 # The shared-state modules: a schedule, the transports that sample it and the simulation
 # core. The race detector is slower, so it runs as its own target rather than in test-all.
 RACE_MODULES := core faults net/fake net/seam net/fakenats
@@ -156,10 +155,10 @@ bench:
 # The table `make bench` addresses. Read from cmd/godes, not from a copy of it: --list exists so nothing
 # else keeps per-bench facts that can go stale. JSON for a driver, this for a human.
 bench-list:
-	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN\tOVERLAY"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"], r["overlay"] or "repo"])) for r in rows]' | column -t -s $$'\t'
+	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s $$'\t'
 
 bench-check:
-	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=raft'; echo '                  (a bare word -- `make bench-check raft` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(./scripts/bench_check.sh 2>&1 >/dev/null | sed -n 's/^known benches: //p')"; exit 2; }
+	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(./scripts/bench_check.sh 2>&1 >/dev/null | sed -n 's/^known benches: //p')"; exit 2; }
 	@go tool godes bench check $(BENCH) $(ARGS)
 
 bench-build:

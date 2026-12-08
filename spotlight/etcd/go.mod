@@ -1,9 +1,9 @@
 // The etcd bench: an embedded etcd node on the process's own clock (no bubble: it refuses
 // simulated sockets), driven by the insight layer and the runner.
 //
-// Its own module for the same reason spotlight/cockroach has one: etcd's dependency graph (grpc,
-// raft, bbolt, protobuf, otel) must not have to agree with GoDES's, and the bench only needs the
-// insight layer, the fault vocabulary and the net seam.
+// Its own module so etcd's dependency graph (grpc, raft, bbolt, protobuf, otel) does not have to
+// agree with GoDES's, and the bench only needs the insight layer, the fault vocabulary and the
+// net seam.
 //
 // The requires are maintained BY HAND, not by `go mod tidy`: the bench's bubble tests carry a
 // build tag, so tidy cannot see their imports and removes the very modules they need. (The same
