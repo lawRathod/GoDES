@@ -99,7 +99,9 @@ func dstSeedBeforeStartup() {
 }
 
 // dstEnvEarly scans the raw argv environment block that goenvs later copies
-// into envs. It uses gogetenv's first-match rule.
+// into envs. It uses gogetenv's first-match rule. Like getGodebugEarly, it
+// assumes the Linux/amd64 layout where the environment follows argv; that is
+// the only platform this overlay supports, so no other lookup path is needed.
 func dstEnvEarly(key string) (string, bool) {
 	if argv == nil {
 		return "", false
