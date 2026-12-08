@@ -197,6 +197,10 @@ def omit_removes_exactly_one_recipe():
         base_go = (base_out / TARGET).read_text()
         need("\talphaHook()" in base_go and "\tbetaHook()" in base_go,
              "baseline is missing an inserted block")
+        need(f"$GOROOT/src/{TARGET}" in base_go,
+             "banner does not use the $GOROOT placeholder")
+        need(str(goroot) not in base_go,
+             "banner embeds the absolute GOROOT path")
 
         proc, omit_out = run(root, goroot, "omit", "--omit", f"{HOOK_ID}:1")
         log = proc.stdout + proc.stderr
