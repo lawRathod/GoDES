@@ -22,19 +22,55 @@ func TestIsQuiet(t *testing.T) {
 	}
 }
 
-func TestNormalizeGoVersion(t *testing.T) {
-	cases := map[string]string{
-		"go1.27.3":            "go1.27.3",
-		"go1.27.3-X:nodwarf5": "go1.27.3",
-		"devel go1.28-abcdef": "devel go1.28",
-		// A custom tree suffix names different sources; it must not collapse to
-		// the release version, or a -dst.N tree would look equal to stock.
-		"go1.27.3-dst.17": "go1.27.3-dst.17",
+func TestGoRootVersion(t *testing.T) {
+	dir := t.TempDir()
+	// A stock VERSION file carries the release then a build time line; only
+	// the first line names the source tree.
+	if err := os.WriteFile(filepath.Join(dir, "VERSION"), []byte("go1.27.4\ntime 2026-11-02T20:36:20Z\n"), 0o644); err != nil {
+		t.Fatal(err)
 	}
-	for in, want := range cases {
-		if got := normalizeGoVersion(in); got != want {
-			t.Errorf("normalizeGoVersion(%q) = %q, want %q", in, got, want)
+	got, err := goRootVersion(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "go1.27.4" {
+		t.Errorf("goRootVersion = %q, want go1.27.4", got)
+	}
+}
+
+func TestTrackedPatchVersions(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"goroot-go1.27.4.patch", "goroot-go1.27.3.patch", "overlay.json", "goroot.patch"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
 		}
+	}
+	got := trackedPatchVersions(dir)
+	want := []string{"go1.27.3", "go1.27.4"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("trackedPatchVersions = %v, want %v", got, want)
+	}
+}
+
+func TestOverlayUnsupported(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"goroot-go1.27.4.patch", "goroot-go1.27.3.patch"} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte("x"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	err := overlayUnsupported(dir, "go1.27.5")
+	if err == nil {
+		t.Fatal("overlayUnsupported accepted go1.27.5")
+	}
+	for _, want := range []string{"unsupported toolchain go1.27.5", "tracked: go1.27.3, go1.27.4", "SUPPORTED_GO"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("overlayUnsupported error %q does not contain %q", err, want)
+		}
+	}
+	err = overlayUnsupported(dir, "go1.27.4-dst.17")
+	if err == nil || !strings.Contains(err.Error(), "patched tree") {
+		t.Errorf("overlayUnsupported for a patched tree = %v, want the stock-release hint", err)
 	}
 }
 

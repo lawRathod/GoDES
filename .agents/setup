@@ -41,15 +41,27 @@ case "$(uname -m)" in
 esac
 
 # --- Go ---------------------------------------------------------------------
-# All modules pin an exact goX.Y.Z, and runtime_overlay/mkpatch.py refuses any
-# other toolchain. The committed goroot.patch also embeds the generating GOROOT
-# in its banners; this repository's patch was generated from /usr/lib/go, so
-# installing there keeps `make overlay` from rewriting a tracked file.
-pinned_go="$(awk '$1 == "go" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $2; exit }' go.mod)"
+# The root go.mod names the primary in its `toolchain` directive and the
+# oldest supported release in its `go` directive. mkpatch.py's SUPPORTED_GO is
+# the list the overlay is generated for; runtime_overlay/patch keeps one
+# tracked patch per release. This orb installs the primary only, at /usr/lib/go
+# so `go` and `gofmt` are the ones on PATH.
+pinned_go="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2; exit }' go.mod)"
 if [ -z "$pinned_go" ]; then
-  echo "setup: go.mod does not pin a full Go X.Y.Z version" >&2
+  pinned_go="$(awk '$1 == "go" && $2 ~ /^[0-9]+\.[0-9]+\.[0-9]+$/ { print $2; exit }' go.mod)"
+fi
+if [ -z "$pinned_go" ]; then
+  echo "setup: go.mod names no full Go X.Y.Z toolchain or go directive" >&2
   exit 1
 fi
+supported_go="$(python3 runtime_overlay/mkpatch.py --supported)"
+if ! printf '%s\n' "$supported_go" | grep -qx "go${pinned_go}"; then
+  echo "setup: root go.mod names go${pinned_go}, which is not in SUPPORTED_GO:" >&2
+  printf '  %s\n' $supported_go >&2
+  echo "setup: add it to runtime_overlay/mkpatch.py or fix the go.mod directive" >&2
+  exit 1
+fi
+supported_display="$(printf '%s\n' "$supported_go" | sed 's/^go//' | paste -sd, - | sed 's/,/, /g')"
 
 step "Go ${pinned_go}"
 if command -v go >/dev/null 2>&1 &&
@@ -141,31 +153,49 @@ done_step
 
 # --- Agent guidance ---------------------------------------------------------
 # The GOROOT/toolchain pin is subtle and easy for an agent to break by
-# "upgrading" Go, so state it in the per-orb guidance file.
+# "upgrading" Go, so state it in the per-orb guidance file. The supported list
+# comes from mkpatch.py, not from a second copy here.
 step "Orb agent guidance"
 guidance="$HOME/.config/amp/AGENTS.md"
 marker="<!-- godes-orb-setup -->"
+end_marker="<!-- /godes-orb-setup -->"
+mkdir -p "$(dirname "$guidance")"
 if [ -f "$guidance" ] && grep -Fq "$marker" "$guidance"; then
-  echo "    already present in $guidance"
-else
-  mkdir -p "$(dirname "$guidance")"
-  cat >>"$guidance" <<EOF
+  # Replace the previous block so the supported list follows the repository.
+  python3 - "$guidance" "$marker" "$end_marker" <<'PY'
+import pathlib
+import sys
+
+path = pathlib.Path(sys.argv[1])
+marker, end_marker = sys.argv[2], sys.argv[3]
+text = path.read_text()
+start = text.find(marker)
+if start >= 0:
+    end = text.find(end_marker, start)
+    text = text[:start] + (text[end + len(end_marker):] if end >= 0 else "")
+    path.write_text(text.rstrip() + "\n" if text.strip() else "")
+PY
+fi
+cat >>"$guidance" <<EOF
 
 $marker
 ## GoDES orb environment
 
-- Go ${pinned_go} is installed at \`/usr/lib/go\` (\`go\` and \`gofmt\` are linked into
-  \`/usr/local/bin\`). \`runtime_overlay/patch/goroot.patch\` embeds that GOROOT and is
-  pinned to go${pinned_go}; do not upgrade Go or regenerate the overlay with another
-  toolchain.
+- Go ${pinned_go} is the primary toolchain, installed at \`/usr/lib/go\` (\`go\` and
+  \`gofmt\` are linked into \`/usr/local/bin\`). The overlay supports ${supported_display}
+  (\`SUPPORTED_GO\` in \`runtime_overlay/mkpatch.py\`), with one tracked
+  \`runtime_overlay/patch/goroot-<version>.patch\` per release. Do not upgrade Go
+  or regenerate an overlay from another tree: a new toolchain means a
+  \`SUPPORTED_GO\` entry, guarded anchors where its source differs, and its
+  generated patch. Never point GOROOT at godst's patched tree.
 - Go module caches and the generated overlay in \`runtime_overlay/patch/\` are already
   populated by \`.agents/setup\`, so \`make overlay\` is fast and keeps the tree clean.
 - \`.venv\` at the repository root holds the dashboard and docs requirements; use it via
   \`uv run --python .venv/bin/python ...\`, \`make docs\`, or \`make dashboard\`.
 - \`golangci-lint\` ${lint_version} is on PATH, matching the version CI installs.
+$end_marker
 EOF
-  echo "    appended to $guidance"
-fi
+echo "    wrote the GoDES block to $guidance"
 done_step
 
 printf '\nsetup: ready in %ds\n' "$((SECONDS - total_start))"
