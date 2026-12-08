@@ -54,5 +54,5 @@ const (
 			}
 >>>
 			dstLockWait(unsafe.Pointer(m), dstLockBlock)
-@@ after	if !atomic.CompareAndSwapInt32(&m.state, old, old|mutexLocked) {
+@@ after		if !atomic.CompareAndSwapInt32(&m.state, old, old|mutexLocked) {
 		dstLockWait(unsafe.Pointer(m), dstLockTry)
