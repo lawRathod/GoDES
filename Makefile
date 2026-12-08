@@ -44,7 +44,7 @@ check-overlay: overlay
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 OVERLAY_CONTRACT_SUITE=1 \
 		$(GO) test -tags dstseed,faultcheck,dstfault \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
-			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestLeakScoreboard|TestOverlayContractInventory)$$' \
+			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestProbeGoldenComparisonRejectsBothDirections|TestLeakScoreboard|TestOverlayContractInventory)$$' \
 			-count=1 -timeout 600s .
 
 # The generated net hook keeps a re-entrancy guard and a skip counter shared by
@@ -64,6 +64,33 @@ check-overlay-race: overlay
 .PHONY: mutation-gate
 mutation-gate: overlay
 	python3 -I runtime_overlay/check/mutation_gate.py
+
+# Probe digests for every seed and scheduling mode, and whole-record digests
+# for the in-process bubble cells. Both tables are compared on every CI run;
+# this target is the deliberate way to change one. Review the diff before
+# committing it.
+.PHONY: goldens check-record-goldens temporal-golden
+goldens: overlay
+	cd runtime_overlay/check && \
+		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 DSTGOLDEN_UPDATE=1 \
+		$(GO) test -tags dstseed,faultcheck,dstfault \
+			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
+			-run '^TestCrossProcessDeterminism$$' -count=1 -timeout 600s .
+	cd spotlight/runner && DSTGOLDEN_UPDATE=1 \
+		$(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
+	@echo "goldens: rerun the checks and review the diff before committing the tables"
+
+# The primary-toolchain CI leg for the record table. Probe digests run in the
+# overlay job, on every supported toolchain.
+check-record-goldens: overlay
+	cd spotlight/runner && $(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
+
+# Temporal's cold build takes 14 to 26 minutes, so its digest is a local
+# reference file, not a CI gate.
+temporal-golden: overlay
+	cd spotlight/runner && \
+		DSTGOLDEN_UPDATE=1 DST_GOLDEN_FILE=spotlight/runner/testdata/record_goldens_temporal.json \
+		$(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 90m .
 
 .PHONY: test
 test:
