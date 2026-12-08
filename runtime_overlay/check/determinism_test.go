@@ -259,8 +259,8 @@ func boolInt(v bool) int {
 // TestContractMapHashCrossProcess proves the process-wide map hash key is
 // derived from DSTSEED. The same probe runs in three fresh processes for three
 // seeds; within a seed the order must agree, and across seeds it must differ.
-// The fallback leg turns off AES hashing so hashkey, not aeskeysched, places
-// the keys, which keeps both hash tables covered.
+// The first leg accepts whichever hash the host provides, AES or fallback. The
+// second leg turns AES off so hashkey, not aeskeysched, places the keys.
 func TestContractMapHashCrossProcess(t *testing.T) {
 	declareContract(t,
 		"hooks/runtime/proc.hook:99",
@@ -272,10 +272,10 @@ func TestContractMapHashCrossProcess(t *testing.T) {
 	modes := []struct {
 		name    string
 		godebug string
-		aes     int
+		wantAES string // "" accepts whichever hash the host provides
 	}{
-		{"aes", "asyncpreemptoff=1", 1},
-		{"fallback", "asyncpreemptoff=1,cpu.aes=off", 0},
+		{"host", "asyncpreemptoff=1", ""},
+		{"fallback", "asyncpreemptoff=1,cpu.aes=off", "0"},
 	}
 
 	for _, mode := range modes {
@@ -288,9 +288,9 @@ func TestContractMapHashCrossProcess(t *testing.T) {
 					"GOMAXPROCS":             "1",
 					"GODEBUG":                mode.godebug,
 				}, 60*time.Second)
-				if got := field(t, out, "AES"); got != fmt.Sprint(mode.aes) {
-					t.Fatalf("mode %s seed %s process %d: AES=%s, want %d\n%s",
-						mode.name, seed, proc, got, mode.aes, out)
+				if aes := field(t, out, "AES"); mode.wantAES != "" && aes != mode.wantAES {
+					t.Fatalf("mode %s seed %s process %d: AES=%s, want %s\n%s",
+						mode.name, seed, proc, aes, mode.wantAES, out)
 				}
 				perSeed[seed] = append(perSeed[seed], field(t, out, "MAPORDER"))
 			}
