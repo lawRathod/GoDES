@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 set -u
+ORIG_PWD=$PWD
 cd "$(dirname "$0")/.."
 ROOT=$PWD
 
@@ -17,8 +18,9 @@ done
 
 all_benches() { ./scripts/bench.sh --list | python3 -c 'import json,sys;print(" ".join(r["name"] for r in json.load(sys.stdin)))'; }
 if [ -z "$bench" ]; then
-  echo "usage: scripts/bench_check.sh <bench> [--run] [-faults PROFILE]" >&2
+  echo "usage: scripts/bench_check.sh <bench|dir> [--run] [-faults PROFILE]" >&2
   echo "known benches: $(all_benches)" >&2
+  echo "any package directory with a TestBench also works, e.g. ./examples/workerpool" >&2
   exit 2
 fi
 
@@ -31,11 +33,27 @@ for r in json.loads(subprocess.check_output(["./scripts/bench.sh", "--list"])):
         break
 PY
 )
+pathmode=0
 if [ -z "$row" ]; then
-  echo "bench_check: $bench: FAIL not registered in scripts/bench.sh (known: $(all_benches))" >&2
-  exit 1
+  case "$bench" in
+    /*) candidate=$bench ;;
+    *)  candidate=$ORIG_PWD/$bench ;;
+  esac
+  if [ -d "$candidate" ]; then
+    pathmode=1
+    dir=$(cd "$candidate" && pwd)
+    qtags=dstseam
+    ftags=dstseam,dstfault
+    which_go=host
+    own_overlay=""
+  else
+    echo "bench_check: $bench: FAIL not registered in scripts/bench.sh and not a directory (known: $(all_benches))" >&2
+    exit 1
+  fi
 fi
-IFS='|' read -r dir qtags ftags which_go own_overlay <<<"$row"
+if [ $pathmode -eq 0 ]; then
+  IFS='|' read -r dir qtags ftags which_go own_overlay <<<"$row"
+fi
 
 toolchain=$(command -v go)
 if [ "$which_go" = pinned ]; then
@@ -44,7 +62,19 @@ if [ "$which_go" = pinned ]; then
 fi
 ov=$own_overlay
 [ -z "$ov" ] && ov=$ROOT/runtime_overlay/patch/overlay.json
-if [ -f "$dir/go.mod" ]; then pkg=./...; runfrom=$ROOT/$dir; module="own module ($dir/go.mod)"; else pkg=./$dir/; runfrom=$ROOT; module="root module"; fi
+if [ $pathmode -eq 1 ]; then
+  runfrom=$dir
+  pkg=.
+  if [ -f "$dir/go.mod" ]; then module="own module ($dir/go.mod)"; else module="package in a module"; fi
+elif [ -f "$dir/go.mod" ]; then
+  pkg=./...
+  runfrom=$ROOT/$dir
+  module="own module ($dir/go.mod)"
+else
+  pkg=./$dir/
+  runfrom=$ROOT
+  module="root module"
+fi
 
 fail=0
 # Colour only when a human is watching: piped output (a sweep log, a CI capture) must stay plain, and
@@ -145,16 +175,20 @@ fi
 fact "clock" "synctest bubble (the requirement, not a mode)"
 
 # ---- one real cell ---------------------------------------------------------------------------
+runarg=$bench
+if [ $pathmode -eq 1 ]; then
+  runarg=$dir
+fi
 if [ $run -eq 1 ]; then
-  out=$(./scripts/bench.sh "$bench" -budget 60s "${extra[@]+"${extra[@]}"}" 2>&1)
+  out=$(./scripts/bench.sh "$runarg" -budget 60s "${extra[@]+"${extra[@]}"}" 2>&1)
   if echo "$out" | grep -q "SKIP:"; then
     reason=$(echo "$out" | grep -m1 -B2 -E 'SKIP:' | grep -v -E 'SKIP:|^--$' | tr '\n' ' ' |
              sed 's/  */ /g; s/^ *//; s/ *$//')
     no run "${reason:-SKIP with no reason}"
-  elif ! echo "$out" | grep -q "BENCH $bench@"; then
+  elif ! echo "$out" | grep -q "BENCH .*@seed"; then
     no run "no BENCH line: $(echo "$out" | grep -m1 -E 'FAIL|panic|go: ' | head -1)"
   else
-    line=$(echo "$out" | grep -m1 "BENCH $bench@")
+    line=$(echo "$out" | grep -m1 "BENCH .*@seed")
     ok run "$(echo "$line" | grep -oE 'arm=[^ ]+|checks=[^ ]+ [^ ]+ [^ ]+|applied=[0-9]+|leaders=[0-9]+' | tr '\n' ' ')"
     if echo "$line" | grep -q "faults="; then
       fact faults "$(echo "$line" | grep -oE 'net=[^ ]+|faults=[^ ]+|transport=[^ ]+|machine=[^ ]+|unreached=[^ ]*[^ ]*' | tr '\n' ' ')"
@@ -171,7 +205,7 @@ if [ $run -eq 1 ]; then
   fi
 fi
 
-if command -v python3 >/dev/null 2>&1 && [ -d out/"$bench" ]; then
+if [ $pathmode -eq 0 ] && command -v python3 >/dev/null 2>&1 && [ -d out/"$bench" ]; then
   rowout=$(python3 scripts/rowcheck.py --root out/"$bench" 2>&1); rowrc=$?
   if [ $rowrc -eq 0 ]; then
     ok rows "$(printf '%s' "$rowout" | tail -1)"

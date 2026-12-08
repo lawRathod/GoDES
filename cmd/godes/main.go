@@ -1,9 +1,11 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,10 +18,10 @@ const usage = `godes — run one GoDES cell, or the tools around it.
 
 usage:
   godes bench list [--json]
-  godes bench run <bench> [flags] [-- go-test-flags]
-  godes bench check <bench> [flags]
-  godes repro list [--json]
-  godes repro <experiment> [-quick] [-seeds 1,2] [-dry-run]
+  godes bench run <bench|dir> [flags] [-- go-test-flags]
+  godes bench check <bench|dir> [flags]
+  godes repro list [--json] [<experiment>]
+  godes repro <experiment> [-cells LIST] [-quick] [-seeds 1,2] [-dry-run] [-verbose]
   godes overlay gen [-goroot DIR]
   godes overlay verify
   godes profiles [flags]
@@ -42,6 +44,9 @@ own pins and reads TEMPORAL_PINS instead; -pin does not reach it.
 examples:
   # quiet smoke: one drawn world, no fault
   go tool godes bench raft -seed 1
+
+  # any package directory with a TestBench works too, in this checkout or another module
+  go tool godes bench ./examples/workerpool -seed 1
 
   # a full raft cell: the fault window must cover the run, or it reports "declared / 0 fired"
   RAFT_LOG=WARN DSTDOSE=0.512 DSTRATE=1000 DSTANCHOR=drive DSTWINDOW=1,0 \
@@ -159,6 +164,7 @@ func benchList(args []string) error {
 		}
 		fmt.Printf("%-16s %-24s %-22s %-22s %-8s %s\n", b.Name, b.Dir, quiet, fault, b.Toolchain, ov)
 	}
+	fmt.Println("\nAny package directory with a TestBench works too: go tool godes bench ./path/to/bench -seed 1")
 	return nil
 }
 
@@ -171,15 +177,64 @@ func (m *multiFlag) Set(v string) error {
 	return nil
 }
 
+// benchTarget is a resolved first argument: a registered bench or a package directory.
+type benchTarget struct {
+	spec benchSpec
+	dir  string // absolute package directory; empty for a registered bench
+	path bool
+}
+
+// resolveBenchTarget classifies the bench argument. A registered name wins over a directory with
+// the same name. Otherwise the argument is a path when it is an existing directory or when it
+// starts with ./, ../ or /; the prefixes count even when the directory is missing, so a typo gets
+// "no directory" rather than "unknown bench".
+func resolveBenchTarget(arg string) (benchTarget, error) {
+	if spec, ok := findBench(arg); ok {
+		return benchTarget{spec: spec}, nil
+	}
+	if !isPathArg(arg) {
+		return benchTarget{}, fmt.Errorf("bench run: unknown bench %q (try `godes bench list`, or pass a directory such as ./mybench)", arg)
+	}
+	dir, err := filepath.Abs(arg)
+	if err != nil {
+		return benchTarget{}, fmt.Errorf("bench run: resolve path %q: %w", arg, err)
+	}
+	info, err := os.Stat(dir)
+	if err != nil {
+		return benchTarget{}, fmt.Errorf("bench run: no directory at %s: %w", dir, err)
+	}
+	if !info.IsDir() {
+		return benchTarget{}, fmt.Errorf("bench run: %s is a file, not a directory; pass the package directory that holds TestBench", dir)
+	}
+	return benchTarget{
+		spec: benchSpec{Name: filepath.Base(dir), QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
+		dir:  dir,
+		path: true,
+	}, nil
+}
+
+func isPathArg(arg string) bool {
+	if strings.HasPrefix(arg, "./") || strings.HasPrefix(arg, "../") || filepath.IsAbs(arg) {
+		return true
+	}
+	info, err := os.Stat(arg)
+	return err == nil && info.IsDir()
+}
+
 func benchRun(args []string) error {
 	if len(args) == 0 {
-		return errors.New("bench run: want a bench name")
+		return errors.New("bench run: want a bench name or directory")
 	}
-	name := args[0]
-	spec, ok := findBench(name)
-	if !ok {
-		return fmt.Errorf("bench run: unknown bench %q (try `godes bench list`)", name)
+	if args[0] == "-h" || args[0] == "--help" {
+		fmt.Print(usage)
+		return nil
 	}
+	target, err := resolveBenchTarget(args[0])
+	if err != nil {
+		return err
+	}
+	spec := target.spec
+	name := spec.Name
 
 	var (
 		seed, faults, budget, record, cover string
@@ -257,7 +312,17 @@ func benchRun(args []string) error {
 		}
 	}
 
-	root, err := repoRoot()
+	// A path target resolves relative -record and -pinfile against the caller's working directory,
+	// because the package may live in another module. A registered name keeps the historic
+	// behavior: relative paths are resolved against the GoDES checkout root.
+	cwd := ""
+	if target.path {
+		cwd, err = os.Getwd()
+		if err != nil {
+			return err
+		}
+	}
+	root, err := benchRoot(target.dir)
 	if err != nil {
 		return err
 	}
@@ -273,21 +338,32 @@ func benchRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	for _, p := range pinfiles {
+	resolvedPins := make([]string, len(pinfiles))
+	for i, p := range pinfiles {
 		path := p
 		if !filepath.IsAbs(path) {
-			path = filepath.Join(root, path)
+			if target.path {
+				path = filepath.Join(cwd, path)
+			} else {
+				path = filepath.Join(root, path)
+			}
 		}
 		if !fileExists(path) {
 			return &exitErr{code: 6, err: fmt.Errorf("pinfile %q does not exist", path)}
 		}
+		resolvedPins[i] = path
+	}
+	recordPath := record
+	if recordPath != "" && !filepath.IsAbs(recordPath) && target.path {
+		recordPath = filepath.Join(cwd, recordPath)
 	}
 
-	runFrom := root
-	where := "./" + spec.Dir + "/"
-	if fileExists(filepath.Join(root, spec.Dir, "go.mod")) {
-		runFrom = filepath.Join(root, spec.Dir)
-		where = "./..."
+	runFrom, where := root, "./"+spec.Dir+"/"
+	switch {
+	case target.path:
+		runFrom, where = target.dir, "."
+	case fileExists(filepath.Join(root, spec.Dir, "go.mod")):
+		runFrom, where = filepath.Join(root, spec.Dir), "./..."
 	}
 
 	cmdArgs := []string{"test"}
@@ -298,7 +374,11 @@ func benchRun(args []string) error {
 		cmdArgs = append(cmdArgs, "-overlay", overlay)
 	}
 	if cover != "" {
-		dir := filepath.Join(root, "out", "cov",
+		coverBase := root
+		if target.path {
+			coverBase = cwd
+		}
+		dir := filepath.Join(coverBase, "out", "cov",
 			fmt.Sprintf("%s_seed%s_%s_%s", name, seedOrZero(seed), profileOr(faults, "quiet"), time.Now().Format("20060102T150405")))
 		if err := os.MkdirAll(dir, 0o755); err != nil {
 			return err
@@ -310,11 +390,14 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, budget, record, pins, pinfiles, listPins)
+	env := environment(root, spec, tags, overlay, seed, faults, budget, recordPath, pins, resolvedPins, listPins)
 
 	fmt.Printf("# %s: %s%s\n", name, tagsOrNone(tags), faultsSuffix(faults))
+	if target.path {
+		fmt.Printf("# path: %s\n", target.dir)
+	}
 	if len(pinfiles) > 0 {
-		fmt.Printf("# pinfile: %s\n", strings.Join(pinfiles, ","))
+		fmt.Printf("# pinfile: %s\n", strings.Join(resolvedPins, ","))
 	}
 	if len(pins) > 0 {
 		fmt.Printf("# pin: %s\n", strings.Join(pins, ","))
@@ -324,15 +407,69 @@ func benchRun(args []string) error {
 	cmd := exec.Command(goBin, cmdArgs...)
 	cmd.Dir = runFrom
 	cmd.Env = env
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return run(cmd)
+	cmd.Stdin = os.Stdin
+	var out bytes.Buffer
+	cmd.Stdout = io.MultiWriter(os.Stdout, &out)
+	cmd.Stderr = io.MultiWriter(os.Stderr, &out)
+	if err := run(cmd); err != nil {
+		if target.path {
+			if hint := benchBuildHint(out.String(), target.dir, tags); hint != "" {
+				return fmt.Errorf("bench %s: %s", name, hint)
+			}
+		}
+		return err
+	}
+	if target.path && !selectsOtherTests(extra) && !strings.Contains(out.String(), "=== RUN") {
+		return fmt.Errorf("bench %s: go test ran no TestBench in %s; either the package has no func TestBench(t *testing.T), or its file is excluded by -tags %s (add //go:build dstseam to the bench file)",
+			name, target.dir, tags)
+	}
+	return nil
+}
+
+// benchBuildHint turns go test's two common empty-package failures into the reason a bench author
+// needs: the tag that hides the file, or the missing file itself.
+func benchBuildHint(output, dir, tags string) string {
+	switch {
+	case strings.Contains(output, "build constraints exclude all Go files"):
+		return fmt.Sprintf("the package is excluded by build constraints; this command builds with -tags %s, so the bench file needs //go:build dstseam (the net seam also accepts dstnet)", tags)
+	case strings.Contains(output, "no Go files"):
+		return fmt.Sprintf("%s has no Go files; a bench needs a _test.go file with func TestBench(t *testing.T)", dir)
+	}
+	return ""
+}
+
+// selectsOtherTests reports whether the caller replaced the default -run ^TestBench$ selection,
+// in which case an empty result is their choice and not a missing bench.
+func selectsOtherTests(extra []string) bool {
+	for _, a := range extra {
+		if a == "-run" || a == "-list" || strings.HasPrefix(a, "-run=") || strings.HasPrefix(a, "-list=") {
+			return true
+		}
+	}
+	return false
 }
 
 func benchCheck(args []string) error {
 	if len(args) == 0 {
-		return errors.New("bench check: want a bench name")
+		return errors.New("bench check: want a bench name or directory")
 	}
-	root, err := repoRoot()
+	targetDir := ""
+	if _, ok := findBench(args[0]); !ok && isPathArg(args[0]) {
+		dir, err := filepath.Abs(args[0])
+		if err != nil {
+			return err
+		}
+		info, err := os.Stat(dir)
+		if err != nil {
+			return fmt.Errorf("bench check: no directory at %s: %w", dir, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("bench check: %s is a file, not a directory", dir)
+		}
+		args = append([]string{dir}, args[1:]...)
+		targetDir = dir
+	}
+	root, err := benchRoot(targetDir)
 	if err != nil {
 		return err
 	}
@@ -517,22 +654,96 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, budge
 	return mergeEnv(os.Environ(), env)
 }
 
-func repoRoot() (string, error) {
-	dir, err := os.Getwd()
+// benchRoot finds the GoDES checkout that supplies the overlay and the registered benches.
+// Order: $GODES_ROOT; a go.mod plus spotlight/ above the current directory; then, for a path
+// target, the target module's own requirement/replace of spotlight/runner.
+func benchRoot(targetDir string) (string, error) {
+	return resolveBenchRoot(targetDir, os.Getenv, os.Getwd, listRunnerModuleDir)
+}
+
+func resolveBenchRoot(targetDir string, getenv func(string) string, getwd func() (string, error),
+	listModule func(string) (string, error)) (string, error) {
+	if v := getenv("GODES_ROOT"); v != "" {
+		dir := v
+		if !filepath.IsAbs(dir) {
+			cwd, err := getwd()
+			if err != nil {
+				return "", err
+			}
+			dir = filepath.Join(cwd, dir)
+		}
+		if !isDir(dir) {
+			return "", fmt.Errorf("GODES_ROOT=%s is not a directory; point it at the GoDES checkout", dir)
+		}
+		return dir, nil
+	}
+	cwd, err := getwd()
 	if err != nil {
 		return "", err
 	}
+	if root, ok := findRepoRoot(cwd); ok {
+		return root, nil
+	}
+	if targetDir != "" {
+		runnerDir, listErr := listModule(targetDir)
+		if listErr == nil {
+			if root, ok := rootFromRunnerDir(runnerDir); ok {
+				return root, nil
+			}
+			listErr = fmt.Errorf("go list returned %q, want a <root>/spotlight/runner directory", runnerDir)
+		}
+		return "", fmt.Errorf("cannot find the GoDES checkout from %s: set GODES_ROOT, run from inside the checkout, or make the target module require and replace github.com/lawRathod/GoDES/spotlight/runner (go list: %v)", cwd, listErr)
+	}
+	return "", errors.New("not inside the GoDES repository (no go.mod + spotlight/ above); set GODES_ROOT or run from inside the checkout")
+}
+
+func findRepoRoot(dir string) (string, bool) {
 	for {
-		if fileExists(filepath.Join(dir, "go.mod")) && fileExists(filepath.Join(dir, "spotlight")) {
-			return dir, nil
+		if fileExists(filepath.Join(dir, "go.mod")) && isDir(filepath.Join(dir, "spotlight")) {
+			return dir, true
 		}
 		parent := filepath.Dir(dir)
 		if parent == dir {
-			return "", errors.New("not inside the GoDES repository (no go.mod + spotlight/ above)")
+			return "", false
 		}
 		dir = parent
 	}
 }
+
+// rootFromRunnerDir turns go list's module directory back into the checkout root. A module from the
+// module cache has a version suffix on its last element and is refused.
+func rootFromRunnerDir(dir string) (string, bool) {
+	if filepath.Base(dir) != "runner" || filepath.Base(filepath.Dir(dir)) != "spotlight" {
+		return "", false
+	}
+	root := filepath.Dir(filepath.Dir(dir))
+	if !fileExists(filepath.Join(root, "go.mod")) || !isDir(filepath.Join(root, "spotlight")) {
+		return "", false
+	}
+	return root, true
+}
+
+func listRunnerModuleDir(dir string) (string, error) {
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/lawRathod/GoDES/spotlight/runner")
+	cmd.Dir = dir
+	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local")})
+	out, err := cmd.Output()
+	if err != nil {
+		var ee *exec.ExitError
+		if errors.As(err, &ee) && len(bytes.TrimSpace(ee.Stderr)) > 0 {
+			return "", fmt.Errorf("%w: %s", err, strings.TrimSpace(string(ee.Stderr)))
+		}
+		return "", err
+	}
+	return strings.TrimSpace(string(out)), nil
+}
+
+func isDir(path string) bool {
+	info, err := os.Stat(path)
+	return err == nil && info.IsDir()
+}
+
+func repoRoot() (string, error) { return benchRoot("") }
 
 func run(cmd *exec.Cmd) error {
 	if err := cmd.Run(); err != nil {

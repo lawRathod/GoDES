@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -41,6 +42,253 @@ func TestFindBench(t *testing.T) {
 	}
 	if _, ok := findBench("no-such-bench"); ok {
 		t.Fatal("findBench accepted an unknown bench")
+	}
+	if _, ok := findBench("example"); ok {
+		t.Fatal("the moved worker-pool bench is still registered as example")
+	}
+}
+
+func TestResolveBenchTarget(t *testing.T) {
+	parent := t.TempDir()
+	dir := filepath.Join(parent, "mybench")
+	if err := os.Mkdir(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(parent, "nats"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(parent, "nested")
+	if err := os.Mkdir(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	file := filepath.Join(parent, "notadir.go")
+	if err := os.WriteFile(file, []byte("package x\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name     string
+		arg      string
+		cwd      string
+		wantPath bool
+		wantName string
+		wantDir  string
+		wantErr  string
+	}{
+		{name: "registered name", arg: "raft", wantName: "raft"},
+		{name: "registered name wins", arg: "nats", cwd: parent, wantName: "nats"},
+		{name: "absolute directory", arg: dir, wantPath: true, wantName: "mybench", wantDir: dir},
+		{name: "relative directory", arg: "mybench", cwd: parent, wantPath: true, wantName: "mybench", wantDir: dir},
+		{name: "parent relative directory", arg: "../mybench", cwd: nested, wantPath: true, wantName: "mybench", wantDir: dir},
+		{name: "dot", arg: ".", cwd: parent, wantPath: true, wantName: filepath.Base(parent), wantDir: parent},
+		{name: "explicit relative missing", arg: "./absent", cwd: parent, wantErr: "no directory at"},
+		{name: "parent relative missing", arg: "../absent", cwd: nested, wantErr: "no directory at"},
+		{name: "absolute missing", arg: filepath.Join(parent, "absent"), wantErr: "no directory at"},
+		{name: "existing file", arg: file, wantErr: "is a file"},
+		{name: "unknown name", arg: "no-such-bench", cwd: parent, wantErr: "unknown bench"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if c.cwd != "" {
+				t.Chdir(c.cwd)
+			}
+			got, err := resolveBenchTarget(c.arg)
+			if c.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), c.wantErr) {
+					t.Fatalf("resolveBenchTarget(%q) error = %v, want it to contain %q", c.arg, err, c.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveBenchTarget(%q): %v", c.arg, err)
+			}
+			if got.path != c.wantPath {
+				t.Errorf("resolveBenchTarget(%q).path = %v, want %v", c.arg, got.path, c.wantPath)
+			}
+			if got.spec.Name != c.wantName {
+				t.Errorf("resolveBenchTarget(%q).spec.Name = %q, want %q", c.arg, got.spec.Name, c.wantName)
+			}
+			if c.wantPath {
+				if got.dir != c.wantDir {
+					t.Errorf("resolveBenchTarget(%q).dir = %q, want %q", c.arg, got.dir, c.wantDir)
+				}
+				if !filepath.IsAbs(got.dir) {
+					t.Errorf("resolveBenchTarget(%q).dir = %q, want absolute", c.arg, got.dir)
+				}
+			} else if got.dir != "" {
+				t.Errorf("resolveBenchTarget(%q).dir = %q for a registered bench, want empty", c.arg, got.dir)
+			}
+		})
+	}
+}
+
+func TestResolveBenchRoot(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "spotlight"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	nested := filepath.Join(root, "a", "b")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	runnerDir := filepath.Join(root, "spotlight", "runner")
+	if err := os.MkdirAll(runnerDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	outside := t.TempDir()
+	if err := os.WriteFile(filepath.Join(outside, "go.mod"), []byte("module example.com/ext\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	target := filepath.Join(outside, "mybench")
+	if err := os.Mkdir(target, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(outside, "relroot"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	cases := []struct {
+		name      string
+		env       string
+		cwd       string
+		target    string
+		runnerDir string
+		listErr   error
+		want      string
+		wantErr   []string
+		wantCalls int
+	}{
+		{name: "GODES_ROOT wins", env: root, cwd: outside, target: target, want: root},
+		{name: "GODES_ROOT relative", env: "relroot", cwd: outside, want: filepath.Join(outside, "relroot")},
+		{name: "walk up from nested directory", cwd: nested, want: root},
+		{name: "target module go list", cwd: outside, target: target, runnerDir: runnerDir, want: root, wantCalls: 1},
+		{name: "go list returns a non-checkout", cwd: outside, target: target, runnerDir: target,
+			wantErr: []string{"go list returned", "spotlight/runner"}, wantCalls: 1},
+		{name: "go list fails", cwd: outside, target: target, listErr: errors.New("module not found"),
+			wantErr: []string{"set GODES_ROOT", "module not found"}, wantCalls: 1},
+		{name: "GODES_ROOT is missing", env: filepath.Join(outside, "absent"), cwd: outside,
+			wantErr: []string{"not a directory"}},
+		{name: "no target and no checkout", cwd: outside, wantErr: []string{"set GODES_ROOT"}, wantCalls: 0},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			calls := 0
+			getenv := func(k string) string {
+				if k == "GODES_ROOT" {
+					return c.env
+				}
+				return ""
+			}
+			getwd := func() (string, error) { return c.cwd, nil }
+			listModule := func(dir string) (string, error) {
+				calls++
+				if dir != c.target {
+					t.Errorf("go list ran in %q, want the target %q", dir, c.target)
+				}
+				return c.runnerDir, c.listErr
+			}
+			got, err := resolveBenchRoot(c.target, getenv, getwd, listModule)
+			if len(c.wantErr) > 0 {
+				if err == nil {
+					t.Fatalf("resolveBenchRoot() = %q, want an error", got)
+				}
+				for _, want := range c.wantErr {
+					if !strings.Contains(err.Error(), want) {
+						t.Errorf("resolveBenchRoot() error = %q, want it to contain %q", err, want)
+					}
+				}
+				if calls != c.wantCalls {
+					t.Errorf("go list called %d times, want %d", calls, c.wantCalls)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("resolveBenchRoot(): %v", err)
+			}
+			if got != c.want {
+				t.Errorf("resolveBenchRoot() = %q, want %q", got, c.want)
+			}
+			if calls != c.wantCalls {
+				t.Errorf("go list called %d times, want %d", calls, c.wantCalls)
+			}
+		})
+	}
+}
+
+func TestRootFromRunnerDir(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "spotlight"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	cases := []struct {
+		name string
+		dir  string
+		want string
+		ok   bool
+	}{
+		{name: "checkout", dir: filepath.Join(root, "spotlight", "runner"), want: root, ok: true},
+		{name: "module cache", dir: "/tmp/mod/github.com/lawRathod/GoDES/spotlight/runner@v0.0.0", ok: false},
+		{name: "not the runner", dir: filepath.Join(root, "spotlight", "etcd"), ok: false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got, ok := rootFromRunnerDir(c.dir)
+			if ok != c.ok || got != c.want {
+				t.Fatalf("rootFromRunnerDir(%q) = %q, %v; want %q, %v", c.dir, got, ok, c.want, c.ok)
+			}
+		})
+	}
+}
+
+func TestBenchBuildHint(t *testing.T) {
+	tags := "dstseam,dstfault"
+	cases := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{name: "tag excludes the package", output: "package x: build constraints exclude all Go files in /x", want: "build constraints"},
+		{name: "no go files", output: "no Go files in /x", want: "no Go files"},
+		{name: "unrelated failure", output: "cannot find package", want: ""},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			got := benchBuildHint(c.output, "/x", tags)
+			if c.want == "" {
+				if got != "" {
+					t.Fatalf("benchBuildHint(%q) = %q, want empty", c.output, got)
+				}
+				return
+			}
+			if !strings.Contains(got, c.want) {
+				t.Fatalf("benchBuildHint(%q) = %q, want it to contain %q", c.output, got, c.want)
+			}
+		})
+	}
+}
+
+func TestSelectsOtherTests(t *testing.T) {
+	cases := []struct {
+		extra []string
+		want  bool
+	}{
+		{nil, false},
+		{[]string{"-timeout", "10m"}, false},
+		{[]string{"-run", "^TestFoo$"}, true},
+		{[]string{"-run=^TestFoo$"}, true},
+		{[]string{"-list", "."}, true},
+	}
+	for _, c := range cases {
+		if got := selectsOtherTests(c.extra); got != c.want {
+			t.Errorf("selectsOtherTests(%v) = %v, want %v", c.extra, got, c.want)
+		}
 	}
 }
 
