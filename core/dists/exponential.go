@@ -15,7 +15,7 @@ type ExponentialDistribution struct {
 	rng      *mathrand.Rand // nil when provider is set
 }
 
-// NewExponential creates an ExponentialDistribution with the given rate (events per second, must be > 0) and a seed for deterministic substream derivation.
+// NewExponential creates an ExponentialDistribution with the given rate (events per unit of the caller's time, must be > 0; the sample is 1/rate on average and no unit conversion is applied) and a seed for deterministic substream derivation.
 func NewExponential(rate float64, seed uint64) *ExponentialDistribution {
 	if rate <= 0 {
 		panic("dists: rate must be positive")
@@ -48,7 +48,7 @@ func (d *ExponentialDistribution) Sample() float64 {
 	return -math.Log(1.0-u) / d.rate
 }
 
-// Rate returns the rate parameter (events per second).
+// Rate returns the rate parameter (events per unit of the caller's time).
 func (d *ExponentialDistribution) Rate() float64 {
 	return d.rate
 }

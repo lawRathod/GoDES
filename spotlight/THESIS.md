@@ -29,7 +29,7 @@ TEMPORAL_PINS="workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14
 
 The thesis load table (load → `every_ms`) and every world (W1–W4, A, B, N) are in
 `EXPERIMENTS.md` §1. The case-study register with the derived condition and the pre-registered
-worlds is `docs/case-studies/temporal.md`.
+worlds is `docs/examples/temporal.md`.
 
 ## etcd
 

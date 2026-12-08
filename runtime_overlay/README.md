@@ -310,8 +310,10 @@ instruments are on (runtime) are independent, and the two compose.
   randomises the run queue by design.
 * **Automatic GC is refused**, so a run has no GC pressure (473 MB peak at burst 50 on the
   retired probe, but unbounded in principle) — a fidelity note, not just a cost.
-* **`-test.v` must stay off.** Verbose test output readies extra goroutines and perturbs the
-  run queue; a first measurement was wrong because of it.
+* **`-test.v` once perturbed a measurement.** A first measurement taken with verbose output on
+  was wrong. `go tool godes bench` runs `go test -v`, and repeated runs of one seed still give the
+  same fingerprint; the SEAMTRACE counts of the `quiet` and `quiet-again` arms within one run do
+  differ, so compare fingerprints, not traces.
 * **Dependencies cannot be overlaid** (`go help build`: files under `GOMODCACHE` may not be
   replaced), which is why the design funnels through runtime entry points instead of patching
   call sites — an SDK's retry jitter is not otherwise reachable.

@@ -61,6 +61,8 @@ func (r *Resource) Acquire(fn func(*core.Simulation)) {
 	r.waiters = append(r.waiters, &waiter{fn: fn})
 }
 
+// AcquireOrTimeout is Acquire with a bound on the queue wait only: after timeoutMs simulation ticks
+// in the queue it removes the waiter and calls onTimeout. It does not bound the time the slot is held.
 func (r *Resource) AcquireOrTimeout(timeoutMs int64, onGranted, onTimeout func(*core.Simulation)) {
 	if r.level < r.capacity {
 		r.level++

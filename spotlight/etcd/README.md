@@ -46,6 +46,6 @@ bring the node up.
 
 ## Not here
 
-The writeup is [`docs/case-studies/etcd.md`](../../docs/case-studies/etcd.md) (as for raft). `cmd/` holds the drivers that talk to a REAL member —
+The walkthrough is [`docs/examples/etcd.md`](../../docs/examples/etcd.md). `cmd/` holds the drivers that talk to a REAL member —
 `recoverystorm`, `storyclient`, `quotaops` — run by the k8s scripts under `k8s/systems/etcd/`;
 they are not part of the bubble.

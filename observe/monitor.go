@@ -310,7 +310,8 @@ func (m *Monitor) ObserveRetry(nowMs int64) {
 	m.currentWin.retries++
 }
 
-// ObserveComplete records a completed request at simulation time nowMs with the given latency.
+// ObserveComplete records a completed request at simulation time nowMs. The latency argument is
+// ignored: the request counts toward the window by its active flag.
 func (m *Monitor) ObserveComplete(nowMs int64, _ int64, active bool) {
 	m.ensureWindow(nowMs)
 	if active {

@@ -30,7 +30,7 @@ profile is overridden to every write, open-ended, anchored at the drive mark; wi
 | `config.go` | the world a seed draws |
 | `system.go`, `gate.go` | the real cluster, transport gate and peer-delay arms |
 | `checks.go` | the invariants, including `commands_applied` and `leadership_churn` |
-| [`docs/case-studies/raft.md`](../../docs/case-studies/raft.md) | the full case study, evidence register and cell inventory |
+| [`EXPERIMENTS.md`](../../EXPERIMENTS.md) §3 | the cell inventory and commands |
 
 ## The result
 
@@ -41,8 +41,8 @@ commits stop  <=>  2d > lease + minCheckInterval
 ```
 
 At the library defaults (`lease 500`, `heartbeat 1000`, `election 1000` ms) the boundary is a
-one-way delay of 256 ms. The state ends with the delay, so it is not metastable. Read
-[the case study](../../docs/case-studies/raft.md).
+one-way delay of 256 ms. The state ends with the delay, so it is not metastable. See
+[EXPERIMENTS.md §3](../../EXPERIMENTS.md).
 
 The older multi-node harness and its `RAFT_CONFIG`/`experiment.sh` instructions are not part of
 this tree; this bench is the entry point.

@@ -22,6 +22,7 @@ func TestStaleControlCell(t *testing.T) {
 	state := envStr("SC_STATE", "healthy")
 	guard := envStr("SC_GUARD", "0") == "1"
 	transfers := envInt("SC_TRANSFERS", 1)
+	// SC_COPIES is recorded in the row only; it does not change the run.
 	copies := envInt("SC_COPIES", 1)
 	settle := time.Duration(envInt("SC_SETTLE", 2500)) * time.Millisecond
 	gap := time.Duration(envInt("SC_GAP", 1300)) * time.Millisecond

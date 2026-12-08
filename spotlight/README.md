@@ -62,7 +62,7 @@ make. `Exp` empty is correct only when the experiment *is* the arm.
 | `RequiresNet` | the quiet arm carries `dstnet`/`dstseam`, and the target really crosses sockets through the seam — an inert seam reports transport faults as "declared, never reached" |
 | `Determinism` | the arm carries the **full** overlay (`dstseam`); on `dstnet` the gate is skipped and the row still reads green |
 | (clock) | not a declaration: there is no `RealTime` field. A bench that cannot close a bubble is disqualified, not downgraded — see the bubble requisite |
-| `OneBubblePerProcess` | the pair and the gate come from joining two runs on `(bench, seed)`, as `bench.sh` does |
+| `OneBubblePerProcess` | the pair and the gate come from joining two runs on `(bench, seed)`, as `go tool godes bench` runs them |
 | `Faults` | the fault arm's tags include `dstfault` |
 
 **Why:** D2 is the only dimension whose failure produces a *wrong* green.
@@ -118,8 +118,8 @@ reachable at the run's own size.
 - where `Determinism` is claimed, the second arm must produce identical evidence — the gate is a
   gate, not an axis.
 
-An empty `Envelope` is legal and is a weaker gate: the fingerprint falls back to verdicts and
-description, so two runs that broke the same check differently look identical.
+An empty `Envelope` is legal and is a weaker gate: the fingerprint covers only the check names and states, so two runs that broke the same check
+differently look identical.
 
 ### D7 Observable
 
@@ -159,9 +159,10 @@ series nobody can label, and `make bench-check` warns for it.
 **Met when:**
 
 - the bench has a `doc.go` stating the determinism it actually offers (bit-exact vs envelope, and
-  why), which mechanism each recorded finding is attributed to, how to run it (`bench.sh`, not a
+  why), which mechanism each recorded finding is attributed to, how to run it (`go tool godes bench`, not a
   bare `go test`, and why), and **what it does not claim**;
-- it is registered in `cmd/godes` (one table; no second copy anywhere);
+- it runs with `go tool godes bench <dir>`; a row in the `cmd/godes` table (one table; no second copy)
+  is needed only when it requires other build tags or a pinned toolchain;
 - it has its own `go.mod` only if it needs its own dependency tree, and **no `replace` to a local
   fork unless the bench sets the seam that fork adds** — a seam nothing sets is dead weight, and a
   fork behind it is pure cost (this is why the raft fork was removed);
@@ -175,11 +176,11 @@ makes a bench with a hostile target ideal.
 | target fact | how the bench states it | seen in |
 |---|---|---|
 | cannot be hosted in a bubble | it **skips** with the reason, and the standard disqualifies it until it can (there is no real-time mode to hide in) | cockroach (dormant) |
-| refuses a simulated socket at accept, so the bench patches the target | a one-hunk patch under the bench's own `patch/`, applied by `apply.sh`, pinned by a test, refused by `bench.sh` when missing | etcd |
+| refuses a simulated socket at accept, so the bench patches the target | a one-hunk patch under the bench's own `patch/`, applied by `apply.sh`, pinned by a test, refused by `go tool godes bench` when missing | etcd |
 | process-global state that adopts the first bubble | `OneBubblePerProcess: true`; pair joined across runs | nats |
 | the transport pump needs virtual time to drain | `Settle` | temporal |
 | scheduler is the system's own, so only envelope determinism is available | a `doc.go` that says so | raft, nats |
-| only a pinned toolchain can build it | the `toolchain` column in `bench.sh` | cockroach (dormant) |
+| only a pinned toolchain can build it | the `toolchain` column in the `cmd/godes` table | cockroach (dormant) |
 | the target wedges under a fault | a budget abort that names the run, and a recorded finding | all faulted benches |
 
 ## Part III — how to compare a bench with the standard
@@ -225,8 +226,8 @@ target is ideal on D2 while a bench that claims it on the wrong arm is not.
 ## The bubble requisite
 
 **A bench runs in a `synctest` bubble. There is no real-time mode, and none may be declared** —
-`runner.Bench` has no such field. The bubble is what pins goroutine scheduling and virtual time, so it
-is what makes a cell reproducible; a bench that cannot close a bubble (a target that keeps background
+`runner.Bench` has no such field. The bubble gives virtual time and quiescence, and the runtime overlay pins which runnable
+goroutine goes next; together they make a cell reproducible; a bench that cannot close a bubble (a target that keeps background
 goroutines parked, e.g. Temporal's internal frontend clients) is **disqualified until it can**,
 and it skips with that reason rather than measuring the machine clock and reporting it as the system.
 Today: raft, nats, tasqueue, asynq, temporal and etcd comply. The dormant cockroach bench skips

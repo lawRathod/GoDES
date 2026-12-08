@@ -13,8 +13,10 @@ this checkout and are catalogued separately.
 - One command is **one cell**: one bench, one world, one seed. A thesis row with `n = 9` is the same
   command run for seeds `1..9`; a row with a matched control is the same command with the trigger
   removed. No wrapper script is needed.
-- A world knob is either a **pin** (`-pin name=value`, or a file passed with `-pinfile`) or, for
-  Temporal, a comma-separated `TEMPORAL_PINS` value. The bench refuses an unknown or malformed pin.
+- A world knob is either a **pin** (`-pin name=value`, or a file passed with `-pinfile`) or a
+  bench-specific variable: `TEMPORAL_PINS` for Temporal, `TQ_PINS` for the Tasqueue finding arm,
+  and the `LB_*`, `LD_*`, `SC_*` and `SL_*` variables of the raft tests. The bench refuses an
+  unknown or malformed pin.
 - The run record is a directory, not a file: `-record out/thesis/<system>` writes
   `out/thesis/<system>/<bench>/<exp>/<stamp>-s<seed>/record.json`.
 - `go tool godes bench` supplies the build tags, the generated runtime overlay, `GOMAXPROCS=1` and
@@ -83,7 +85,7 @@ The etcd rows in `REPRODUCTION-REPORT.md` §3 are the cells below, run with
 # 1. Temporal — the downstream worlds
 
 Source: `thesis/writing/first-draft/chapters/07_temporal.tex` §Temporal; bench detail:
-`docs/case-studies/temporal.md` ("The saturating downstream").
+`docs/examples/temporal.md`.
 
 The test is `TestBenchZombie`. It requires `TEMPORAL_PINS`; without it the arm skips rather than
 run a different world. The base world is `s = 16`, `c = 14`, `L0 = 8000 ms`, `StC = 10400 ms`,
@@ -424,9 +426,11 @@ not runnable here; see `k8s/THESIS.md` §Temporal.
 
 # 2. etcd — the quota latch
 
-Source: ch. 6 §6.2 §Etcd; bench detail: `docs/case-studies/etcd.md`.
+Source: ch. 6 §6.2 §Etcd; bench detail: `docs/examples/etcd.md`.
 
-All etcd commands take `GODES_EXPERIMENT=<driver>` and `-pin`/`-pinfile`. Pin names are the world
+All etcd commands take `GODES_EXPERIMENT=<driver>`. Most also take `-pin`/`-pinfile`; the `cluster`
+driver does not apply pins (`spotlight/etcd/cluster_test.go`), and the two cluster-quorum tests read
+their environment directly. Pin names are the world
 struct's field names (`rate`, `quota_bytes`, `keys`, `value_bytes`, `over`, `horizon_ms`, ...).
 
 ## E-01 — Cost per write, plateau, first refusal (world G)
@@ -625,7 +629,7 @@ Figure data: `out/thesis/etcd/story/etcd-story.tex`; CSVs
 # 3. raft — leader leases under sustained delay
 
 Source: `thesis/writing/first-draft/chapters/raft_case_study.tex`; bench detail:
-`docs/case-studies/raft.md`.
+`spotlight/raft/README.md`.
 
 The driver is `TestLeaseBoundary`. The world is `LB_*`, the delay is the `slowlink` profile scaled
 by `DSTDOSE`, and the profile is overridden to "every write, open-ended, anchored at drive":

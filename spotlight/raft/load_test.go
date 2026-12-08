@@ -17,8 +17,9 @@ import (
 func TestDelayedTransferUnderLoad(t *testing.T) {
 	cell := envStr("LD_CELL", "")
 	if cell == "" {
-		t.Skip("load experiment: set LD_CELL (and LD_CONC/LD_XFER/LD_DUPS) to run")
+		t.Skip("load experiment: set LD_CELL (and LD_CONC/LD_XFER) to run")
 	}
+	// LD_RATE, LD_DUPS and LD_LINK are recorded in the LOAD line only; they do not change the run.
 	rate := envInt("LD_RATE", 8)
 	dur := time.Duration(envInt("LD_MS", 2000)) * time.Millisecond
 	ct := time.Duration(envInt("LD_CT", 300)) * time.Millisecond
