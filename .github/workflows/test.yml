@@ -52,6 +52,11 @@ jobs:
           GOMAXPROCS: 1
         run: make test-all
 
+      # A schedule and its samplers are shared by one goroutine per connection and by the
+      # machine plane's syscall goroutines, so these modules are exercised with the race detector.
+      - name: Race detector (core, faults, net)
+        run: make test-race
+
       # The bench test files carry build tags; compile them without running the heavy cells.
       - name: Compile tagged bench code
         run: make bench-modules

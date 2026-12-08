@@ -1,7 +1,10 @@
 package faults
 
 import (
+	"fmt"
 	"slices"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/lawRathod/GoDES/core"
@@ -420,6 +423,140 @@ func TestMagnitudeJitterSpreadsAndReproduces(t *testing.T) {
 	for i, v := range flat {
 		if v != 0 {
 			t.Fatalf("call %d: an undrawn jitter reported %d ticks", i, v)
+		}
+	}
+}
+
+// TestConcurrentSamplers drives one schedule from several goroutines, the way a bench with one
+// connection per goroutine and several syscall goroutines does. Under -race it pins the sampler's
+// mutable state -- coverage, per-key ordinals, marks and the decision count -- to a lock, and it
+// checks that sharing the schedule does not change a key's ordinal-addressed decision stream or
+// let a Count bound overrun.
+func TestConcurrentSamplers(t *testing.T) {
+	const (
+		seed      = 909
+		workers   = 8
+		perWorker = 200
+		// More attempts than the bound, so a racing check-then-fire would overrun it.
+		counted = workers * perWorker * 3 / 4
+	)
+	fs := make([]Fault, 0, workers+3)
+	for w := 0; w < workers; w++ {
+		fs = append(fs, Fault{Site: SiteWrite, Kind: Drop, Rate: 500, Key: fmt.Sprintf("conn-%d", w)})
+	}
+	fs = append(fs,
+		Fault{Site: SiteDial, Kind: Fail, Rate: 1000, Count: counted},
+		Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Jitter: 40},
+		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Anchor: "open", Jitter: 10},
+	)
+	s, err := New(seed, 0, fs...)
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	s.Mark("open", 0) // the anchored magnitude fault is live for the whole run
+
+	write := s.At(SiteWrite)
+	dial := s.At(SiteDial)
+	ioView := s.At(SiteIO)
+	timer := s.At(SiteTimer)
+
+	var (
+		wg         sync.WaitGroup
+		mismatch   atomic.Int64
+		writeTaken atomic.Int64
+		dialTaken  atomic.Int64
+		badMag     atomic.Int64
+		readErr    atomic.Int64
+	)
+	for w := 0; w < workers; w++ {
+		wg.Add(1)
+		go func(w int) {
+			defer wg.Done()
+			key := fmt.Sprintf("conn-%d", w)
+			name := CoinName(SiteWrite, Drop, key)
+			mark := fmt.Sprintf("seen-%d", w)
+			s.Mark(mark, core.SimTime(w))
+			if !s.Marked(mark) {
+				readErr.Add(1)
+			}
+			for i := 0; i < perWorker; i++ {
+				at := core.SimTime(i)
+				_, got := write.Hit(at, key)
+				want := CoinFrom(name, seed, uint64(i))%1000 < 500
+				if got != want {
+					mismatch.Add(1)
+				}
+				if got {
+					writeTaken.Add(1)
+				}
+				if _, ok := dial.Hit(at, "dial"); ok {
+					dialTaken.Add(1)
+				}
+				if m, ok := ioView.Magnitude(at, "read"); !ok || m.Jitter < 0 || m.Jitter > 40 {
+					badMag.Add(1)
+				}
+				if m, ok := timer.Magnitude(at, "tick"); !ok || m.Jitter < 0 || m.Jitter > 10 {
+					badMag.Add(1)
+				}
+				if i%20 == 0 {
+					if len(s.Coverage()) != len(fs) || len(s.ResolvedWindows()) != len(fs) {
+						readErr.Add(1)
+					}
+					_ = s.Unreached()
+					_, _ = write.Active(at)
+				}
+			}
+		}(w)
+	}
+	wg.Wait()
+
+	if got := mismatch.Load(); got != 0 {
+		t.Fatalf("%d decisions diverged from their key's ordinal-addressed draw", got)
+	}
+	if got := badMag.Load(); got != 0 {
+		t.Fatalf("%d magnitude calls missed or reported jitter outside its declared range", got)
+	}
+	if got := readErr.Load(); got != 0 {
+		t.Fatalf("%d concurrent reads observed incomplete schedule state", got)
+	}
+	if got, want := dialTaken.Load(), int64(counted); got != want {
+		t.Fatalf("a counted fault applied %d times, want exactly %d", got, want)
+	}
+
+	cov := s.Coverage()
+	if len(cov) != len(fs) {
+		t.Fatalf("coverage has %d rows, want %d", len(cov), len(fs))
+	}
+	var writeFired uint64
+	for i := 0; i < workers; i++ {
+		writeFired += cov[i].Fired
+	}
+	if got, want := writeFired, uint64(writeTaken.Load()); got != want {
+		t.Fatalf("coverage records %d write fires, the decisions took %d", got, want)
+	}
+	if got, want := cov[workers].Fired, uint64(counted); got != want {
+		t.Fatalf("the counted fault fired %d times, want exactly %d", got, want)
+	}
+	if got, want := cov[workers+1].Fired, uint64(workers*perWorker); got != want {
+		t.Fatalf("the io magnitude fired %d times, want %d", got, want)
+	}
+	if got, want := cov[workers+2].Fired, uint64(workers*perWorker); got != want {
+		t.Fatalf("the anchored magnitude fired %d times, want %d", got, want)
+	}
+
+	const readsPerWorker = perWorker / 20 // the Active calls
+	if got, want := s.Decisions(), uint64(workers*(perWorker*4+readsPerWorker)); got != want {
+		t.Fatalf("the schedule answered %d decisions, want %d", got, want)
+	}
+	if got := s.Unmarked(); len(got) != 0 {
+		t.Fatalf("declared anchors are unmarked after every goroutine marked: %v", got)
+	}
+	if got := s.Unreached(); len(got) != 0 {
+		t.Fatalf("faults armed by the concurrent run were unreached: %+v", got)
+	}
+	for w := 0; w < workers; w++ {
+		if !s.Marked(fmt.Sprintf("seen-%d", w)) {
+			t.Fatalf("mark seen-%d was lost", w)
 		}
 	}
 }
