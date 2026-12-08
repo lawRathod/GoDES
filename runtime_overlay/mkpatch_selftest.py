@@ -29,6 +29,8 @@ GEN = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "mkpa
 # The seam belongs to the generator under test: pointing the harness at
 # another checkout's mkpatch.py must also use that checkout's hooks.
 REAL_SEAM = GEN.parent / "_seam"
+# The checkout under test, for packages outside runtime_overlay.
+REPO = GEN.parent.parent
 # The evaluator is part of this harness, not the candidate generator, so an
 # older generator can be tested without it.
 PLATFORM_TOOL = HERE / "platformtool.go"
@@ -160,6 +162,37 @@ def build_env(**extra: str) -> dict[str, str]:
     env.pop("GOARCH", None)
     env.update(extra)
     return env
+
+
+def foreign_overlay(overlay: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
+    """The real overlay map with every key rebased onto a GOROOT that is not here."""
+    data = json.loads((overlay / "overlay.json").read_text())
+    goroot = pathlib.Path(go_env("GOROOT")[0])
+    prefix = str(goroot)
+    foreign_prefix = str(root / "foreign-goroot")
+    replace = {}
+    for key, value in data["Replace"].items():
+        need(key.startswith(prefix),
+             f"overlay key {key!r} does not start with {prefix!r}")
+        replace[foreign_prefix + key[len(prefix):]] = value
+    path = root / "foreign-overlay.json"
+    path.write_text(json.dumps({"Replace": replace}, indent=2, sort_keys=True) + "\n")
+    return path
+
+
+def seam_stamp_module(root: pathlib.Path) -> pathlib.Path:
+    """A module that only imports the shared seam probe under -tags dstseam."""
+    mod = root / "seamstamp"
+    mod.mkdir(parents=True)
+    (mod / "go.mod").write_text(
+        "module seamstamp\n\ngo 1.27.3\n\n"
+        "require github.com/lawRathod/GoDES/export/seam v0.0.0\n\n"
+        f"replace github.com/lawRathod/GoDES/export/seam => {REPO / 'export' / 'seam'}\n")
+    (mod / "main.go").write_text(
+        "package main\n\n"
+        'import _ "github.com/lawRathod/GoDES/export/seam"\n\n'
+        "func main() {}\n")
+    return mod
 
 
 @case
@@ -719,6 +752,44 @@ def cross_compile_unsupported_target_fails():
         need_text(log, "GoDES overlay:")
         need_text(log, "linux/amd64")
         need_text(log, "run make overlay")
+
+
+@case
+def dstseam_build_needs_the_overlay():
+    need((REPO / "export" / "seam" / "go.mod").is_file(),
+         f"no export/seam module under {REPO}")
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        overlay = real_overlay(root)
+        mod = seam_stamp_module(root)
+
+        plain = subprocess.run(
+            ["go", "build", "-o", str(root / "plain"), "."],
+            cwd=mod, text=True, capture_output=True, env=build_env(),
+        )
+        need(plain.returncode == 0,
+             f"an untagged build without the overlay failed:\n"
+             f"{plain.stdout}{plain.stderr}")
+
+        valid = subprocess.run(
+            ["go", "build", "-tags", "dstseam",
+             f"-overlay={overlay / 'overlay.json'}", "-o", str(root / "valid"), "."],
+            cwd=mod, text=True, capture_output=True, env=build_env(),
+        )
+        need(valid.returncode == 0,
+             f"a dstseam build with the matching overlay failed:\n"
+             f"{valid.stdout}{valid.stderr}")
+
+        foreign = foreign_overlay(overlay, root)
+        bad = subprocess.run(
+            ["go", "build", "-tags", "dstseam",
+             f"-overlay={foreign}", "-o", str(root / "foreign"), "."],
+            cwd=mod, text=True, capture_output=True, env=build_env(),
+        )
+        log = bad.stdout + bad.stderr
+        need(bad.returncode != 0,
+             f"a dstseam build with a foreign-GOROOT overlay map succeeded:\n{log}")
+        need_text(log, "dstOverlayStamp")
 
 
 @case
