@@ -534,6 +534,31 @@ func overlayVerify() error {
 		return overlayUnsupported(patchDir, version)
 	}
 
+	// The workspace overlay carries the release and target it was generated
+	// for. A tracked patch can be current for this release while overlay.json
+	// is still the build input from another toolchain, so check provenance
+	// before trusting either.
+	goos, goarch, err := goEnvTarget()
+	if err != nil {
+		return fmt.Errorf("overlay verify: %w", err)
+	}
+	metaPath := filepath.Join(patchDir, "overlay.meta.json")
+	workspaceMeta, err := os.ReadFile(metaPath)
+	if err != nil {
+		return fmt.Errorf("overlay verify: read %s: %w\n       run `go tool godes overlay gen`", metaPath, err)
+	}
+	if err := checkOverlayMeta(workspaceMeta, version, goos, goarch); err != nil {
+		return fmt.Errorf("overlay verify: %w", err)
+	}
+	overlayPath := filepath.Join(patchDir, "overlay.json")
+	workspaceOverlay, err := os.ReadFile(overlayPath)
+	if err != nil {
+		return fmt.Errorf("overlay verify: read %s: %w\n       run `go tool godes overlay gen`", overlayPath, err)
+	}
+	if err := checkOverlayGOROOT(workspaceOverlay, goroot); err != nil {
+		return fmt.Errorf("overlay verify: %w", err)
+	}
+
 	// The filename and header are not proof that the tracked patch is current:
 	// an anchor, guard, or recipe could have changed without the Go version
 	// moving. Generate the overlay from this GOROOT into a scratch directory
@@ -558,8 +583,86 @@ func overlayVerify() error {
 	if string(tracked) != string(fresh) {
 		return fmt.Errorf("overlay verify: %s differs from a fresh generation:\n%s\nrun `go tool godes overlay gen`", trackedRel, firstOverlayDiff(tracked, fresh))
 	}
-	fmt.Printf("overlay: %s matches a fresh generation for this toolchain (%s)\n", version, trackedRel)
+	freshMeta, err := os.ReadFile(filepath.Join(tmp, "overlay.meta.json"))
+	if err != nil {
+		return fmt.Errorf("overlay verify: read regenerated overlay.meta.json: %w", err)
+	}
+	if string(workspaceMeta) != string(freshMeta) {
+		return fmt.Errorf("overlay verify: runtime_overlay/patch/overlay.meta.json differs from a fresh generation:\n  workspace:\n%s\n  generated:\n%s\nrun `go tool godes overlay gen`", workspaceMeta, freshMeta)
+	}
+	fmt.Printf("overlay: %s matches a fresh generation for this toolchain (%s, %s/%s)\n", version, trackedRel, goos, goarch)
 	return nil
+}
+
+// overlayMeta is the provenance mkpatch.py writes beside overlay.json.
+type overlayMeta struct {
+	Go               string   `json:"go"`
+	GOOS             string   `json:"goos"`
+	GOARCH           string   `json:"goarch"`
+	SupportedTargets []string `json:"supported_targets"`
+}
+
+// checkOverlayMeta fails closed when the workspace overlay was generated for
+// another toolchain or another target than the active one.
+func checkOverlayMeta(raw []byte, version, goos, goarch string) error {
+	var meta overlayMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return fmt.Errorf("runtime_overlay/patch/overlay.meta.json is malformed: %w\n       run `go tool godes overlay gen`", err)
+	}
+	if meta.Go != version {
+		return fmt.Errorf("overlay was generated for %s, but the active toolchain is %s\n       run `make overlay` to regenerate it", meta.Go, version)
+	}
+	if meta.GOOS != goos || meta.GOARCH != goarch {
+		return fmt.Errorf("overlay was generated for %s/%s, but the active target is %s/%s\n       run `make overlay` to regenerate it", meta.GOOS, meta.GOARCH, goos, goarch)
+	}
+	return nil
+}
+
+// checkOverlayGOROOT fails closed when overlay.json names source files from a
+// different GOROOT. go build silently ignores such a replacement map, which is
+// the "overlay does nothing" case a version check inside the runtime cannot see.
+func checkOverlayGOROOT(raw []byte, goroot string) error {
+	var overlay struct {
+		Replace map[string]string `json:"Replace"`
+	}
+	if err := json.Unmarshal(raw, &overlay); err != nil {
+		return fmt.Errorf("runtime_overlay/patch/overlay.json is malformed: %w\n       run `go tool godes overlay gen`", err)
+	}
+	if len(overlay.Replace) == 0 {
+		return fmt.Errorf("runtime_overlay/patch/overlay.json replaces no files\n       run `go tool godes overlay gen`")
+	}
+	prefix := filepath.Clean(goroot) + string(os.PathSeparator) + "src" + string(os.PathSeparator)
+	keys := make([]string, 0, len(overlay.Replace))
+	for key := range overlay.Replace {
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	for _, key := range keys {
+		if !strings.HasPrefix(filepath.Clean(key), prefix) {
+			return fmt.Errorf("overlay.json names %s, which is outside this toolchain's %s\n       the overlay was generated for another GOROOT; run `make overlay`", key, filepath.Clean(goroot))
+		}
+	}
+	return nil
+}
+
+func goEnvTarget() (string, string, error) {
+	cmd := exec.Command("go", "env", "-json", "GOOS", "GOARCH")
+	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
+	out, err := cmd.Output()
+	if err != nil {
+		return "", "", fmt.Errorf("go env GOOS GOARCH: %w", err)
+	}
+	var v struct {
+		GOOS   string
+		GOARCH string
+	}
+	if err := json.Unmarshal(out, &v); err != nil {
+		return "", "", fmt.Errorf("go env GOOS GOARCH printed no JSON: %w", err)
+	}
+	if v.GOOS == "" || v.GOARCH == "" {
+		return "", "", fmt.Errorf("go env GOOS GOARCH printed an empty target")
+	}
+	return v.GOOS, v.GOARCH, nil
 }
 
 // overlayUnsupported fails closed when the active toolchain has no tracked
@@ -661,6 +764,39 @@ func overlayFor(root, tags string) (string, error) {
 	path := filepath.Join(root, "runtime_overlay", "patch", "overlay.json")
 	if !fileExists(path) {
 		return "", fmt.Errorf("overlay missing at %s; run `go tool godes overlay gen`", path)
+	}
+	// A workspace overlay generated for another toolchain may not even name
+	// this GOROOT's files, in which case go build applies nothing and says
+	// nothing. Refuse to run a bench on it.
+	metaPath := filepath.Join(root, "runtime_overlay", "patch", "overlay.meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return "", fmt.Errorf("overlay metadata missing at %s: %w; run `go tool godes overlay gen`", metaPath, err)
+	}
+	gorootCmd := exec.Command("go", "env", "GOROOT")
+	gorootCmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
+	gorootOut, err := gorootCmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("overlay: go env GOROOT: %w", err)
+	}
+	goroot := strings.TrimSpace(string(gorootOut))
+	version, err := goRootVersion(goroot)
+	if err != nil {
+		return "", fmt.Errorf("overlay: %w", err)
+	}
+	goos, goarch, err := goEnvTarget()
+	if err != nil {
+		return "", fmt.Errorf("overlay: %w", err)
+	}
+	if err := checkOverlayMeta(raw, version, goos, goarch); err != nil {
+		return "", fmt.Errorf("overlay is stale: %w", err)
+	}
+	overlayRaw, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("overlay: %w", err)
+	}
+	if err := checkOverlayGOROOT(overlayRaw, goroot); err != nil {
+		return "", fmt.Errorf("overlay is stale: %w", err)
 	}
 	return path, nil
 }
