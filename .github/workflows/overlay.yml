@@ -1,13 +1,18 @@
 name: overlay-mutation
 
-# The mutation gate rebuilds the overlay once per recipe (61 builds). It is
-# deliberately not part of the every-PR job: it runs when the overlay changes,
-# nightly, and on demand.
+# The overlay is generated against every supported Go release. The matrix comes
+# from runtime_overlay/mkpatch.py's SUPPORTED_GO, so adding a release there (and
+# its tracked patch) adds a CI leg. Each leg regenerates and verifies its patch,
+# runs the recipe contracts and the mutation gate. The mutation gate rebuilds
+# the overlay once per recipe, so this workflow runs when the overlay changes,
+# nightly, and on demand rather than on every PR.
 on:
   pull_request:
     paths:
       - 'runtime_overlay/**'
       - 'Makefile'
+      - 'go.mod'
+      - '**/go.mod'
       - '.github/workflows/overlay.yml'
   schedule:
     - cron: '17 3 * * *'
@@ -17,10 +22,44 @@ permissions:
   contents: read
 
 jobs:
-  mutation-gate:
-    name: Recipe mutation gate
+  toolchains:
+    name: Supported toolchains
+    runs-on: ubuntu-latest
+    outputs:
+      versions: ${{ steps.list.outputs.versions }}
+      primary: ${{ steps.list.outputs.primary }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read SUPPORTED_GO
+        id: list
+        run: |
+          python3 - >> "$GITHUB_OUTPUT" <<'PY'
+          import json
+          import sys
+
+          sys.path.insert(0, "runtime_overlay")
+          import mkpatch
+
+          versions = [version.removeprefix("go") for version in mkpatch.SUPPORTED_GO]
+          print("versions=" + json.dumps(versions))
+          print("primary=" + versions[0])
+          PY
+
+  checks:
+    name: Overlay checks (go${{ matrix.go }})
+    needs: toolchains
     runs-on: ubuntu-latest
     timeout-minutes: 90
+    env:
+      # Run the toolchain setup-go installed, never one the go command
+      # downloads after reading the root go.mod's toolchain directive.
+      GOTOOLCHAIN: local
+    strategy:
+      fail-fast: false
+      matrix:
+        go: ${{ fromJSON(needs.toolchains.outputs.versions) }}
 
     steps:
       - uses: actions/checkout@v4
@@ -28,17 +67,36 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version-file: go.mod
+          go-version: ${{ matrix.go }}
           cache: true
+
+      - name: Toolchain policy
+        run: make check-toolchains
 
       - name: Generate and verify the overlay
         run: make overlay
 
+      # Each release has its own tracked patch. Generation must not change it,
+      # and no other tracked file under patch/ may move.
+      - name: Tracked patch is current
+        run: git diff --exit-code -- runtime_overlay/patch
+
+      # Cheap proof that every module builds on every supported release, not
+      # only on the primary.
+      - name: Build every module
+        run: make build build-modules
+
+      - name: Overlay contracts
+        run: make check-overlay
+
+      - name: Overlay contracts (race)
+        run: make check-overlay-race
+
       - name: Mutation gate
         run: make mutation-gate
 
-      # The committed matrix is the record of which contract kills which
-      # recipe. A gate run that produces a different matrix means the
-      # inventory or a contract changed without committing the result.
-      - name: Matrix is current
-        run: git diff --exit-code -- runtime_overlay/check/mutation-matrix.md
+      # The committed matrix and leak table are the cross-toolchain agreement.
+      # A leg that produces different text fails here instead of silently
+      # recording a version-specific result.
+      - name: Mutation matrix and leak table are current
+        run: git diff --exit-code -- runtime_overlay/check/mutation-matrix.md runtime_overlay/check/leak_expected.txt

@@ -2,6 +2,11 @@ module github.com/lawRathod/GoDES
 
 go 1.27.3
 
+// Primary toolchain, and the first entry in runtime_overlay/mkpatch.py's
+// SUPPORTED_GO. The go directive is the floor shared by every supported
+// release, so go1.27.3 still builds this module with GOTOOLCHAIN=local.
+toolchain go1.27.4
+
 require (
 	github.com/lawRathod/GoDES/core v0.0.0
 	github.com/lawRathod/GoDES/export/seam v0.0.0

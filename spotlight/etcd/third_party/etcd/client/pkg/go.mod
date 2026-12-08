@@ -2,7 +2,7 @@ module go.etcd.io/etcd/client/pkg/v3
 
 go 1.27.3
 
-toolchain go1.27.3
+toolchain go1.27.4
 
 require (
 	github.com/coreos/go-systemd/v22 v22.7.0

@@ -1,21 +1,38 @@
 GO       ?= go
 GOFMT    ?= gofmt
 
-.PHONY: all
-all: overlay check-format lint lint-modules build vet test-all vet-modules bench-modules
+# The active toolchain is the one under test. Never let a Makefile target
+# silently download another: mkpatch.py fails closed on an unsupported release,
+# and a go.mod floor must be satisfied by the toolchain already on PATH.
+export GOTOOLCHAIN ?= local
 
-# Generated from the installed GOROOT for the Go versions mkpatch.py supports
-# (currently go1.27.3). The patched sources and overlay.json are gitignored;
-# patch/goroot.patch is the tracked record and should be committed when it changes.
+.PHONY: all
+all: overlay check-toolchains check-format lint lint-modules build vet test-all vet-modules bench-modules
+
+# Generated from the installed GOROOT for the Go releases in
+# runtime_overlay/mkpatch.py (SUPPORTED_GO: go1.27.4 primary, go1.27.3 also
+# supported). The patched sources and overlay.json are gitignored;
+# patch/goroot-<version>.patch is the tracked record for the active release and
+# should be committed when it changes. Run this under each supported toolchain
+# to refresh its patch.
 .PHONY: overlay overlay-selftest
 overlay: overlay-selftest
 	$(GO) tool godes overlay gen
 	$(GO) tool godes overlay verify
 
 # The generator's own regression tests: mid-line and duplicate anchors, a
-# recipe that changes nothing, --omit, guard reporting, and the version list.
+# recipe that changes nothing, --omit, guard reporting, the supported list, a
+# future release and a patched tree failing closed, and per-version patches.
 overlay-selftest:
 	python3 runtime_overlay/mkpatch_selftest.py
+
+# One list is the source of truth: SUPPORTED_GO in runtime_overlay/mkpatch.py.
+# Every module's `go` directive must be satisfied by the oldest supported
+# release (so all of them build with GOTOOLCHAIN=local), the root toolchain
+# names the primary, and every supported release has a tracked patch.
+.PHONY: check-toolchains
+check-toolchains:
+	python3 runtime_overlay/mkpatch.py --check-repo
 
 # Contract suite for the overlay: each test asserts the observable result a
 # recipe exists for. A missing contract is a failure (TestMain checks the

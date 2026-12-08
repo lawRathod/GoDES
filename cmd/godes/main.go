@@ -9,7 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
+	"sort"
 	"strings"
 	"time"
 )
@@ -491,7 +491,9 @@ func overlayGen(args []string) error {
 		return err
 	}
 	if goroot == "" {
-		out, err := exec.Command("go", "env", "GOROOT").Output()
+		gorootCmd := exec.Command("go", "env", "GOROOT")
+		gorootCmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
+		out, err := gorootCmd.Output()
 		if err != nil {
 			return fmt.Errorf("overlay gen: go env GOROOT: %w", err)
 		}
@@ -509,18 +511,6 @@ func overlayVerify() error {
 	if err != nil {
 		return err
 	}
-	trackedPath := filepath.Join(root, "runtime_overlay", "patch", "goroot.patch")
-	tracked, err := os.ReadFile(trackedPath)
-	if err != nil {
-		return fmt.Errorf("overlay verify: read tracked patch: %w", err)
-	}
-	re := regexp.MustCompile(`against (go[^\s]+)`)
-	m := re.FindSubmatch(tracked)
-	if m == nil {
-		return errors.New("overlay verify: patch header has no 'against goX.Y.Z' line")
-	}
-	want := normalizeGoVersion(string(m[1]))
-
 	env := withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
 	gorootCmd := exec.Command("go", "env", "GOROOT")
 	gorootCmd.Env = env
@@ -529,21 +519,25 @@ func overlayVerify() error {
 		return fmt.Errorf("overlay verify: go env GOROOT: %w", err)
 	}
 	goroot := strings.TrimSpace(string(gorootOut))
-	versionCmd := exec.Command("go", "env", "GOVERSION")
-	versionCmd.Env = env
-	versionOut, err := versionCmd.Output()
+	version, err := goRootVersion(goroot)
 	if err != nil {
-		return fmt.Errorf("overlay verify: go env GOVERSION: %w", err)
-	}
-	have := normalizeGoVersion(strings.TrimSpace(string(versionOut)))
-	if have != want {
-		return fmt.Errorf("overlay verify: tracked patch was generated for %s, this toolchain is %s; run `go tool godes overlay gen`", want, have)
+		return fmt.Errorf("overlay verify: %w", err)
 	}
 
-	// A header match is not proof that the tracked patch is current: an anchor,
-	// guard, or recipe could have changed without the Go version moving. Generate
-	// the overlay from this GOROOT into a scratch directory and compare the whole
-	// patch, so a stale or hand-edited file fails closed.
+	// One tracked patch per supported release. The active toolchain chooses
+	// which one must match; a release with no patch is unsupported, not a
+	// reason to compare against another release's patch.
+	patchDir := filepath.Join(root, "runtime_overlay", "patch")
+	trackedRel := filepath.Join("runtime_overlay", "patch", "goroot-"+version+".patch")
+	tracked, err := os.ReadFile(filepath.Join(root, trackedRel))
+	if err != nil {
+		return overlayUnsupported(patchDir, version)
+	}
+
+	// The filename and header are not proof that the tracked patch is current:
+	// an anchor, guard, or recipe could have changed without the Go version
+	// moving. Generate the overlay from this GOROOT into a scratch directory
+	// and compare the whole patch, so a stale or hand-edited file fails closed.
 	tmp, err := os.MkdirTemp("", "godes-overlay-verify-")
 	if err != nil {
 		return fmt.Errorf("overlay verify: temp dir: %w", err)
@@ -557,15 +551,65 @@ func overlayVerify() error {
 	if err := run(cmd); err != nil {
 		return fmt.Errorf("overlay verify: regenerate with mkpatch.py: %w\n%s", err, genLog.String())
 	}
-	fresh, err := os.ReadFile(filepath.Join(tmp, "goroot.patch"))
+	fresh, err := os.ReadFile(filepath.Join(tmp, "goroot-"+version+".patch"))
 	if err != nil {
-		return fmt.Errorf("overlay verify: read regenerated patch: %w", err)
+		return fmt.Errorf("overlay verify: read regenerated patch for %s: %w", version, err)
 	}
 	if string(tracked) != string(fresh) {
-		return fmt.Errorf("overlay verify: runtime_overlay/patch/goroot.patch differs from a fresh generation:\n%s\nrun `go tool godes overlay gen`", firstOverlayDiff(tracked, fresh))
+		return fmt.Errorf("overlay verify: %s differs from a fresh generation:\n%s\nrun `go tool godes overlay gen`", trackedRel, firstOverlayDiff(tracked, fresh))
 	}
-	fmt.Printf("overlay: %s matches a fresh generation for this toolchain\n", want)
+	fmt.Printf("overlay: %s matches a fresh generation for this toolchain (%s)\n", version, trackedRel)
 	return nil
+}
+
+// overlayUnsupported fails closed when the active toolchain has no tracked
+// patch. The tracked patch names are the supported list the verify tool can
+// see; mkpatch.py's SUPPORTED_GO is the authority that produces them.
+func overlayUnsupported(patchDir, version string) error {
+	tracked := trackedPatchVersions(patchDir)
+	supported := "none"
+	if len(tracked) > 0 {
+		supported = strings.Join(tracked, ", ")
+	}
+	suffix := ""
+	if strings.Contains(version, "-") {
+		suffix = "\n       a suffixed version names a patched tree, not a stock release; point GOROOT at a stock Go release"
+	}
+	return fmt.Errorf("overlay verify: unsupported toolchain %s: no tracked patch runtime_overlay/patch/goroot-%s.patch (tracked: %s)%s\n       to support it, add it to SUPPORTED_GO in runtime_overlay/mkpatch.py, re-check the hook anchors, run `go tool godes overlay gen`, and commit the generated patch",
+		version, version, supported, suffix)
+}
+
+func trackedPatchVersions(dir string) []string {
+	matches, _ := filepath.Glob(filepath.Join(dir, "goroot-*.patch"))
+	versions := make([]string, 0, len(matches))
+	for _, path := range matches {
+		base := filepath.Base(path)
+		versions = append(versions, strings.TrimSuffix(strings.TrimPrefix(base, "goroot-"), ".patch"))
+	}
+	sort.Strings(versions)
+	return versions
+}
+
+// goRootVersion names the source tree the active GOROOT holds. VERSION is the
+// release the tree was cut from; `go env GOVERSION` can add an experiment
+// suffix that the VERSION file does not carry.
+func goRootVersion(goroot string) (string, error) {
+	if data, err := os.ReadFile(filepath.Join(goroot, "VERSION")); err == nil {
+		if line := strings.TrimSpace(strings.SplitN(string(data), "\n", 2)[0]); line != "" {
+			return line, nil
+		}
+	}
+	cmd := exec.Command("go", "env", "GOVERSION")
+	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("read %s/VERSION and go env GOVERSION failed: %w", goroot, err)
+	}
+	version := strings.TrimSpace(string(out))
+	if version == "" {
+		return "", fmt.Errorf("%s/VERSION is empty and go env GOVERSION printed nothing", goroot)
+	}
+	return version, nil
 }
 
 // firstOverlayDiff names the first line where the tracked patch and a fresh
@@ -586,24 +630,6 @@ func firstOverlayDiff(tracked, fresh []byte) string {
 		}
 	}
 	return "the files differ only in trailing bytes"
-}
-
-// normalizeGoVersion strips a Go experiment suffix such as "-X:nodwarf5" from
-// `go env GOVERSION` while leaving the release version intact. A custom tree
-// suffix such as "-dst.17" names a different source tree and must survive: an
-// overlay generated for one tree must never look equal to another.
-func normalizeGoVersion(v string) string {
-	v = strings.TrimSpace(v)
-	if strings.HasPrefix(v, "devel ") {
-		if i := strings.IndexByte(v, '-'); i >= 0 {
-			return v[:i]
-		}
-		return v
-	}
-	if i := strings.Index(v, "-X:"); i >= 0 {
-		return v[:i]
-	}
-	return v
 }
 
 func profilesCommand(args []string) error {

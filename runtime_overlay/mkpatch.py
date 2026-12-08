@@ -27,8 +27,13 @@ Recipe IDs are `<hook path relative to _seam>:<marker line>`, for example
 `hooks/internal/sync/mutex.hook:57`. They are what `--omit` accepts and what
 `--list-recipes` prints, so a mutation gate can drop one recipe at a time.
 
-Generated banners name `$GOROOT` rather than the machine's absolute path, so
-the tracked `goroot.patch` is byte-identical on every machine.
+Generated banners name `$GOROOT` rather than the machine's absolute path, so a
+tracked patch is byte-identical on every machine.
+
+Every supported release gets its own tracked patch, `goroot-<version>.patch`.
+`--supported` prints `SUPPORTED_GO` (primary first) for the CI matrix and the
+orb setup, and `--check-repo` verifies the go.mod floor, the primary toolchain
+and the presence of one tracked patch per supported release.
 
 Not a fork. The stock `go` command builds the runtime from the sources named in
 the overlay (see `go help build`), so the patched runtime is reached with
@@ -52,6 +57,7 @@ counters are plain fields, not atomics.
 Usage:
     mkpatch.py [-o OUTDIR] [--goroot DIR] [--no-faults]
                [--omit RECIPE_ID]... [--list-recipes] [--selftest]
+               [--supported] [--check-repo]
 """
 
 import argparse
@@ -67,11 +73,12 @@ import sys
 
 SEAM_DIR = pathlib.Path(__file__).parent / "_seam"
 
-# The overlay is generated for these Go releases, and only these. Bumping or
-# adding Go means editing this list and re-checking the hook anchors in the
-# same commit; anchors that differ between supported releases use a version
-# guard (`@@ after[go>=1.27]`) rather than a looser match.
-SUPPORTED_GO = ("go1.27.3",)
+# The overlay is generated for these Go releases, and only these. The first
+# entry is the primary toolchain: orbs and the default CI job install it, and
+# the root go.mod's toolchain directive must name it. Adding a release means
+# appending it here, re-checking the hook anchors (a version guard where its
+# source differs), generating its goroot-<version>.patch, and nothing else.
+SUPPORTED_GO = ("go1.27.4", "go1.27.3")
 
 MODULES = [
     ("base.go", "runtime/zz_seam_base.go"),
@@ -209,6 +216,102 @@ def guard_selftest() -> int:
     return 0
 
 
+def supported_release(version: str) -> str | None:
+    """The supported release this exact version names, or None.
+
+    Matching is exact on purpose. `parse_go_version` ignores a suffix, but a
+    suffixed version such as `go1.27.4-dst.17` is a patched tree, not stock
+    go1.27.4: generating an overlay against it would insert duplicate hooks.
+    """
+    version = version.strip()
+    return version if version in SUPPORTED_GO else None
+
+
+def patch_name(version: str) -> str:
+    """Tracked patch filename for one release, safe for a path component."""
+    return "goroot-" + re.sub(r"[^A-Za-z0-9._-]+", "_", version) + ".patch"
+
+
+GO_DIRECTIVE = re.compile(r"^go\s+(\S+)\s*$")
+TOOLCHAIN_DIRECTIVE = re.compile(r"^toolchain\s+(\S+)\s*$")
+
+
+def check_repo(repo: pathlib.Path) -> int:
+    """Verify the repository's toolchain policy against SUPPORTED_GO.
+
+    Every module's `go` directive is a floor shared by every supported release,
+    so it may not exceed the oldest one. The root module's `toolchain`
+    directive names the primary. Each supported release has exactly one tracked
+    patch, and no tracked patch names an unsupported release.
+    """
+    errors: list[str] = []
+    primary = SUPPORTED_GO[0]
+    oldest = min(SUPPORTED_GO, key=parse_go_version)
+    oldest_tuple = parse_go_version(oldest)
+    modules = sorted(
+        path for path in repo.rglob("go.mod")
+        if not any(part.startswith(".") or part == "out"
+                   for part in path.relative_to(repo).parts)
+    )
+    if not modules:
+        errors.append("no go.mod files found")
+    for module in modules:
+        rel = module.relative_to(repo).as_posix()
+        lines = module.read_text().splitlines()
+        go_version = next((m.group(1) for line in lines
+                           if (m := GO_DIRECTIVE.match(line))), None)
+        toolchain = next((m.group(1) for line in lines
+                          if (m := TOOLCHAIN_DIRECTIVE.match(line))), None)
+        if go_version is None:
+            errors.append(f"{rel}: no `go` directive")
+        elif parse_go_version(go_version) > oldest_tuple:
+            errors.append(
+                f"{rel}: go {go_version} is above the oldest supported "
+                f"release {oldest}; a {oldest} toolchain would refuse it "
+                f"with GOTOOLCHAIN=local")
+        if toolchain is not None and toolchain not in SUPPORTED_GO:
+            errors.append(
+                f"{rel}: toolchain {toolchain} is not in SUPPORTED_GO "
+                f"({', '.join(SUPPORTED_GO)})")
+        if rel == "go.mod" and toolchain != primary:
+            errors.append(
+                f"go.mod: toolchain {toolchain or '(none)'} is not the "
+                f"primary {primary}; the root module names the primary, "
+                f"the first entry in SUPPORTED_GO")
+
+    patch_dir = repo / "runtime_overlay" / "patch"
+    legacy = patch_dir / "goroot.patch"
+    if legacy.is_file():
+        errors.append(
+            "runtime_overlay/patch/goroot.patch is the old single-toolchain "
+            "name; replace it with one goroot-<version>.patch per release")
+    tracked = {path.name[len("goroot-"):-len(".patch")]
+               for path in patch_dir.glob("goroot-*.patch")}
+    for version in SUPPORTED_GO:
+        if version not in tracked:
+            errors.append(
+                f"runtime_overlay/patch/{patch_name(version)} is missing; "
+                f"run `go tool godes overlay gen` with {version} and commit it")
+            continue
+        header = (patch_dir / patch_name(version)).read_text().splitlines()[0]
+        want = f"# generated by mkpatch.py against {version}"
+        if header != want:
+            errors.append(
+                f"{patch_name(version)}: header is {header!r}, want {want!r}")
+    for version in sorted(tracked - set(SUPPORTED_GO)):
+        errors.append(
+            f"runtime_overlay/patch/{patch_name(version)} names an "
+            f"unsupported toolchain; delete it or add {version} to SUPPORTED_GO")
+
+    for error in errors:
+        print(f"TOOLCHAIN POLICY FAIL {error}")
+    if errors:
+        return 1
+    print(f"TOOLCHAIN POLICY PASS ({len(modules)} go.mod files; "
+          f"supported {', '.join(SUPPORTED_GO)}; primary {primary})")
+    return 0
+
+
 @dataclasses.dataclass(frozen=True)
 class Recipe:
     """One @@ recipe, anchored to its hook file and marker line."""
@@ -303,6 +406,10 @@ def main() -> int:
     ap.add_argument("--goroot", default=None)
     ap.add_argument("--selftest", action="store_true",
                     help="check the version-guard comparison and exit")
+    ap.add_argument("--supported", action="store_true",
+                    help="print the supported releases (primary first) and exit")
+    ap.add_argument("--check-repo", action="store_true",
+                    help="check go.mod toolchain policy and tracked patches, then exit")
     ap.add_argument("--list-recipes", action="store_true",
                     help="print recipe IDs (and their target/mode) and exit")
     ap.add_argument("--omit", action="append", default=[], metavar="RECIPE_ID",
@@ -312,6 +419,12 @@ def main() -> int:
     args = ap.parse_args()
     if args.selftest:
         return guard_selftest()
+    if args.supported:
+        for version in SUPPORTED_GO:
+            print(version)
+        return 0
+    if args.check_repo:
+        return check_repo(pathlib.Path(__file__).resolve().parent.parent)
 
     edits_by_rel = load_recipes(not args.no_faults)
     total = sum(len(edits) for edits in edits_by_rel.values())
@@ -347,12 +460,18 @@ def main() -> int:
     else:
         version = subprocess.run(["go", "env", "GOVERSION"], capture_output=True,
                                  text=True, check=True).stdout.strip()
-    have = parse_go_version(version)
-    if not any(have == parse_go_version(supported) for supported in SUPPORTED_GO):
+    if supported_release(version) is None:
+        if re.fullmatch(r"go\d+\.\d+(?:\.\d+)?", version) is None:
+            die(f"unsupported toolchain {version}: not a stock Go release; "
+                f"mkpatch.py supports {', '.join(SUPPORTED_GO)}.\n"
+                f"       A suffixed version names a patched tree (godst, a "
+                f"compiler experiment), not the stock sources the overlay "
+                f"targets. Point --goroot at a stock Go release.")
         die(f"unsupported toolchain {version}: mkpatch.py supports "
-            f"{', '.join(SUPPORTED_GO)}. Add the version to SUPPORTED_GO in "
-            f"mkpatch.py after re-checking the hook anchors, or point --goroot "
-            f"at a supported tree.")
+            f"{', '.join(SUPPORTED_GO)}.\n"
+            f"       Add {version} to SUPPORTED_GO in mkpatch.py after "
+            f"re-checking the hook anchors and generating its "
+            f"{patch_name(version)}, or point --goroot at a supported tree.")
 
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -436,7 +555,9 @@ def main() -> int:
     written |= {str(out / dest) for _, dest in emitted}
     for stray in sorted(out.rglob("*")):
         if stray.is_file() and str(stray) not in written \
-                and stray.name not in ("overlay.json", "goroot.patch", "go.mod"):
+                and stray.name != "overlay.json" and stray.name != "go.mod" \
+                and not (stray.name.startswith("goroot-")
+                         and stray.name.endswith(".patch")):
             stray.unlink()
             print(f"  removed stale {stray.relative_to(out)}")
 
@@ -452,7 +573,8 @@ def main() -> int:
         replace[str(goroot / "src" / dest_rel)] = str(dst_path)
         print(f"  added   {dest_rel}")
 
-    (out / "goroot.patch").write_text(
+    patch_path = out / patch_name(version)
+    patch_path.write_text(
         f"# generated by mkpatch.py against {version}\n" + "".join(diffs))
     (out / "overlay.json").write_text(
         json.dumps({"Replace": replace}, indent=2, sort_keys=True) + "\n")
@@ -460,7 +582,7 @@ def main() -> int:
     print(f"\nrecipes: {applied} applied, {skipped} skipped by guard, "
           f"{omitted} omitted ({total} total)")
     print(f"goroot:  {goroot}\nversion: {version}")
-    print(f"overlay: {out / 'overlay.json'}\ndiff:    {out / 'goroot.patch'}")
+    print(f"overlay: {out / 'overlay.json'}\ndiff:    {patch_path}")
     return 0
 
 

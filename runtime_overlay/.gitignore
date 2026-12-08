@@ -1,7 +1,8 @@
 # Generated build inputs: mkpatch.py regenerates these from $GOROOT in ~100ms.
-# The committed artifact is mkpatch.py plus patch/goroot.patch (the delta).
+# The committed artifact is mkpatch.py plus one patch/goroot-<version>.patch per
+# supported release (the delta from stock).
 patch/*
-!patch/goroot.patch
+!patch/goroot-*.patch
 
 # Built by `go build ./...` in audit/ — a tool, not an artifact to commit.
 /audit/audit
