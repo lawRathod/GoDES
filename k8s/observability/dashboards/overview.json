@@ -50,7 +50,7 @@
       "gridPos": { "h": 8, "w": 12, "x": 12, "y": 8 },
       "options": {
         "mode": "markdown",
-        "content": "**The server's own metrics will look perfect during these faults.** nats reports the message stored; the kernel reports no loss.\n\nThe disagreement exists only against the **caller's** counters, which is why each scenario emits its own `demo_*` series.\n\nEvery scenario also prints a **verdict line** (`DIVERGENCE OBSERVED` / `NOT REPRODUCED` / `PARTIAL`). That line is the evidence; this page is the story.\n\nContract and order of work: `GoDES/k8s/README.md`."
+        "content": "**The server's own metrics will look perfect during these faults.** The broker reports the message stored; the kernel reports no loss.\n\nThe disagreement exists only against the **caller's** counters, which is why each scenario emits its own `demo_*` series.\n\nEvery scenario also prints a **verdict line** (`DIVERGENCE OBSERVED` / `NOT REPRODUCED` / `PARTIAL`). That line is the evidence; this page is the story.\n\nContract and order of work: `GoDES/k8s/README.md`."
       }
     }
   ]

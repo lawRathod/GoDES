@@ -45,9 +45,7 @@ verify:
 urls:
 	@echo "Grafana            http://localhost:3000    (anonymous, Admin -- lab only)"
 	@echo "GoDES Observatory  http://localhost:3000/d/godes-observatory"
-	@echo "raft (Consul)      http://localhost:3000/d/consul-raft    (after: make raft)"
 	@echo "Prometheus         http://localhost:9090"
-	@echo "nats               nats monitoring, once a scenario exposing it is up"
 
 status:
 	@kubectl get pods -A -l faultlab.dev/scenario 2>/dev/null || kubectl get pods -A

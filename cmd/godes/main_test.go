@@ -26,7 +26,6 @@ func TestNormalizeGoVersion(t *testing.T) {
 	cases := map[string]string{
 		"go1.27.3":            "go1.27.3",
 		"go1.27.3-X:nodwarf5": "go1.27.3",
-		"go1.26.6":            "go1.26.6",
 		"devel go1.28-abcdef": "devel go1.28",
 		// A custom tree suffix names different sources; it must not collapse to
 		// the release version, or a -dst.N tree would look equal to stock.
@@ -52,8 +51,8 @@ func TestFirstOverlayDiff(t *testing.T) {
 }
 
 func TestFindBench(t *testing.T) {
-	if b, ok := findBench("raft"); !ok || b.Dir != "spotlight/raft" {
-		t.Fatalf("findBench(raft) = %+v, %v", b, ok)
+	if b, ok := findBench("etcd"); !ok || b.Dir != "spotlight/etcd" {
+		t.Fatalf("findBench(etcd) = %+v, %v", b, ok)
 	}
 	if _, ok := findBench("no-such-bench"); ok {
 		t.Fatal("findBench accepted an unknown bench")
@@ -69,7 +68,7 @@ func TestResolveBenchTarget(t *testing.T) {
 	if err := os.Mkdir(dir, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(parent, "nats"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(parent, "etcd"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(parent, "nested")
@@ -90,8 +89,8 @@ func TestResolveBenchTarget(t *testing.T) {
 		wantDir  string
 		wantErr  string
 	}{
-		{name: "registered name", arg: "raft", wantName: "raft"},
-		{name: "registered name wins", arg: "nats", cwd: parent, wantName: "nats"},
+		{name: "registered name", arg: "etcd", wantName: "etcd"},
+		{name: "registered name wins", arg: "etcd", cwd: parent, wantName: "etcd"},
 		{name: "absolute directory", arg: dir, wantPath: true, wantName: "mybench", wantDir: dir},
 		{name: "relative directory", arg: "mybench", cwd: parent, wantPath: true, wantName: "mybench", wantDir: dir},
 		{name: "parent relative directory", arg: "../mybench", cwd: nested, wantPath: true, wantName: "mybench", wantDir: dir},
@@ -328,7 +327,7 @@ func TestMergeEnvOverridesWithoutDuplicates(t *testing.T) {
 
 func TestOverlayForQuietNeedsNoFile(t *testing.T) {
 	root := t.TempDir()
-	got, err := overlayFor(root, benchSpec{Name: "x"}, "")
+	got, err := overlayFor(root, "")
 	if err != nil || got != "" {
 		t.Fatalf("overlayFor quiet = %q, %v; want empty, nil", got, err)
 	}
@@ -336,7 +335,7 @@ func TestOverlayForQuietNeedsNoFile(t *testing.T) {
 
 func TestOverlayForMissingFails(t *testing.T) {
 	root := t.TempDir()
-	_, err := overlayFor(root, benchSpec{Name: "x"}, "dstseam")
+	_, err := overlayFor(root, "dstseam")
 	if err == nil {
 		t.Fatal("overlayFor accepted a missing overlay")
 	}

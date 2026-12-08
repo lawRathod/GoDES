@@ -43,15 +43,10 @@ own pins and reads TEMPORAL_PINS instead; -pin does not reach it.
 
 examples:
   # quiet smoke: one drawn world, no fault
-  go tool godes bench raft -seed 1
+  go tool godes bench etcd -seed 1
 
   # any package directory with a TestBench works too, in this checkout or another module
   go tool godes bench ./examples/workerpool -seed 1
-
-  # a full raft cell: the fault window must cover the run, or it reports "declared / 0 fired"
-  RAFT_LOG=WARN DSTDOSE=0.512 DSTRATE=1000 DSTANCHOR=drive DSTWINDOW=1,0 \
-  LB_CELL=DEF-d256 LB_DELAY=256 LB_HB=1000 LB_EL=1000 LB_CM=10 LB_LEASE=500 LB_NODES=3 LB_CMDS=50 \
-  go tool godes bench raft -faults slowlink -seed 1 -- -run '^TestLeaseBoundary$'
 
   # Temporal: the workload and trigger are TEMPORAL_PINS, not -pin
   TEMPORAL_PINS="workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000" \
@@ -66,18 +61,12 @@ type benchSpec struct {
 	Dir       string `json:"dir"`
 	QuietTags string `json:"quietTags"`
 	FaultTags string `json:"faultTags"`
-	Toolchain string `json:"toolchain"` // host|pinned
-	Overlay   string `json:"overlay"`   // empty = repo overlay
+	Toolchain string `json:"toolchain"` // host
 }
 
 var benches = []benchSpec{
-	{Name: "nats", Dir: "spotlight/nats", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
-	{Name: "tasqueue", Dir: "spotlight/tasqueue", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
-	{Name: "raft", Dir: "spotlight/raft", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
 	{Name: "etcd", Dir: "spotlight/etcd", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
 	{Name: "temporal", Dir: "spotlight/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
-	{Name: "cockroach", Dir: "spotlight/cockroach", QuietTags: "dstnet", FaultTags: "dstnet,dstfault", Toolchain: "pinned", Overlay: "$HOME/.cache/godes/ov126full/overlay.json"},
-	{Name: "asynq", Dir: "spotlight/asynq", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
 }
 
 func main() {
@@ -123,7 +112,7 @@ func benchCommand(args []string) error {
 	case "check":
 		return benchCheck(args[1:])
 	default:
-		// `godes bench raft` is the common form; `godes bench run raft` is the explicit one.
+		// `godes bench etcd` is the common form; `godes bench run etcd` is the explicit one.
 		return benchRun(args)
 	}
 }
@@ -149,7 +138,7 @@ func benchList(args []string) error {
 		enc.SetIndent("", "  ")
 		return enc.Encode(benches)
 	}
-	fmt.Printf("%-16s %-24s %-22s %-22s %-8s %s\n", "BENCH", "DIR", "QUIET TAGS", "FAULT TAGS", "TOOLCHAIN", "OVERLAY")
+	fmt.Printf("%-16s %-24s %-22s %-22s %-8s\n", "BENCH", "DIR", "QUIET TAGS", "FAULT TAGS", "TOOLCHAIN")
 	for _, b := range benches {
 		quiet, fault := b.QuietTags, b.FaultTags
 		if quiet == "" {
@@ -158,11 +147,7 @@ func benchList(args []string) error {
 		if fault == "" {
 			fault = "-"
 		}
-		ov := b.Overlay
-		if ov == "" {
-			ov = "repo"
-		}
-		fmt.Printf("%-16s %-24s %-22s %-22s %-8s %s\n", b.Name, b.Dir, quiet, fault, b.Toolchain, ov)
+		fmt.Printf("%-16s %-24s %-22s %-22s %-8s\n", b.Name, b.Dir, quiet, fault, b.Toolchain)
 	}
 	fmt.Println("\nAny package directory with a TestBench works too: go tool godes bench ./path/to/bench -seed 1")
 	return nil
@@ -330,11 +315,8 @@ func benchRun(args []string) error {
 	if !isQuiet(faults) {
 		tags = spec.FaultTags
 	}
-	goBin, err := toolchain(spec)
-	if err != nil {
-		return err
-	}
-	overlay, err := overlayFor(root, spec, tags)
+	goBin := "go"
+	overlay, err := overlayFor(root, tags)
 	if err != nil {
 		return err
 	}
@@ -646,29 +628,13 @@ func docsCommand(args []string) error {
 	return run(cmd)
 }
 
-func overlayFor(root string, spec benchSpec, tags string) (string, error) {
+func overlayFor(root, tags string) (string, error) {
 	if !strings.Contains(tags, "dstfault") && !strings.Contains(tags, "dstnet") && !strings.Contains(tags, "dstseam") {
 		return "", nil
 	}
-	path := spec.Overlay
-	if path == "" {
-		path = filepath.Join(root, "runtime_overlay", "patch", "overlay.json")
-	} else {
-		path = os.ExpandEnv(path)
-	}
+	path := filepath.Join(root, "runtime_overlay", "patch", "overlay.json")
 	if !fileExists(path) {
-		return "", fmt.Errorf("overlay missing at %s; run `go tool godes overlay gen` for this bench's toolchain", path)
-	}
-	return path, nil
-}
-
-func toolchain(spec benchSpec) (string, error) {
-	if spec.Toolchain != "pinned" {
-		return "go", nil
-	}
-	path := os.ExpandEnv("$HOME/toolchains/go1.26.6/bin/go")
-	if !fileExists(path) {
-		return "", fmt.Errorf("bench %s needs the pinned toolchain at %s", spec.Name, path)
+		return "", fmt.Errorf("overlay missing at %s; run `go tool godes overlay gen`", path)
 	}
 	return path, nil
 }

@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: faultlab-raft-replayed-timeoutnow
-  labels:
-    faultlab.dev/scenario: raft-replayed-timeoutnow

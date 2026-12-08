@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: faultlab-tasqueue-unknown-task
-  labels:
-    faultlab.dev/scenario: tasqueue-unknown-task
-    # realistic: a producer that names a task its worker does not register needs no fault injection -- a
-    # deploy skew, a renamed task, or a consumer rolled back one version produces it in an ordinary cluster.
-    faultlab.dev/evidence-class: realistic

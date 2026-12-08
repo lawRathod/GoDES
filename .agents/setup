@@ -111,7 +111,7 @@ done_step
 # the Temporal server graph and is the largest download by far.
 step "Go module dependencies"
 for dir in . core faults seed simtest export/seam net/fake net/seam net/fakenats \
-  spotlight/runner spotlight/etcd spotlight/nats spotlight/asynq \
+  spotlight/runner spotlight/etcd \
   runtime_overlay/check runtime_overlay/audit; do
   printf '    %s\n' "$dir"
   (cd "$dir" && go mod download)

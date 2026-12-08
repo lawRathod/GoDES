@@ -29,7 +29,7 @@ import json, subprocess, sys
 name = sys.argv[1]
 for r in json.loads(subprocess.check_output(["./scripts/bench.sh", "--list"])):
     if r["name"] == name:
-        print("|".join([r["dir"], r["quietTags"], r["faultTags"], r["toolchain"], r["overlay"]]))
+        print("|".join([r["dir"], r["quietTags"], r["faultTags"]]))
         break
 PY
 )
@@ -44,24 +44,17 @@ if [ -z "$row" ]; then
     dir=$(cd "$candidate" && pwd)
     qtags=dstseam
     ftags=dstseam,dstfault
-    which_go=host
-    own_overlay=""
   else
     echo "bench_check: $bench: FAIL not registered in scripts/bench.sh and not a directory (known: $(all_benches))" >&2
     exit 1
   fi
 fi
 if [ $pathmode -eq 0 ]; then
-  IFS='|' read -r dir qtags ftags which_go own_overlay <<<"$row"
+  IFS='|' read -r dir qtags ftags <<<"$row"
 fi
 
 toolchain=$(command -v go)
-if [ "$which_go" = pinned ]; then
-  toolchain=$HOME/toolchains/go1.26.6/bin/go
-  [ -x "$toolchain" ] || { echo "bench_check: $bench: FAIL pinned toolchain missing at $toolchain" >&2; exit 3; }
-fi
-ov=$own_overlay
-[ -z "$ov" ] && ov=$ROOT/runtime_overlay/patch/overlay.json
+ov=$ROOT/runtime_overlay/patch/overlay.json
 if [ $pathmode -eq 1 ]; then
   runfrom=$dir
   pkg=.
@@ -132,7 +125,7 @@ fi
 
 # ---- what it builds in ------------------------------------------------------------------------
 fact "module" "$module"
-fact "build" "quiet: ${qtags:-stock} | fault: ${ftags:-$qtags} | $(basename "$toolchain")${own_overlay:+, own overlay}"
+fact "build" "quiet: ${qtags:-stock} | fault: ${ftags:-$qtags} | $(basename "$toolchain")"
 case ",$ftags," in
   *dstfault*) fact "faults" "machine plane installable (dstfault); sites and fired counts need --run -faults" ;;
   *) warn faults "fault tags '${ftags:-none}' cannot install machine faults: a faulted cell is refused" ;;
