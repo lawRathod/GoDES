@@ -11,7 +11,7 @@
     <circle cx="120" cy="120" r="88" fill="none" stroke="#8fb8ff" stroke-width="12"/>
     <path d="M120 66v54l36 24" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
     <circle cx="24" cy="36" r="14" fill="#ffb454"/>
-    <circle cx="218" cy="48" r="14" fill="#59d49b"/>
+    <circle cx="218" cy="48" r="14" fill="#59b1d4"/>
     <circle cx="208" cy="212" r="14" fill="#ff7a90"/>
     <path d="M40 48l54 38M204 58L164 82M198 198L162 158" stroke="#8fb8ff" stroke-width="6" stroke-linecap="round"/>
   </g>

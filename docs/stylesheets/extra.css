@@ -1,0 +1,1059 @@
+/* --------------------------------------------------------------------------
+   GoDES site theme
+   Built on Material for MkDocs. Layout stays with Material; this file sets
+   the palette, type rhythm and the few home-page blocks.
+   -------------------------------------------------------------------------- */
+
+:root {
+  --godes-radius: 0.45rem;
+  --godes-radius-lg: 0.8rem;
+}
+
+/* --- Palette ------------------------------------------------------------- */
+
+[data-md-color-scheme="default"] {
+  --md-primary-fg-color: #1b4b91;
+  --md-primary-fg-color--light: #2563b8;
+  --md-primary-fg-color--dark: #123566;
+  --md-primary-bg-color: #ffffff;
+  --md-primary-bg-color--light: rgba(255,255,255, 0.72);
+  --md-accent-fg-color: #2563b8;
+  --md-accent-fg-color--transparent: rgba(37, 99, 184, 0.12);
+  --md-accent-bg-color: #ffffff;
+  --md-accent-bg-color--light: rgba(255,255,255, 0.72);
+  --md-default-bg-color: #f8f9fb;
+  --md-default-fg-color: #171a20;
+  --md-default-fg-color--light: #5a5f66;
+  --md-default-fg-color--lighter: #7d8289;
+  --md-default-fg-color--lightest: #dcdfe3;
+  --md-typeset-a-color: #1f5fbf;
+  --md-code-bg-color: #f0f2f5;
+  --md-code-fg-color: #242a30;
+  --md-footer-bg-color: #eff1f4;
+  --md-footer-bg-color--dark: #e8eaee;
+  --md-footer-fg-color: #171a20;
+  --md-footer-fg-color--light: #5a5f66;
+  --md-footer-fg-color--lighter: #7d8289;
+
+  --godes-surface: #ffffff;
+  --godes-surface-2: #f1f3f6;
+  --godes-line: #dcdfe3;
+  --godes-line-strong: #c9cdd3;
+  --godes-ink: #171a20;
+  --godes-muted: #5a5f66;
+  --godes-link: #1f5fbf;
+  --godes-link-hover: #123f85;
+  --godes-warm: #2f6fd0;
+  --godes-hero-glow: rgba(31, 95, 191, 0.1);
+  --godes-dot: rgba(31, 95, 191, 0.22);
+
+  --godes-diagram-box: #f1f3f6;
+  --godes-diagram-core: #e6effb;
+  --godes-diagram-core-line: #b3c8e8;
+  --godes-diagram-chip: #ffffff;
+  --godes-diagram-line: #a9bdd8;
+  --godes-diagram-ink: #171a20;
+  --godes-diagram-muted: #5a5f66;
+  --godes-diagram-accent: #1f5fbf;
+}
+
+[data-md-color-scheme="slate"] {
+  --md-primary-fg-color: #13213a;
+  --md-primary-fg-color--light: #1a2d4c;
+  --md-primary-fg-color--dark: #0d1728;
+  --md-primary-bg-color: #e6ebf2;
+  --md-primary-bg-color--light: rgba(230,235,242, 0.7);
+  --md-accent-fg-color: #8ab4f8;
+  --md-accent-fg-color--transparent: rgba(138,180,248, 0.14);
+  --md-accent-bg-color: #0e131d;
+  --md-accent-bg-color--light: rgba(14,19,29, 0.7);
+  --md-default-bg-color: #0e131d;
+  --md-default-fg-color: #e6ebf2;
+  --md-default-fg-color--light: #9aa6b6;
+  --md-default-fg-color--lighter: #7d899a;
+  --md-default-fg-color--lightest: #2a3444;
+  --md-typeset-a-color: #8ab4f8;
+  --md-code-bg-color: #161d2a;
+  --md-code-fg-color: #d8e2ee;
+  --md-footer-bg-color: #121925;
+  --md-footer-bg-color--dark: #0d131d;
+  --md-footer-fg-color: #e6ebf2;
+  --md-footer-fg-color--light: #9aa6b6;
+  --md-footer-fg-color--lighter: #7d899a;
+
+  --godes-surface: #141b27;
+  --godes-surface-2: #192231;
+  --godes-line: #334154;
+  --godes-line-strong: #4a5b74;
+  --godes-ink: #e6ebf2;
+  --godes-muted: #9aa6b6;
+  --godes-link: #8ab4f8;
+  --godes-link-hover: #b3cffb;
+  --godes-warm: #8ab4f8;
+  --godes-hero-glow: rgba(138, 180, 248, 0.1);
+  --godes-dot: rgba(138, 180, 248, 0.22);
+
+  --godes-diagram-box: #171f2c;
+  --godes-diagram-core: #15263e;
+  --godes-diagram-core-line: #4e6f98;
+  --godes-diagram-chip: #101620;
+  --godes-diagram-line: #6f8fbe;
+  --godes-diagram-ink: #e6ebf2;
+  --godes-diagram-muted: #9aa6b6;
+  --godes-diagram-accent: #8ab4f8;
+}
+
+/* --- Type ---------------------------------------------------------------- */
+
+body {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+.md-typeset {
+  line-height: 1.7;
+}
+
+.md-typeset h1,
+.md-typeset h2,
+.md-typeset h3,
+.md-typeset h4 {
+  color: var(--godes-ink);
+}
+
+.md-typeset h1 {
+  font-weight: 600;
+  letter-spacing: -0.025em;
+}
+
+.md-typeset h2 {
+  margin-top: 2.2em;
+  padding-top: 0.9em;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  border-top: 1px solid var(--godes-line);
+}
+
+.md-typeset h1 + h2 {
+  margin-top: 1.4em;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.md-typeset h3 {
+  margin-top: 1.7em;
+  font-weight: 600;
+}
+
+.md-typeset h4 {
+  font-weight: 600;
+}
+
+.md-typeset .godes-mermaid {
+  margin: 1em 0;
+  overflow-x: auto;
+  line-height: normal;
+  text-align: center;
+}
+
+.md-typeset a {
+  color: var(--godes-link);
+  text-decoration: underline;
+  text-decoration-thickness: 0.05rem;
+  text-decoration-color: var(--godes-line-strong);
+  text-underline-offset: 0.18em;
+  transition: color 125ms, text-decoration-color 125ms;
+}
+
+.md-typeset a:focus,
+.md-typeset a:hover {
+  color: var(--godes-link-hover);
+  text-decoration-color: currentColor;
+}
+
+.md-typeset .md-button,
+.md-typeset .godes-path a,
+.md-typeset .godes-hero__link,
+.md-header a,
+.md-tabs a,
+.md-nav a,
+.md-footer a,
+.md-search a {
+  text-decoration: none;
+}
+
+/* --- Header and tabs ----------------------------------------------------- */
+
+.md-header {
+  background-color: var(--md-primary-fg-color);
+  box-shadow: none;
+}
+
+.md-header[data-md-state="shadow"] {
+  box-shadow: 0 1px 0 rgba(0,0,0, 0.12);
+}
+
+.md-header__button.md-logo img,
+.md-header__button.md-logo svg {
+  width: 1.4rem;
+  height: 1.4rem;
+}
+
+.md-header__title {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.md-tabs {
+  background-color: var(--md-primary-fg-color);
+}
+
+.md-tabs__link {
+  font-weight: 500;
+  opacity: 0.68;
+}
+
+.md-tabs__link:focus,
+.md-tabs__link:hover,
+.md-tabs__link--active {
+  opacity: 1;
+}
+
+.md-tabs__link--active {
+  box-shadow: inset 0 -2px 0 var(--godes-link);
+}
+
+.md-search__form {
+  background-color: rgba(255,255,255, 0.12);
+  border-radius: var(--godes-radius);
+}
+
+.md-search__form:focus-within,
+.md-search__form:hover {
+  background-color: rgba(255,255,255, 0.18);
+}
+
+/* --- Navigation ---------------------------------------------------------- */
+
+.md-nav__title {
+  font-weight: 600;
+}
+
+.md-nav__link--active,
+.md-nav__link--active:focus,
+.md-nav__link--active:hover {
+  color: var(--godes-link);
+  font-weight: 600;
+}
+
+/* --- Admonitions and details -------------------------------------------- */
+
+.md-typeset .admonition,
+.md-typeset details {
+  border-width: 1px;
+  border-radius: var(--godes-radius);
+  box-shadow: none;
+}
+
+.md-typeset .admonition-title,
+.md-typeset summary {
+  font-weight: 600;
+}
+
+/* --- Tables -------------------------------------------------------------- */
+
+.md-typeset table:not([class]) {
+  max-width: 100%;
+  margin: 1.1em 0;
+  font-size: 0.66rem;
+  background-color: var(--godes-surface);
+  border: 1px solid var(--godes-line);
+  border-radius: var(--godes-radius);
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: auto;
+}
+
+.md-typeset table:not([class]) th {
+  padding: 0.55em 0.7em;
+  font-size: 0.62rem;
+  font-weight: 600;
+  color: var(--godes-muted);
+  letter-spacing: 0.01em;
+  background-color: var(--godes-surface-2);
+  border-bottom: 1px solid var(--godes-line);
+}
+
+.md-typeset table:not([class]) td {
+  padding: 0.55em 0.7em;
+  border-top: 1px solid var(--godes-line);
+}
+
+.md-typeset table:not([class]) tr:first-child th {
+  border-top: 0;
+}
+
+.md-typeset table:not([class]) tbody tr:hover {
+  background-color: var(--godes-surface-2);
+}
+
+.md-typeset table:not([class]) td:last-child code {
+  white-space: nowrap;
+}
+
+/* --- Code ---------------------------------------------------------------- */
+
+.md-typeset code {
+  border-radius: 0.2rem;
+}
+
+.md-typeset pre {
+  background-color: var(--md-code-bg-color);
+  border: 1px solid var(--godes-line);
+  border-radius: var(--godes-radius);
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+}
+
+.md-typeset pre > code {
+  padding: 0.85rem 1.05rem;
+  font-size: 0.7rem;
+  line-height: 1.65;
+  white-space: pre;
+  overflow: visible;
+  overflow-wrap: normal;
+  word-break: normal;
+  border-radius: var(--godes-radius);
+}
+
+.md-typeset .highlight {
+  border-radius: var(--godes-radius);
+}
+
+.md-typeset .md-clipboard {
+  border-radius: 0.3rem;
+}
+
+.md-typeset .md-code__button {
+  color: var(--godes-muted);
+}
+
+.md-typeset .md-code__button:focus,
+.md-typeset .md-code__button:hover {
+  color: var(--godes-link);
+}
+
+.md-typeset pre::-webkit-scrollbar {
+  height: 0.4rem;
+}
+
+.md-typeset pre::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.md-typeset pre::-webkit-scrollbar-thumb {
+  background: var(--godes-line-strong);
+  border-radius: 0.2rem;
+}
+
+/* --- Footer -------------------------------------------------------------- */
+
+.md-footer {
+  color: var(--godes-muted);
+  background-color: var(--godes-surface-2);
+  border-top: 1px solid var(--godes-line);
+}
+
+.md-footer-meta {
+  background-color: transparent;
+}
+
+.md-footer__inner {
+  padding-top: 0.9rem;
+  padding-bottom: 0.9rem;
+}
+
+.md-footer__link {
+  color: var(--godes-ink);
+}
+
+.md-footer__link:focus,
+.md-footer__link:hover {
+  color: var(--godes-link);
+}
+
+.md-footer__direction {
+  color: var(--godes-muted);
+}
+
+.md-footer__button {
+  color: var(--godes-muted);
+}
+
+.md-copyright {
+  font-size: 0.66rem;
+  color: var(--godes-muted);
+}
+
+.md-copyright__highlight {
+  color: var(--godes-ink);
+}
+
+.md-copyright a {
+  color: var(--godes-link);
+}
+
+/* --- Home: shell, hero, terminal ---------------------------------------- */
+
+.godes-home {
+  width: 100%;
+  max-width: 72rem;
+  margin: 0 auto;
+  --md-code-bg-color: #e8f0fb;
+  --md-code-fg-color: #1b2a3d;
+  --md-code-hl-string-color: #2f6fd0;
+  --md-code-hl-number-color: #6b4fbb;
+  --md-code-hl-keyword-color: #1d4f91;
+  --md-code-hl-function-color: #1d4f91;
+  --md-code-hl-constant-color: #6b4fbb;
+  --md-code-hl-comment-color: #7d899a;
+  --md-code-hl-name-color: #1b2a3d;
+  --md-code-hl-operator-color: #5a5f66;
+  --md-code-hl-punctuation-color: #5a5f66;
+  --md-code-hl-special-color: #6b4fbb;
+  --md-code-hl-generic-color: #1d4f91;
+  --md-code-hl-variable-color: #1b2a3d;
+}
+
+[data-md-color-scheme="slate"] .godes-home {
+  --md-code-bg-color: #161d2a;
+  --md-code-fg-color: #d8e2ee;
+  --md-code-hl-string-color: #8ab4f8;
+  --md-code-hl-number-color: #c4b5fd;
+  --md-code-hl-keyword-color: #a8c7fa;
+  --md-code-hl-function-color: #a8c7fa;
+  --md-code-hl-constant-color: #c4b5fd;
+  --md-code-hl-comment-color: #7d899a;
+  --md-code-hl-name-color: #e6ebf2;
+  --md-code-hl-operator-color: #9aa6b6;
+  --md-code-hl-punctuation-color: #9aa6b6;
+  --md-code-hl-special-color: #c4b5fd;
+  --md-code-hl-generic-color: #a8c7fa;
+  --md-code-hl-variable-color: #e6ebf2;
+}
+
+.godes-hero {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1.08fr) minmax(0, 0.92fr);
+  gap: clamp(1.5rem, 4vw, 3.2rem);
+  align-items: center;
+  padding: clamp(1.4rem, 3.5vw, 2.8rem);
+  margin: 0.4rem 0 2.4rem;
+  overflow: hidden;
+  background: var(--godes-surface);
+  border: 1px solid var(--godes-line);
+  border-radius: var(--godes-radius-lg);
+}
+
+.godes-hero::before {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  content: "";
+  background-image:
+    linear-gradient(to right, var(--godes-dot) 1px, transparent 1px),
+    linear-gradient(to bottom, var(--godes-dot) 1px, transparent 1px);
+  background-size: 2.1rem 2.1rem;
+  -webkit-mask-image: radial-gradient(ellipse at 92% 18%, #000000 0%, transparent 58%);
+  mask-image: radial-gradient(ellipse at 92% 18%, #000000 0%, transparent 58%);
+  opacity: 0.55;
+  pointer-events: none;
+}
+
+.godes-hero > * {
+  position: relative;
+  z-index: 1;
+  min-width: 0;
+}
+
+.godes-hero h1 {
+  margin: 0.2rem 0 0.65rem;
+  font-size: clamp(3rem, 7vw, 4.5rem);
+  line-height: 0.92;
+  font-weight: 600;
+  letter-spacing: -0.045em;
+}
+
+.md-typeset .godes-hero__eyebrow {
+  margin: 0;
+  font-family: var(--md-code-font-family);
+  font-size: 0.58rem;
+  font-weight: 600;
+  color: var(--godes-link);
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+}
+
+.md-typeset .godes-hero__lede {
+  max-width: 35rem;
+  margin: 0 0 0.75rem;
+  font-size: 1.02rem;
+  line-height: 1.58;
+  color: var(--godes-ink);
+}
+
+.md-typeset .godes-hero__example {
+  max-width: 35rem;
+  margin: 0 0 1.4rem;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: var(--godes-muted);
+}
+
+.godes-hero__actions p {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.45rem 1rem;
+  align-items: center;
+  margin: 0;
+}
+
+.md-typeset .godes-hero .md-button {
+  margin: 0;
+}
+
+.md-typeset .md-button {
+  padding: 0.55em 1.1em;
+  font-weight: 600;
+  border-width: 1px;
+  border-radius: var(--godes-radius);
+}
+
+.md-typeset .md-button--primary {
+  color: #ffffff;
+  background-color: var(--godes-link);
+  border-color: var(--godes-link);
+}
+
+.md-typeset .md-button--primary:focus,
+.md-typeset .md-button--primary:hover {
+  color: #ffffff;
+  background-color: var(--godes-link-hover);
+  border-color: var(--godes-link-hover);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary {
+  color: #0e131d;
+  background-color: var(--godes-link);
+  border-color: var(--godes-link);
+}
+
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary:focus,
+[data-md-color-scheme="slate"] .md-typeset .md-button--primary:hover {
+  color: #0e131d;
+  background-color: var(--godes-link-hover);
+  border-color: var(--godes-link-hover);
+}
+
+.godes-hero__path {
+  font-size: 0.7rem;
+  font-weight: 500;
+  color: var(--godes-link);
+  text-decoration: none;
+  border-bottom: 1px solid var(--godes-line-strong);
+}
+
+.godes-hero__path:focus,
+.godes-hero__path:hover {
+  color: var(--godes-link-hover);
+  border-bottom-color: var(--godes-link);
+}
+
+.md-typeset .godes-install__label {
+  margin: 1.6rem 0 0.4rem;
+  font-family: var(--md-code-font-family);
+  font-size: 0.56rem;
+  font-weight: 600;
+  color: var(--godes-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.12em;
+}
+
+.godes-hero__copy .highlight,
+.godes-install .highlight {
+  margin: 0;
+}
+
+.godes-hero__copy pre > code {
+  padding: 0.65rem 0.75rem;
+  font-size: 0.62rem;
+  line-height: 1.55;
+}
+
+.godes-install pre > code {
+  padding: 0.7rem 0.85rem;
+  font-size: 0.64rem;
+  line-height: 1.55;
+}
+
+.godes-home .highlight pre > code {
+  padding-right: 2.2rem;
+}
+
+.godes-home .md-code__nav {
+  top: 0;
+  right: 0;
+  padding: 0.35rem 0.6rem 0.35rem 0.9rem;
+  background-color: var(--md-code-bg-color);
+  border-radius: 0 var(--godes-radius) 0 var(--godes-radius);
+}
+
+.godes-home pre {
+  scrollbar-width: auto;
+}
+
+/* --- Home: terminal ------------------------------------------------------ */
+
+.godes-terminal {
+  overflow: hidden;
+  background-color: #0c1320;
+  border: 1px solid #24344d;
+  border-radius: 0.55rem;
+  box-shadow: 0 0.7rem 2.2rem rgba(7, 14, 28, 0.18);
+}
+
+.godes-terminal__bar {
+  display: flex;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.5rem 0.7rem;
+  background-color: #131c2b;
+  border-bottom: 1px solid #24344d;
+}
+
+.godes-terminal__dots {
+  display: inline-flex;
+  flex: 0 0 auto;
+  gap: 0.3rem;
+}
+
+.godes-terminal__dots i {
+  display: block;
+  width: 0.36rem;
+  height: 0.36rem;
+  background-color: #46648f;
+  border-radius: 50%;
+}
+
+.godes-terminal__dots i:nth-child(2) {
+  background-color: #6aa8ff;
+}
+
+.godes-terminal__dots i:nth-child(3) {
+  background-color: #b3cffb;
+}
+
+.godes-terminal__title {
+  min-width: 0;
+  overflow: hidden;
+  font-family: var(--md-code-font-family);
+  font-size: 0.54rem;
+  color: #8fa1ba;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.godes-terminal pre {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  overflow-x: scroll;
+  background-color: #0c1320;
+  border: 0;
+  border-radius: 0;
+  scrollbar-width: auto;
+}
+
+.godes-terminal .md-code__nav {
+  display: none;
+}
+
+.godes-terminal pre::-webkit-scrollbar {
+  height: 0.5rem;
+}
+
+.godes-terminal pre::-webkit-scrollbar-track {
+  background-color: #0c1320;
+}
+
+.godes-terminal pre::-webkit-scrollbar-thumb {
+  background-color: #7895bb;
+  border-radius: 0.25rem;
+}
+
+.godes-terminal pre > code {
+  display: block;
+  padding: 0;
+  font-size: 0.6rem;
+  line-height: 1.7;
+  color: #dbe5f3;
+  white-space: pre;
+  background-color: transparent;
+}
+
+.godes-term__prompt {
+  color: #8ab4f8;
+}
+
+.godes-terminal__note {
+  margin: 0.7rem 0 0;
+  font-size: 0.64rem;
+  line-height: 1.55;
+  color: var(--godes-muted);
+}
+
+.godes-terminal__note code {
+  font-size: 0.62rem;
+}
+
+/* --- Home: schematic ----------------------------------------------------- */
+
+.md-typeset .godes-schematic {
+  width: 100%;
+  max-width: 56rem;
+  margin: 1.2rem auto 1.8rem;
+  text-align: left;
+}
+
+.godes-schematic svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.md-typeset .godes-schematic__narrow {
+  display: none;
+}
+
+.godes-schematic figcaption {
+  margin-top: 0.8rem;
+  font-size: 0.64rem;
+  font-style: normal;
+  color: var(--godes-muted);
+  text-align: center;
+}
+
+.s-box {
+  fill: var(--godes-diagram-box);
+  stroke: var(--godes-diagram-line);
+  stroke-width: 1.2;
+}
+
+.s-core {
+  fill: var(--godes-diagram-core);
+  stroke: var(--godes-diagram-core-line);
+  stroke-width: 1.2;
+}
+
+.s-chip {
+  fill: var(--godes-diagram-chip);
+  stroke: var(--godes-diagram-line);
+  stroke-width: 1;
+}
+
+.s-record {
+  fill: var(--godes-diagram-box);
+  stroke: var(--godes-diagram-accent);
+  stroke-width: 1.2;
+}
+
+.s-arrow {
+  fill: none;
+  stroke: var(--godes-diagram-line);
+  stroke-width: 2.2;
+}
+
+.s-arrow-head {
+  fill: var(--godes-diagram-line);
+}
+
+.s-kicker {
+  font-family: var(--md-code-font-family);
+  font-size: 10px;
+  font-weight: 600;
+  fill: var(--godes-diagram-accent);
+  letter-spacing: 1.4px;
+}
+
+.s-title {
+  font-family: var(--md-text-font-family);
+  font-size: 20px;
+  font-weight: 600;
+  fill: var(--godes-diagram-ink);
+}
+
+.s-body {
+  font-family: var(--md-text-font-family);
+  font-size: 15px;
+  fill: var(--godes-diagram-muted);
+}
+
+.s-chip-label {
+  font-family: var(--md-text-font-family);
+  font-size: 14.5px;
+  font-weight: 500;
+  fill: var(--godes-diagram-ink);
+  text-anchor: middle;
+}
+
+.s-mono-title {
+  font-family: var(--md-code-font-family);
+  font-size: 18px;
+  font-weight: 600;
+  fill: var(--godes-diagram-ink);
+}
+
+.godes-schematic__narrow .s-kicker {
+  font-size: 11px;
+}
+
+.godes-schematic__narrow .s-title {
+  font-size: 23px;
+}
+
+.godes-schematic__narrow .s-body {
+  font-size: 17px;
+}
+
+.godes-schematic__narrow .s-chip-label {
+  font-size: 16.5px;
+}
+
+.godes-schematic__narrow .s-mono-title {
+  font-size: 20px;
+}
+
+/* --- Home: two ways in, examples ---------------------------------------- */
+
+.godes-ways,
+.godes-examples {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin: 1.2rem 0 2.2rem;
+}
+
+.godes-way,
+.godes-example {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 1.2rem 1.25rem;
+  background-color: var(--godes-surface);
+  border: 1px solid var(--godes-line);
+  border-radius: var(--godes-radius);
+  transition: background-color 125ms, border-color 125ms;
+}
+
+.godes-way:hover,
+.godes-example:hover {
+  background-color: var(--godes-surface-2);
+  border-color: var(--godes-link);
+}
+
+.md-typeset .godes-way__label,
+.md-typeset .godes-example__label {
+  margin: 0;
+  font-family: var(--md-code-font-family);
+  font-size: 0.56rem;
+  font-weight: 600;
+  color: var(--godes-link);
+  text-transform: uppercase;
+  letter-spacing: 0.11em;
+}
+
+.md-typeset .godes-way h3,
+.md-typeset .godes-example h3 {
+  margin: 0.45rem 0 0.55rem;
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.godes-way p,
+.godes-example p {
+  margin: 0 0 0.9rem;
+  font-size: 0.76rem;
+  line-height: 1.6;
+  color: var(--godes-muted);
+}
+
+.godes-way .highlight {
+  min-width: 0;
+  max-width: 100%;
+  margin: 0.2rem 0 0.8rem;
+}
+
+.godes-way pre > code {
+  padding: 0.65rem 0.7rem;
+  font-size: 0.6rem;
+  line-height: 1.55;
+}
+
+.md-typeset .godes-way > p:last-child,
+.md-typeset .godes-example > p:last-child {
+  margin-top: auto;
+  margin-bottom: 0;
+}
+
+.md-typeset .godes-way__link,
+.md-typeset .godes-example__link {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: var(--godes-link);
+}
+
+/* --- Home: scope and next links ----------------------------------------- */
+
+.godes-home h2 {
+  margin-top: clamp(2.6rem, 5vw, 4rem);
+  margin-bottom: 1rem;
+}
+
+.md-typeset .godes-scope ul {
+  max-width: 52rem;
+  padding: 0;
+  margin: 1rem 0 0;
+  list-style: none;
+}
+
+.md-typeset .godes-scope li {
+  position: relative;
+  padding-left: 1.1rem;
+  margin: 0.55rem 0;
+  font-size: 0.8rem;
+  line-height: 1.65;
+  color: var(--godes-muted);
+}
+
+.md-typeset .godes-scope li::before {
+  position: absolute;
+  top: 0.58em;
+  left: 0;
+  width: 0.34rem;
+  height: 0.34rem;
+  content: "";
+  background-color: var(--godes-link);
+  border-radius: 50%;
+}
+
+.md-typeset .godes-scope strong {
+  font-weight: 600;
+  color: var(--godes-ink);
+}
+
+.godes-next {
+  margin: 2.4rem 0 1.2rem;
+}
+
+.md-typeset .godes-next p {
+  margin: 0;
+  font-size: 0.8rem;
+  color: var(--godes-muted);
+}
+
+.godes-install {
+  max-width: 48rem;
+  margin: 2rem 0 1.2rem;
+}
+
+.md-typeset .godes-mit {
+  margin: 1.4rem 0 2rem;
+  font-size: 0.68rem;
+  color: var(--godes-muted);
+}
+
+/* --- Small screens ------------------------------------------------------- */
+
+@media screen and (max-width: 74.9375em) {
+  .md-typeset .godes-schematic__wide {
+    display: none;
+  }
+
+  .md-typeset .godes-schematic__narrow {
+    display: block;
+    max-width: 30rem;
+    margin: 0 auto;
+  }
+}
+
+@media screen and (max-width: 56.25em) {
+  .godes-hero {
+    grid-template-columns: 1fr;
+    gap: 1.6rem;
+  }
+
+  .godes-hero h1 {
+    font-size: clamp(2.8rem, 9vw, 3.8rem);
+  }
+}
+
+@media screen and (max-width: 44.984375em) {
+  .godes-hero {
+    padding: 1.2rem 1rem;
+    border-radius: 0.6rem;
+  }
+
+  .godes-hero h1 {
+    font-size: 2.9rem;
+  }
+
+  .md-typeset .godes-hero__lede {
+    font-size: 0.92rem;
+  }
+
+  .godes-terminal pre > code {
+    font-size: 0.65rem;
+  }
+
+  .godes-hero__copy pre > code,
+  .godes-way pre > code {
+    font-size: 0.64rem;
+  }
+
+  .godes-ways,
+  .godes-examples {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .godes-home h2 {
+    margin-top: 2.6rem;
+  }
+
+  .md-typeset .godes-schematic {
+    margin: 0.8rem auto 1.4rem;
+  }
+
+  .godes-schematic figcaption {
+    text-align: left;
+  }
+
+  .md-typeset table:not([class]) {
+    font-size: 0.64rem;
+  }
+}
+
+/* Hero terminal: wrap long BENCH lines so the first screen shows the whole result. */
+.godes-terminal pre > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+@media screen and (max-width: 44.984375em) {
+  .godes-install pre > code,
+  .godes-hero .highlight pre > code {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+}

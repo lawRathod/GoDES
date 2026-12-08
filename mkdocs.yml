@@ -1,40 +1,87 @@
 site_name: GoDES
-site_description: Deterministic, replayable discrete-event simulation for metastable failures in Go distributed systems.
+site_description: "Deterministic, replayable simulation for Go systems: a virtual clock, a simulated network, and a record for every run."
 site_url: https://lawRathod.github.io/GoDES/
 repo_url: https://github.com/lawRathod/GoDES
 repo_name: lawRathod/GoDES
 edit_uri: edit/main/docs/
 docs_dir: docs
+copyright: >
+  GoDES · MIT licensed ·
+  <a href="https://github.com/lawRathod/GoDES">source code</a>
 
 exclude_docs: |
   internal/
 
 theme:
   name: material
+  language: en
+  custom_dir: docs/overrides
   logo: images/godes-logo.svg
-  favicon: images/godes-logo.svg
+  favicon: images/godes-favicon.svg
+  font:
+    text: Inter
+    code: JetBrains Mono
   features:
+    - navigation.tabs
+    - navigation.tabs.sticky
     - navigation.sections
     - navigation.indexes
-    - navigation.top
+    - navigation.instant
+    - navigation.footer
     - content.code.copy
     - search.suggest
     - search.highlight
   palette:
     - media: "(prefers-color-scheme: light)"
       scheme: default
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-night
         name: Switch to dark mode
     - media: "(prefers-color-scheme: dark)"
       scheme: slate
-      primary: indigo
-      accent: indigo
+      primary: custom
+      accent: custom
       toggle:
         icon: material/weather-sunny
         name: Switch to light mode
+
+extra_css:
+  - stylesheets/extra.css
+
+extra_javascript:
+  - javascripts/mermaid.min.js
+  - javascripts/mermaid-init.js
+
+plugins:
+  - search
+  - llmstxt:
+      full_output: llms-full.txt
+      markdown_description: >-
+        GoDES runs Go systems on a virtual clock and a simulated network so a run can be replayed
+        from its seed and compared by fingerprint. It has two paths: model a service on the core
+        engine, or run real Go code inside a testing/synctest bubble with `godes bench`. Requires
+        Linux amd64 and Go 1.27.3. A run is a simulation, not a production measurement.
+      sections:
+        Get started:
+          - get-started/install.md: Install, generate the overlay, run and replay the example bench
+          - get-started/model.md: Path 1, model a service on the core engine
+          - get-started/bench.md: Path 2, a bench for your own Go service in your own module
+        Examples:
+          - examples/model.md: Retry-storm model, output and variations
+          - examples/bench.md: Worker-pool bench, record, replay, faults, seed sweep
+          - examples/etcd.md: Real etcd member under a space quota
+          - examples/temporal.md: Real Temporal server, armed run against its control
+        Learn:
+          - learn/des-primer.md: Discrete-event simulation basics mapped to the core API
+          - learn/how-it-works.md: Seed, world, run, record; determinism; faults; evidence; glossary
+          - learn/architecture.md: The four layers
+          - learn/writing-benches.md: Checklist for writing a bench
+          - learn/limits.md: What a run does not claim
+          - learn/faq.md: Common questions
+        Reference:
+          - reference/cli.md: CLI, environment variables, fault profiles, record fields
 
 markdown_extensions:
   - admonition
@@ -48,24 +95,28 @@ markdown_extensions:
   - pymdownx.superfences:
       custom_fences:
         - name: mermaid
-          class: mermaid
+          class: godes-mermaid
           format: !!python/name:pymdownx.superfences.fence_code_format
   - pymdownx.tabbed:
       alternate_style: true
 
-extra_javascript:
-  - https://unpkg.com/mermaid@10/dist/mermaid.min.js
-
 nav:
   - Home: index.md
-  - Architecture: architecture.md
-  - Bench standard: bench-standard.md
-  - Experiments: experiments.md
-  - Case studies:
-      - Temporal: case-studies/temporal.md
-      - etcd: case-studies/etcd.md
-      - raft: case-studies/raft.md
-  - Limits: limits.md
-  - FAQ: faq.md
-  - Artifact: artifact.md
-  - Citation: citation.md
+  - Get started:
+      - Install and check: get-started/install.md
+      - "Path 1: Model a service": get-started/model.md
+      - "Path 2: Run your Go service": get-started/bench.md
+  - Examples:
+      - Example model: examples/model.md
+      - Example bench: examples/bench.md
+      - etcd bench: examples/etcd.md
+      - Temporal bench: examples/temporal.md
+  - Learn:
+      - DES primer: learn/des-primer.md
+      - How GoDES works: learn/how-it-works.md
+      - Architecture: learn/architecture.md
+      - Writing good benches: learn/writing-benches.md
+      - Limits: learn/limits.md
+      - FAQ: learn/faq.md
+  - Reference:
+      - CLI and environment: reference/cli.md
