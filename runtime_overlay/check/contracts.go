@@ -22,6 +22,21 @@ type recipeContract struct {
 	Allowlist string   `json:"allowlist,omitempty"`
 }
 
+// removedRecipeDoc records a recipe that was deleted because the seam's own
+// invariants make it unreachable. It is rendered into contracts.md so the
+// deletion carries its proof where a reader looks for coverage.
+type removedRecipeDoc struct {
+	Recipe string
+	Reason string
+}
+
+var removedRecipes = []removedRecipeDoc{
+	{
+		Recipe: "hooks/internal/sync/mutex.hook:57",
+		Reason: "TryLock's CAS can fail only if the state changes between the load and the CAS; GOMAXPROCS=1 with asyncpreemptoff=1 leaves no preemption point between those instructions, so the branch is unreachable.",
+	},
+}
+
 var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/crypto/internal/sysrand/rand.hook:22",
@@ -57,11 +72,6 @@ var recipeInventory = []recipeContract{
 		Recipe:    "hooks/internal/sync/mutex.hook:52",
 		Behaviour: "A waiter that actually blocks after failing to acquire is counted as blocked.",
 		Tests:     []string{"TestContractLockAccounting"},
-	},
-	{
-		Recipe:    "hooks/internal/sync/mutex.hook:57",
-		Behaviour: "A TryLock whose compare-and-swap fails is counted as a try.",
-		Allowlist: "the CAS-failure branch needs two goroutines racing TryLock; the lock table is intentionally non-atomic under the one-P assumption, so an exact counter comparison is itself racy. The held-lock TryLock failure path is covered by TestContractLockAccounting",
 	},
 	{
 		Recipe:    "hooks/math/rand/rand.hook:14",
@@ -106,7 +116,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/runtime/lock_spinbit.hook:20",
 		Behaviour: "The random anti-starvation tail wake is pinned off while the seam is active.",
-		Allowlist: "the tail wake only chooses which parked waiter is woken; any observable is a scheduler race with no deterministic expected result",
+		Allowlist: "reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result",
 	},
 	{
 		Recipe:    "hooks/runtime/mgc.hook:14",
@@ -116,22 +126,22 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/runtime/mgc.hook:18",
 		Behaviour: "The background sweep goroutine is not woken while the seam is active.",
-		Allowlist: "the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P",
+		Allowlist: "reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P",
 	},
 	{
 		Recipe:    "hooks/runtime/mgcscavenge.hook:14",
 		Behaviour: "scavengerState.ready does not arm sysmon's scavenger wake while the seam is active.",
-		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+		Allowlist: "reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted",
 	},
 	{
 		Recipe:    "hooks/runtime/mgcscavenge.hook:20",
 		Behaviour: "scavengerState.wake does not unpark the scavenger while the seam is active.",
-		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+		Allowlist: "reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted",
 	},
 	{
 		Recipe:    "hooks/runtime/mgcscavenge.hook:24",
 		Behaviour: "The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event.",
-		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+		Allowlist: "reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted",
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:14",
@@ -271,7 +281,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "faulthooks/internal/poll/fd_fsync_posix.hook:10",
 		Behaviour: "FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once.",
-		Allowlist: "on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation; omitting only the fd layer changes no observable result",
+		Allowlist: "reachable; no observable effect: on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation",
 	},
 	{
 		Recipe:    "faulthooks/internal/poll/fd_unix.hook:10",
@@ -301,7 +311,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "faulthooks/runtime/synctest.hook:14",
 		Behaviour: "Initializes the fault base when a bubble starts, so window offsets are relative to bubble time.",
-		Allowlist: "the same base is initialized lazily by the first fault hook; no deterministic probe distinguishes the two orders",
+		Allowlist: "reachable; no observable effect: the same base is initialized lazily by the first fault hook, so no deterministic probe distinguishes the two orders",
 	},
 	{
 		Recipe:    "faulthooks/runtime/synctest.hook:16",

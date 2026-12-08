@@ -72,15 +72,7 @@
  		return false
  	}
  
-@@ -83,6 +99,7 @@
- 	// running now and can try to grab the mutex before that
- 	// goroutine wakes up.
- 	if !atomic.CompareAndSwapInt32(&m.state, old, old|mutexLocked) {
-+		dstLockWait(unsafe.Pointer(m), dstLockTry)
- 		return false
- 	}
- 
-@@ -93,6 +110,7 @@
+@@ -93,6 +109,7 @@
  }
  
  func (m *Mutex) lockSlow() {
@@ -88,7 +80,7 @@
  	var waitStartTime int64
  	starving := false
  	awoke := false
-@@ -146,6 +164,7 @@
+@@ -146,6 +163,7 @@
  			if waitStartTime == 0 {
  				waitStartTime = runtime_nanotime()
  			}

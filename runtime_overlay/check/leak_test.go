@@ -105,6 +105,20 @@ func TestLeakScoreboard(t *testing.T) {
 		uname:    uname,
 	}
 
+	// Map order is a process-level leak: Go seeds each map's hash key from
+	// bootstrapRand at startup, so the same DSTSEED over the same map differs
+	// between processes. This is deliberately not fixed here; the scoreboard
+	// records it until a later phase seeds the map hash key.
+	mapOrders := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		out := mustChild(t, "TestChildLeakMapOrder", map[string]string{
+			"OVERLAY_CHILD_LEAKMAP": "1",
+			"DSTSEED":               "42",
+		}, 30*time.Second)
+		mapOrders[field(t, out, "MAPORDER")] = true
+	}
+	mapLeaks := len(mapOrders) > 1
+
 	verdicts := map[string]string{}
 	details := map[string]string{}
 
@@ -165,11 +179,13 @@ func TestLeakScoreboard(t *testing.T) {
 			t.Fatalf("/proc/self in bubble: %v", err)
 		}
 		verdicts["proc_self"], details["proc_self"] = verdict(inPid == hostPid, fmt.Sprintf("pid=%d", inPid))
+		verdicts["map_hash_seed"], details["map_hash_seed"] = verdict(mapLeaks, fmt.Sprintf("distinct_orders=%d/3", len(mapOrders)))
 	})
 
 	order := []string{
 		"raw_clock_gettime", "raw_getrandom", "uname", "getpid", "hostname",
 		"uid_gid", "num_cpu", "time_local", "file_mtime", "proc_self",
+		"map_hash_seed",
 	}
 	var table strings.Builder
 	for _, source := range order {
@@ -191,6 +207,25 @@ func TestLeakScoreboard(t *testing.T) {
 	if string(want) != table.String() {
 		t.Fatalf("leak scoreboard changed:\n--- expected ---\n%s--- observed ---\n%s", want, table.String())
 	}
+}
+
+// TestChildLeakMapOrder prints a fixed map's iteration order. The parent
+// compares orders from fresh processes: a virtualised map hash seed would make
+// them agree; the host bootstrap seed makes them differ.
+func TestChildLeakMapOrder(t *testing.T) {
+	if os.Getenv("OVERLAY_CHILD_LEAKMAP") != "1" {
+		t.Skip("child probe")
+	}
+	dstSetSeed(42)
+	m := map[int]int{}
+	for i := 0; i < 32; i++ {
+		m[i] = i
+	}
+	var out []byte
+	for k := range m {
+		out = append(out, byte(k))
+	}
+	fmt.Printf("MAPORDER %x\n", out)
 }
 
 func verdict(leaks bool, detail string) (string, string) {

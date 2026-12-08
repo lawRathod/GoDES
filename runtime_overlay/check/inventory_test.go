@@ -95,6 +95,17 @@ func TestOverlayContractInventory(t *testing.T) {
 			t.Errorf("inventory recipe %q no longer exists in the generator", id)
 		}
 	}
+	for _, removed := range removedRecipes {
+		if strings.TrimSpace(removed.Reason) == "" {
+			t.Errorf("removed recipe %q has no proof", removed.Recipe)
+		}
+		if contains(ids, removed.Recipe) {
+			t.Errorf("removed recipe %q is still in the generator", removed.Recipe)
+		}
+		if _, ok := entry[removed.Recipe]; ok {
+			t.Errorf("removed recipe %q is still in the inventory", removed.Recipe)
+		}
+	}
 
 	doc := renderContractsMarkdown()
 	path := filepath.Join("contracts.md")
@@ -136,13 +147,27 @@ func renderContractsMarkdown() string {
 	b.WriteString("# Overlay recipe contracts\n\n")
 	b.WriteString("Generated from `contracts.go` (set `UPDATE_CONTRACTS=1` and run\n")
 	b.WriteString("`go test -run TestOverlayContractInventory .` to rewrite it).\n\n")
-	b.WriteString("Every recipe `mkpatch.py --list-recipes` prints appears exactly once. A\n")
-	b.WriteString("contract test asserts the observable result the recipe exists for; a\n")
+	b.WriteString("Every recipe `mkpatch.py --list-recipes` prints appears exactly once, except\n")
+	b.WriteString("recipes recorded as removed below. A contract test asserts the observable\n")
+	b.WriteString("result the recipe exists for; a\n")
 	b.WriteString("build-only recipe is a compile prerequisite whose omission fails the\n")
 	b.WriteString("overlay build; an allowlisted recipe has a stated reason why no test can\n")
 	b.WriteString("distinguish its absence. The mutation gate (`mutation_gate.py`) omits one\n")
 	b.WriteString("recipe at a time and requires a declared contract failure, a build\n")
 	b.WriteString("failure, or an allowlist entry.\n\n")
+
+	if len(removedRecipes) > 0 {
+		b.WriteString("## Removed recipes\n\n")
+		b.WriteString("These recipes are not in the generator because the seam's invariants make\n")
+		b.WriteString("their branch unreachable. The proof is part of the record, not a silent\n")
+		b.WriteString("deletion.\n\n")
+		b.WriteString("| Recipe | Why it was removed |\n")
+		b.WriteString("| --- | --- |\n")
+		for _, removed := range removedRecipes {
+			fmt.Fprintf(&b, "| `%s` | %s |\n", removed.Recipe, removed.Reason)
+		}
+		b.WriteString("\n")
+	}
 
 	b.WriteString("## Recipes\n\n")
 	b.WriteString("| Recipe | Behaviour | Contract test(s) |\n")

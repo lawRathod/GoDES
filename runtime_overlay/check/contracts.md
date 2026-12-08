@@ -3,13 +3,24 @@
 Generated from `contracts.go` (set `UPDATE_CONTRACTS=1` and run
 `go test -run TestOverlayContractInventory .` to rewrite it).
 
-Every recipe `mkpatch.py --list-recipes` prints appears exactly once. A
-contract test asserts the observable result the recipe exists for; a
+Every recipe `mkpatch.py --list-recipes` prints appears exactly once, except
+recipes recorded as removed below. A contract test asserts the observable
+result the recipe exists for; a
 build-only recipe is a compile prerequisite whose omission fails the
 overlay build; an allowlisted recipe has a stated reason why no test can
 distinguish its absence. The mutation gate (`mutation_gate.py`) omits one
 recipe at a time and requires a declared contract failure, a build
 failure, or an allowlist entry.
+
+## Removed recipes
+
+These recipes are not in the generator because the seam's invariants make
+their branch unreachable. The proof is part of the record, not a silent
+deletion.
+
+| Recipe | Why it was removed |
+| --- | --- |
+| `hooks/internal/sync/mutex.hook:57` | TryLock's CAS can fail only if the state changes between the load and the CAS; GOMAXPROCS=1 with asyncpreemptoff=1 leaves no preemption point between those instructions, so the branch is unreachable. |
 
 ## Recipes
 
@@ -22,7 +33,6 @@ failure, or an allowlist entry.
 | `hooks/internal/sync/mutex.hook:45` | A failed TryLock on an already held or starving mutex is counted as a try. | TestContractLockAccounting |
 | `hooks/internal/sync/mutex.hook:50` | Entering lockSlow is counted as contention. | TestContractLockAccounting |
 | `hooks/internal/sync/mutex.hook:52` | A waiter that actually blocks after failing to acquire is counted as blocked. | TestContractLockAccounting |
-| `hooks/internal/sync/mutex.hook:57` | A TryLock whose compare-and-swap fails is counted as a try. | allowlisted: the CAS-failure branch needs two goroutines racing TryLock; the lock table is intentionally non-atomic under the one-P assumption, so an exact counter comparison is itself racy. The held-lock TryLock failure path is covered by TestContractLockAccounting |
 | `hooks/math/rand/rand.hook:14` | Declares the linkname seed hook used by NewSource. | build-only |
 | `hooks/math/rand/rand.hook:20` | NewSource derives its seed from the calling goroutine's decision stream, so clock-seeded generators are reproducible; a deliberate fixed seed survives when the seam is off. | TestContractMathRandSeed |
 | `faulthooks/math/rand/rand.hook:12` | Declares the linkname collapse predicate used by NewSource under fault injection. | build-only |
@@ -31,12 +41,12 @@ failure, or an allowlist entry.
 | `hooks/net/dial.hook:23` | ListenConfig.Listen calls the registered listen hook and returns its listener when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetListenRoutes |
 | `hooks/runtime/chan.hook:20` | A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle. | TestContractChanAdoption |
 | `hooks/runtime/lock_spinbit.hook:14` | mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run. | TestContractMutexProfileOff |
-| `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: the tail wake only chooses which parked waiter is woken; any observable is a scheduler race with no deterministic expected result |
+| `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result |
 | `hooks/runtime/mgc.hook:14` | Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs. | TestContractGCSuppressed |
-| `hooks/runtime/mgc.hook:18` | The background sweep goroutine is not woken while the seam is active. | allowlisted: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P |
-| `hooks/runtime/mgcscavenge.hook:14` | scavengerState.ready does not arm sysmon's scavenger wake while the seam is active. | allowlisted: defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted |
-| `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted |
-| `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/mgc.hook:18` | The background sweep goroutine is not woken while the seam is active. | allowlisted: reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P |
+| `hooks/runtime/mgcscavenge.hook:14` | scavengerState.ready does not arm sysmon's scavenger wake while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
+| `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay |
 | `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSwitchDelay |
 | `hooks/runtime/proc.hook:34` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
@@ -64,13 +74,13 @@ failure, or an allowlist entry.
 | `faulthooks/runtime/time.hook:14` | Sleep and timer deadlines are scaled by the active deadline fault. | TestContractFaultDeadlineScale |
 | `faulthooks/runtime/time.hook:16` | A timer arming selected by the drop fault is pushed to maxWhen, deferring the deadline instead of hanging. | TestContractFaultTimerDrop |
 | `hooks/runtime/time_nofake.hook:14` | nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine. | TestContractBubbleTime |
-| `faulthooks/internal/poll/fd_fsync_posix.hook:10` | FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once. | allowlisted: on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation; omitting only the fd layer changes no observable result |
+| `faulthooks/internal/poll/fd_fsync_posix.hook:10` | FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once. | allowlisted: reachable; no observable effect: on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation |
 | `faulthooks/internal/poll/fd_unix.hook:10` | FD.Read applies the machine.io delay/fail action. | TestContractFaultIORead |
 | `faulthooks/internal/poll/fd_unix.hook:15` | FD.Pread applies the machine.io delay/fail action. | TestContractFaultIOPread |
 | `faulthooks/internal/poll/fd_unix.hook:20` | FD.Write applies the machine.io delay/fail action. | TestContractFaultIOWrite |
 | `faulthooks/internal/poll/fd_unix.hook:25` | FD.Pwrite applies the machine.io delay/fail action. | TestContractFaultIOPwrite |
 | `faulthooks/runtime/sema.hook:14` | A semaphore release selected by the lost-wake fault skips the wake, stranding a waiter. | TestContractFaultLostWake |
-| `faulthooks/runtime/synctest.hook:14` | Initializes the fault base when a bubble starts, so window offsets are relative to bubble time. | allowlisted: the same base is initialized lazily by the first fault hook; no deterministic probe distinguishes the two orders |
+| `faulthooks/runtime/synctest.hook:14` | Initializes the fault base when a bubble starts, so window offsets are relative to bubble time. | allowlisted: reachable; no observable effect: the same base is initialized lazily by the first fault hook, so no deterministic probe distinguishes the two orders |
 | `faulthooks/runtime/synctest.hook:16` | Every bubble clock advance goes through the fault transform, applying clock scale and clock skew. | TestContractFaultClockScale<br>TestContractFaultSkew |
 | `faulthooks/syscall/syscall_linux.hook:12` | Syscall counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall |
 | `faulthooks/syscall/syscall_linux.hook:15` | Syscall6 counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall6 |
