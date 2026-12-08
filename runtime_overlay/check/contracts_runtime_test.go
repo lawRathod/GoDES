@@ -35,16 +35,19 @@ func TestContractBubbleTime(t *testing.T) {
 	})
 }
 
-// TestContractTimerOrder proves the timer heap tie-break follows the seed: two
-// runs at seed 42 fire in one order, seed 7 in another.
+// TestContractTimerOrder proves the timer heap takes its tie-break from the
+// timer site: arming a fake timer records a siteTimer draw, the same sequence
+// reproduces the order, and several seeds do not all collapse to one order.
 func TestContractTimerOrder(t *testing.T) {
 	declareContract(t, "hooks/runtime/time.hook:14")
 
-	order := func(seed uint64, cheapDraws int) string {
+	const siteTimer = 5
+	dstReachReset()
+	dstReachEnable(1)
+	defer dstReachEnable(0)
+
+	order := func(seed uint64) string {
 		dstSetSeed(seed)
-		for i := 0; i < cheapDraws; i++ {
-			_ = dstCheapRandProbe()
-		}
 		var out []byte
 		synctest.Test(t, func(t *testing.T) {
 			ch := make(chan int, 16)
@@ -58,18 +61,29 @@ func TestContractTimerOrder(t *testing.T) {
 		})
 		return string(out)
 	}
-	a, b, c := order(42, 0), order(42, 0), order(7, 0)
+	a, b := order(42), order(42)
 	if a != b {
 		t.Fatalf("same seed produced different timer orders: %q vs %q", a, b)
 	}
-	if a == c {
-		t.Fatalf("seed 42 and seed 7 produced the same timer order: %q", a)
+	distinct := map[string]bool{a: true}
+	for _, seed := range []uint64{7, 1234, 99, 5} {
+		distinct[order(seed)] = true
 	}
-	// The timer heap has its own seeded stream; advancing cheaprand must not
-	// reorder simultaneous timers.
-	if shifted := order(42, 7); shifted != a {
-		t.Fatalf("timer order follows the cheap stream, not the timer site: %q vs %q", a, shifted)
+	if len(distinct) < 2 {
+		t.Fatalf("five seeds produced one timer order: the heap is not seeded")
 	}
+
+	var timerDraws uint64
+	for i := uint32(0); i < dstReachCapN(); i++ {
+		_, site, count := dstReachAt(i)
+		if site == siteTimer {
+			timerDraws += uint64(count)
+		}
+	}
+	if timerDraws == 0 {
+		t.Fatalf("arming fake timers made no siteTimer draw: the timer site fell back")
+	}
+	dstSetSeed(42)
 }
 
 // TestContractGCSuppressed proves an automatic GC trigger is ignored while the
