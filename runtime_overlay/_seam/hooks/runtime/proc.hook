@@ -96,3 +96,12 @@
 >>>
 			j := dstRandn(dstSiteShuffle, i+1)
 			pp.runq[off(i)], pp.runq[off(j)] = pp.runq[off(j)], pp.runq[off(i)]
+@@ after	func schedinit() {
+	// DSTSEED is read from the raw environment here: maps.AlgInit seeds the
+	// process-wide map hash key from bootstrapRand before goenvs runs, and a
+	// key changed after the first map exists would orphan its entries.
+	dstSeedBeforeStartup()
+@@ replace		maps.AlgInit()   // maps, hash, rand must not be used before this call
+	dstMapHashBegin()
+	maps.AlgInit()
+	dstMapHashEnd()

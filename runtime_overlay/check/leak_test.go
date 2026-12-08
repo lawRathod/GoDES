@@ -105,10 +105,9 @@ func TestLeakScoreboard(t *testing.T) {
 		uname:    uname,
 	}
 
-	// Map order is a process-level leak: Go seeds each map's hash key from
-	// bootstrapRand at startup, so the same DSTSEED over the same map differs
-	// between processes. This is deliberately not fixed here; the scoreboard
-	// records it until a later phase seeds the map hash key.
+	// Map order used to leak the process hash key: Go seeds hashkey and
+	// aeskeysched from bootstrapRand at startup. The overlay now derives both
+	// from DSTSEED before maps.AlgInit, so fresh processes at one seed agree.
 	mapOrders := map[string]bool{}
 	for i := 0; i < 3; i++ {
 		out := mustChild(t, "TestChildLeakMapOrder", map[string]string{
@@ -210,8 +209,8 @@ func TestLeakScoreboard(t *testing.T) {
 }
 
 // TestChildLeakMapOrder prints a fixed map's iteration order. The parent
-// compares orders from fresh processes: a virtualised map hash seed would make
-// them agree; the host bootstrap seed makes them differ.
+// compares orders from fresh processes: the overlay seeds the map hash key
+// from DSTSEED, so every process at one seed must agree.
 func TestChildLeakMapOrder(t *testing.T) {
 	if os.Getenv("OVERLAY_CHILD_LEAKMAP") != "1" {
 		t.Skip("child probe")

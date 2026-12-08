@@ -154,6 +154,16 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSwitchDelay"},
 	},
 	{
+		Recipe:    "hooks/runtime/proc.hook:99",
+		Behaviour: "schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists.",
+		Tests:     []string{"TestContractMapHashCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:104",
+		Behaviour: "The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock.",
+		Tests:     []string{"TestContractMapHashCrossProcess"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:34",
 		Behaviour: "goready records a trace ready event whose parent is the waking goroutine.",
 		Tests:     []string{"TestContractTraceEvents"},
@@ -222,6 +232,11 @@ var recipeInventory = []recipeContract{
 		Recipe:    "hooks/runtime/rand.hook:32",
 		Behaviour: "maps_rand draws from the seeded stream, so map iteration order is reproducible.",
 		Tests:     []string{"TestContractMapSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:48",
+		Behaviour: "bootstrapRand inside maps.AlgInit derives the map hash key from DSTSEED instead of host entropy, so map bucket placement is reproducible across processes.",
+		Tests:     []string{"TestContractMapHashCrossProcess"},
 	},
 	{
 		Recipe:    "hooks/runtime/rand.hook:36",

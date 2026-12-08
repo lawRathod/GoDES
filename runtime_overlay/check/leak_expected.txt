@@ -8,4 +8,4 @@ num_cpu leak
 time_local leak
 file_mtime leak
 proc_self leak
-map_hash_seed leak
+map_hash_seed virtualised

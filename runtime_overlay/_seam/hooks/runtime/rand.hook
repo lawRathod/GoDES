@@ -45,3 +45,7 @@
 	if v, ok := dstCheapRandU64(); ok {
 		return int64(v)
 	}
+@@ after	func bootstrapRand() uint64 {
+	if v, ok := dstMapHashDraw(); ok {
+		return v
+	}
