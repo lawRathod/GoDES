@@ -13,7 +13,9 @@ go tool godes overlay gen
 go tool godes overlay verify
 ```
 
-The benches in the reproduction catalogue resolve from their modules. See [docs/experiments.md](docs/experiments.md).
+New to benches? Start with [docs/get-started/bench.md](docs/get-started/bench.md);
+`examples/workerpool` is the smallest complete one and runs with
+`go tool godes bench ./examples/workerpool -seed 1`.
 
 ## Before opening a PR
 
@@ -22,17 +24,17 @@ The benches in the reproduction catalogue resolve from their modules. See [docs/
 - A bench change keeps `make bench-check BENCH=<name>` green.
 - A new check has a failing control in the bench's `checks_test.go`.
 - A new experiment is a `runner.Bench` cell or a pinned arm, not a shell driver.
-- A user-visible claim has a record or a linked experiment, not just prose.
+- A user-visible claim has a record or a runnable example, not just prose.
 
 ## Documentation
 
 ```sh
 make docs        # MkDocs site, opens a browser
 make docs-api    # pkg.go.dev-style API site, opens a browser
-make artifact    # bundle the thesis records
+make docs-build  # build the site with --strict
 ```
 
-The narrative docs live in `docs/`; the experiment catalogue is `EXPERIMENTS.md`.
+The docs live in `docs/`. A page that shows a command should show output you ran.
 
 ## Commit messages
 

@@ -5,166 +5,94 @@
 [![Docs](https://img.shields.io/badge/docs-mkdocs--material-4051b5)](docs/index.md)
 [![Go](https://img.shields.io/badge/go-1.27-00ADD8)](go.mod)
 
-**Deterministic, replayable discrete-event simulation for metastable failures in Go distributed
-systems.**
+**GoDES runs your Go system on a virtual clock and a simulated network so you can study it
+deterministically: the same seed replays the same checks and fingerprint, and every run leaves a record.**
 
-GoDES runs unmodified Go services — real `hashicorp/raft`, real etcd, real Temporal, real
-Tasqueue — on a simulated clock and network. A run is a seed, a world and a record: the same seed
-replays the same decisions, and the record says what happened.
+Unlike a simulator that asks you to rewrite the system in a DSL, GoDES can keep the real
+goroutines, channels, timers and sockets and virtualise the runtime around them. You can also
+describe a system as a model on the core engine when you have no code, or when the code cannot
+run in a simulator.
 
-Unlike a simulator that asks you to rewrite the system in a DSL, GoDES keeps the real goroutines,
-channels, timers and sockets. It virtualises the runtime instead.
+> **Status:** research prototype. The engine and the benches are usable; the API is not frozen.
+> Read [Limits](docs/learn/limits.md) before quoting a number from a run.
 
-> **Status:** academic prototype for a Master's thesis on metastability. The engine and the
-> etcd/raft/Temporal/Tasqueue benches are usable; the API is not frozen. Read
-> [Limits](docs/limits.md) before quoting a number.
+## Two ways in
 
-## Why
-
-A service can survive a 15-second slowdown and then stay degraded for the rest of the day: retries
-keep every slot busy, the downstream stays slow because every slot is calling it, and the backlog
-grows while the dashboard looks almost normal. Reproducing that state on a real cluster is
-expensive and the interesting interleaving is rare.
-
-GoDES makes the interleaving a seed. It runs the real system over a virtual timeline, injects the
-fault at the transport or machine plane, and writes a row with the checks, the series and the
-details. A cell can be re-run; a case study can be traced from a table to a command to a record.
-
-## What it does
-
-- **Deterministic replay.** One processor, a generated Go runtime overlay and a per-run seed pin
-  scheduling, timers, `math/rand` and selected syscalls. The same build and seed produce the same
-  evidence; the record carries the build and seed.
-- **Real systems, not models.** The bench hosts the library's own server: raft's transport, etcd's
-  embedded member and bbolt store, Temporal's server and SDK, Tasqueue's server.
-- **Faults as declarations.** Transport write/drop/delay/duplicate, machine scheduling/timers/IO,
-  and message RPCs. An armed fault reports whether it reached the seam and fired.
-- **Evidence, not vibes.** Each run writes `record.json` with the world, checks, fault engagement,
-  series and the bench's own details. The bench standard is
-  [`spotlight/README.md`](spotlight/README.md).
-
-## Quick start
-
-```go
-package main
-
-import (
-	"fmt"
-
-	"github.com/lawRathod/GoDES/core"
-)
-
-func main() {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-
-	sim.ScheduleIn(10, func(s *core.Simulation) {
-		fmt.Println("first event at", s.Now())
-	})
-	sim.ScheduleIn(20, func(s *core.Simulation) {
-		fmt.Println("second event at", s.Now())
-	})
-
-	sim.Run()
-}
-```
-
-```sh
-go run main.go
-# first event at t=10
-# second event at t=20
-```
-
-## Reproduce one result
-
-One raft cell, the default-timing lease boundary. It needs no sibling checkout. The first run on
-a machine needs `go tool godes overlay gen` once per toolchain; the generated mapping is not
-committed.
-
-```sh
-RAFT_LOG=WARN DSTDOSE=0.512 DSTRATE=1000 DSTANCHOR=drive DSTWINDOW=1,0 \
-LB_CELL=DEF-d256 LB_DELAY=256 LB_HB=1000 LB_EL=1000 LB_CM=10 LB_LEASE=500 LB_NODES=3 LB_CMDS=50 \
-  go tool godes bench raft -faults slowlink -seed 1 -budget 200s \
-  -record out/thesis/raft/def-d256 -- -run '^TestLeaseBoundary$' -timeout 260s
-```
-
-Expected: `applied=1/50`, eight lease resignations, contact age `510.0 ms`. The control at 254 ms
-serves all 50.
-
-`scripts/bench.sh` remains as a compatibility shim for the thesis command catalogue; the
-canonical entrypoint is `go tool godes bench`.
-
-The thesis index is [`THESIS.md`](THESIS.md): one entry per experiment with its claim, cells and
-seed, and one command, `go tool godes repro <experiment>`, that runs them with their controls.
-The per-cell catalogue — Temporal, etcd, raft, Tasqueue — is [`EXPERIMENTS.md`](EXPERIMENTS.md).
-The measured results are [`REPRODUCTION-REPORT.md`](REPRODUCTION-REPORT.md).
-
-## Case studies
-
-| system | question | result |
+| You have | Path | Start |
 |---|---|---|
-| [Temporal](docs/case-studies/temporal.md) | can a 15 s slowdown leave a worker stuck? | two states — timeout loop and congestion; only a slot cap at the downstream knee removed both |
-| [etcd](docs/case-studies/etcd.md) | what does a successful write cost the file? | the quota gates the allocated file, so a latch and an automated repair cycle follow |
-| [raft](docs/case-studies/raft.md) | where do commits stop under a constant delay? | `2d > lease + 10 ms`; 256 ms one-way at the library defaults |
-| Tasqueue | can a job disappear with no counter moving? | an unroutable job is consumed and dropped; a panicking handler exits the process |
-
-## How it works
+| a mechanism, an idea, or a system that cannot run in a simulator | **Model a service**: events, processes and resources on `core.Simulation` | [Path 1](docs/get-started/model.md) |
+| a Go service you want to run and perturb | **Run your Go service**: a bench runs the real code inside a `testing/synctest` bubble | [Path 2](docs/get-started/bench.md) |
 
 ```mermaid
 flowchart LR
-  A[Unmodified Go service] --> B[Runtime overlay]
-  B --> C[Synctest bubble<br/>virtual clock]
-  C --> D[Network seam<br/>fault planes]
-  D --> E[Bench: world + workload + checks]
-  E --> F[record.json<br/>series + checks + details]
+  A[Model a service] --> C[One simulation<br/>virtual clock · seed · fault planes]
+  B[Run your Go service] --> C
+  C --> D[record.json<br/>checks · series · fingerprint]
 ```
 
-Four things fix a run: the source, the overlay built from the toolchain, the cell (bench + world +
+## Try it
+
+You need Linux amd64, `git`, and Go **1.27.3** (the runtime overlay is pinned to it).
+
+```sh
+git clone https://github.com/lawRathod/GoDES.git && cd GoDES
+go tool godes overlay gen                          # once per clone and Go toolchain
+go tool godes bench ./examples/workerpool -seed 1  # a small worker pool; about a minute the first time
+go run ./examples/retry-storm                      # a model: retries against a 3-slot server
+```
+
+The bench builds a service in a simulated world, drives it, checks its invariants, repeats the run
+to confirm it is reproducible, and prints the outcome. Add `-faults degraded` to arm faults and
+`-record out/` to write `record.json`. [Install and check](docs/get-started/install.md) reads the
+output line by line.
+
+`go tool godes bench` takes a registered bench name (`etcd`, `temporal`, ...) or any package
+directory, including one in your own module.
+
+## What you get
+
+- **Deterministic replay.** One processor, a generated Go runtime overlay and a per-run seed pin
+  scheduling, timers, `math/rand` and selected syscalls. The record carries the build and seed.
+- **Faults as declarations.** Network delay, drop and duplicate; machine scheduling, timer and I/O
+  faults. Each armed fault reports whether it reached your code and fired.
+- **Checks that can fail.** `PASS`, `FAIL` or `NA` (no evidence), each check with a failing control.
+- **Real systems as examples.** [etcd](docs/examples/etcd.md) and
+  [Temporal](docs/examples/temporal.md) run as the libraries' own servers.
+
+Replay means the same checks, envelope and fingerprint, not a byte-identical trace (the teardown
+tail does not reproduce; see [Limits](docs/learn/limits.md#known-gaps)). Four things fix a run: the source, the overlay built from the toolchain, the cell (bench, world and
 fault declaration), and the seed. Change one and it is a different run.
 
 ## What is simulated, what is real
 
-| | bench (`spotlight/`) | cluster (`k8s/`) |
+| | bench | model |
 |---|---|---|
-| clock | virtual | real |
-| scheduler | pinned by the runtime overlay | kernel |
-| network | channel-backed by default; `transport=real` is opt-in | real TCP |
-| storage | real bbolt on real files (tmpfs by default) | real ext4 volume |
-| faults | declared profiles and doses | manifests (netem/Chaos) |
-| identity | seed + fingerprint | `N` repetitions, no replay |
+| clock | virtual | virtual |
+| code under test | your real Go code | your description of it |
+| scheduler | pinned by the runtime overlay | event heap |
+| network | channel-backed by default; `transport=real` is opt-in | none |
+| storage | real files (tmpfs by default) | none |
 
-## Limits
-
-The clock is virtual, the default network is simulated, the overlay is pinned to go1.27.3, and a
-dormant cockroach bench shows a system GoDES cannot host. Not every fault is modelled. A bench result
-is not a production rate. The full list, including the heavy 690 s cells and the cluster caveats,
-is [Limits](docs/limits.md).
+A bench result is not a production rate. The full list is [Limits](docs/learn/limits.md).
 
 ## Documentation
 
+- **Start:** [Docs home](docs/index.md) · [Install and check](docs/get-started/install.md)
+- **Paths:** [Model a service](docs/get-started/model.md) · [Run your Go service](docs/get-started/bench.md)
+- **Examples:** [model](docs/examples/model.md) · [bench](docs/examples/bench.md) · [etcd](docs/examples/etcd.md) · [Temporal](docs/examples/temporal.md)
+- **Learn:** [DES primer](docs/learn/des-primer.md) · [How GoDES works](docs/learn/how-it-works.md) · [Architecture](docs/learn/architecture.md) · [FAQ](docs/learn/faq.md)
+- **Reference:** [CLI and environment](docs/reference/cli.md)
+
 ```sh
-make docs        # narrative site (MkDocs Material), opens a browser
-make docs-api    # pkg.go.dev-style API site (pkgsite), opens a browser
+make docs        # the docs site (MkDocs Material), opens a browser
 make docs-build  # build the site with --strict
-make artifact    # bundle out/thesis for a release
+make docs-api    # pkg.go.dev-style API site (pkgsite)
 ```
-
-With `kubectl` connected to a cluster, `make setup-cluster` prepares it for the thesis cluster
-cells (see [k8s/THESIS.md](k8s/THESIS.md)); `make setup-cluster OBS=1` also applies observability.
-
-- [Docs home](docs/index.md)
-- [Architecture](docs/architecture.md)
-- [Bench standard](docs/bench-standard.md)
-- [Experiments](docs/experiments.md)
-- [Limits](docs/limits.md)
-- [FAQ](docs/faq.md)
-- [Thesis experiment index](THESIS.md) · [Per-cell catalogue](EXPERIMENTS.md) · [Reproduction report](REPRODUCTION-REPORT.md)
-- [Kubernetes cells](k8s/THESIS.md)
 
 ## Citation
 
-See [`CITATION.cff`](CITATION.cff) and [Citation](docs/citation.md). A release plus its record
-bundle is the citable artifact.
+See [`CITATION.cff`](CITATION.cff).
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT, see [LICENSE](LICENSE).

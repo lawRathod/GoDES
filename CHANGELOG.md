@@ -8,6 +8,14 @@ All notable changes to GoDES are recorded here. The format follows
 
 ### Added
 
+- Restructured docs site: get started (install, model a service, run your Go service), examples
+  (a model, a worker-pool bench, etcd, Temporal), a DES primer and a CLI/env reference.
+- Bot-friendly docs: `llms.txt` and `llms-full.txt` on the docs site, a Markdown copy of each page,
+  `robots.txt`, page descriptions, text alternatives for diagrams, and `AGENTS.md`.
+- `go tool godes bench` takes any package directory, inside the checkout or in an external module,
+  as well as a registered bench name.
+- `examples/workerpool` (the smallest complete bench) and `examples/retry-storm` (a core-engine
+  model), which the docs walk through.
 - `docs/` site (MkDocs Material), `make docs`, `make docs-api`.
 - Thesis experiment catalogue, reproduction report, and Kubernetes cell catalogue.
 - `CITATION.cff`, `AUTHORS`, artifact bundle target.
@@ -29,6 +37,11 @@ All notable changes to GoDES are recorded here. The format follows
 - Every `go.mod` in the repository declares `go 1.27.3`, and the vendored etcd module
   carries `toolchain go1.27.3` as well.
 - `make all` regenerates and verifies the runtime overlay; CI runs the same step.
+
+- The docs site documents Temporal and etcd only; the raft case-study page and the raft and
+  Tasqueue sections of the reference are gone (the thesis catalogues keep their cells). The
+  narrative docs use `go tool godes bench` instead of `scripts/bench.sh` and no longer mention a
+  private reference project.
 
 ### Removed
 
