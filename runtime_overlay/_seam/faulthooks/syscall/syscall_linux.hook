@@ -9,9 +9,9 @@
 # a charge may go: the hook runs first, while the goroutine still holds its P, because a goroutine
 # inside entersyscall cannot park and a virtual sleep needs a park. This is the experiment that says
 # whether injecting here links at all (nosplit callers) and whether a virtual delay charges.
-@@ after	func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {
+@@ after[goos=linux,goarch=amd64,group=syscall-trap]	func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {
 	// Count only (see dstTrapHook): this frame is nosplit, so nothing here may park or allocate.
 	_ = dstTrapHook(trap, a1)
-@@ after	func Syscall6(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err Errno) {
+@@ after[goos=linux,goarch=amd64,group=syscall-trap]	func Syscall6(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err Errno) {
 	// Count only (see dstTrapHook): this frame is nosplit, so nothing here may park or allocate.
 	_ = dstTrapHook(trap, a1)

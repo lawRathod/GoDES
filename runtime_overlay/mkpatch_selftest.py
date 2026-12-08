@@ -16,6 +16,8 @@ GENERATOR defaults to mkpatch.py next to this file. Pass another copy to show
 which cases a candidate fails.
 """
 
+import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -23,8 +25,13 @@ import sys
 import tempfile
 
 HERE = pathlib.Path(__file__).resolve().parent
-REAL_SEAM = HERE / "_seam"
 GEN = pathlib.Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else HERE / "mkpatch.py"
+# The seam belongs to the generator under test: pointing the harness at
+# another checkout's mkpatch.py must also use that checkout's hooks.
+REAL_SEAM = GEN.parent / "_seam"
+# The evaluator is part of this harness, not the candidate generator, so an
+# older generator can be tested without it.
+PLATFORM_TOOL = HERE / "platformtool.go"
 VERSION = "go1.27.3"
 TARGET = "internal/sync/mutex.go"
 HOOK_ID = "hooks/internal/sync/mutex.hook"
@@ -42,7 +49,8 @@ def text(*lines: str) -> str:
 
 
 def fixture(root: pathlib.Path, source: str, hook: str,
-            version: str = VERSION) -> tuple[pathlib.Path, pathlib.Path]:
+            version: str = VERSION, target: str = TARGET,
+            extras: dict[str, str] | None = None) -> tuple[pathlib.Path, pathlib.Path]:
     """Build a mini repo: copied generator, synthetic _seam and GOROOT."""
     seam = root / "_seam"
     (seam / "hooks").mkdir(parents=True)
@@ -57,29 +65,56 @@ def fixture(root: pathlib.Path, source: str, hook: str,
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(path, dest)
     shutil.copyfile(GEN, root / "mkpatch.py")
+    if PLATFORM_TOOL.is_file():
+        shutil.copyfile(PLATFORM_TOOL, root / "platformtool.go")
 
     goroot = root / "goroot"
     (goroot / "src" / "runtime").mkdir(parents=True)
     (goroot / "VERSION").write_text(version + "\n")
     (goroot / "src" / "runtime" / "proc.go").write_text(
         "package runtime\n\nfunc proc() {}\n")
-    target = goroot / "src" / TARGET
-    target.parent.mkdir(parents=True, exist_ok=True)
     # The banner is inserted before the package clause; real GOROOT files have
     # a copyright header, so give the fixture one too.
-    target.write_text("// synthetic test source\n\n" + source)
-    hook_path = seam / "hooks" / pathlib.Path(TARGET).with_suffix(".hook")
+    sources = {target: source}
+    sources.update(extras or {})
+    for rel, body in sources.items():
+        path = goroot / "src" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("// synthetic test source\n\n" + body)
+    hook_path = seam / "hooks" / pathlib.Path(target).with_suffix(".hook")
     hook_path.parent.mkdir(parents=True, exist_ok=True)
     hook_path.write_text(hook)
     return goroot, hook_path
 
 
-def run(root: pathlib.Path, goroot: pathlib.Path, out: str, *args: str):
+def run(root: pathlib.Path, goroot: pathlib.Path, out: str, *args: str,
+        env: dict[str, str] | None = None):
     proc = subprocess.run(
         [sys.executable, str(root / "mkpatch.py"), "--goroot", str(goroot),
          "-o", str(root / out), *args],
         cwd=root, text=True, capture_output=True,
+        env={**os.environ, **(env or {})},
     )
+    return proc, root / out
+
+
+def run_with_targets(root: pathlib.Path, goroot: pathlib.Path, out: str,
+                     targets: tuple, *args: str,
+                     env: dict[str, str] | None = None):
+    """Run main() with SUPPORTED_TARGETS replaced, to exercise a future matrix."""
+    argv = [str(root / "mkpatch.py"), "--goroot", str(goroot),
+            "-o", str(root / out), *args]
+    script = (
+        "import sys\n"
+        f"sys.path.insert(0, {str(root)!r})\n"
+        "import mkpatch\n"
+        f"mkpatch.SUPPORTED_TARGETS = {targets!r}\n"
+        f"sys.argv = {argv!r}\n"
+        "sys.exit(mkpatch.main())\n"
+    )
+    proc = subprocess.run([sys.executable, "-c", script], cwd=root,
+                          text=True, capture_output=True,
+                          env={**os.environ, **(env or {})})
     return proc, root / out
 
 
@@ -90,6 +125,41 @@ def need(condition: bool, message: str) -> None:
 
 def need_text(haystack: str, needle: str) -> None:
     need(needle in haystack, f"output does not contain {needle!r}:\n{haystack}")
+
+
+def go_env(*keys: str) -> list[str]:
+    proc = subprocess.run(["go", "env", *keys], text=True, capture_output=True,
+                          env={**os.environ, "GOTOOLCHAIN": "local"})
+    need(proc.returncode == 0, f"go env {' '.join(keys)} failed:\n{proc.stderr}")
+    return proc.stdout.split()
+
+
+def real_overlay(root: pathlib.Path) -> pathlib.Path:
+    """Generate the real overlay from this machine's GOROOT into root/overlay."""
+    out = root / "overlay"
+    proc = subprocess.run(
+        [sys.executable, str(GEN), "-o", str(out)],
+        cwd=root, text=True, capture_output=True,
+        env={**os.environ, "GOTOOLCHAIN": "local"},
+    )
+    log = proc.stdout + proc.stderr
+    need(proc.returncode == 0, f"real overlay generation failed:\n{log}")
+    need((out / "overlay.json").is_file(), f"no overlay.json in {out}:\n{log}")
+    return out
+
+
+def trivial_module(root: pathlib.Path) -> None:
+    root.mkdir(parents=True, exist_ok=True)
+    (root / "go.mod").write_text("module trivial\n\ngo 1.27.3\n")
+    (root / "main.go").write_text("package main\n\nfunc main() {}\n")
+
+
+def build_env(**extra: str) -> dict[str, str]:
+    env = {**os.environ, "GOTOOLCHAIN": "local", "GOFLAGS": ""}
+    env.pop("GOOS", None)
+    env.pop("GOARCH", None)
+    env.update(extra)
+    return env
 
 
 @case
@@ -238,10 +308,14 @@ def list_recipes_prints_stable_ids():
         log = proc.stdout + proc.stderr
         need(proc.returncode == 0, f"--list-recipes failed:\n{log}")
         lines = [line for line in proc.stdout.splitlines() if line.strip()]
-        need(f"{HOOK_ID}:1\t{TARGET}\tafter" in lines,
-             f"missing first recipe ID in {lines!r}")
-        need(f"{HOOK_ID}:3\t{TARGET}\tafter" in lines,
-             f"missing second recipe ID in {lines!r}")
+        first = next((line for line in lines
+                      if line.startswith(f"{HOOK_ID}:1\t{TARGET}\tafter")), "")
+        second = next((line for line in lines
+                       if line.startswith(f"{HOOK_ID}:3\t{TARGET}\tafter")), "")
+        need(first, f"missing first recipe ID in {lines!r}")
+        need(second, f"missing second recipe ID in {lines!r}")
+        for field in ("compiled=", "declared=", "group="):
+            need_text(first, field)
 
 
 @case
@@ -296,7 +370,7 @@ def unsupported_version_fails_closed():
         need(proc.returncode != 0, f"unsupported toolchain was accepted:\n{log}")
         need_text(log, "unsupported toolchain go1.26.6")
         need_text(log, "go1.27.3")
-        need_text(log, "SUPPORTED_GO")
+        need_text(log, "SUPPORTED_TARGETS")
 
 
 @case
@@ -319,7 +393,7 @@ def future_version_fails_closed():
         need(proc.returncode != 0, f"an unknown future toolchain was accepted:\n{log}")
         need_text(log, "unsupported toolchain go1.27.5")
         need_text(log, "go1.27.4")
-        need_text(log, "SUPPORTED_GO")
+        need_text(log, "SUPPORTED_TARGETS")
 
 
 @case
@@ -414,6 +488,273 @@ def guard_selftest_passes():
                           text=True, capture_output=True)
     need(proc.returncode == 0, f"--selftest failed:\n{proc.stdout}{proc.stderr}")
     need_text(proc.stdout, "GUARDSELFTEST PASS")
+
+
+@case
+def unsupported_target_fails_closed():
+    source = text(
+        "package sync",
+        "",
+        "func alpha() {",
+        "\tbody()",
+        "}",
+    )
+    hook = text(
+        "@@ after\tfunc alpha() {",
+        "\talphaHook()",
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        goroot, _ = fixture(pathlib.Path(td), source, hook)
+        proc, _ = run(pathlib.Path(td), goroot, "out",
+                      env={"GOOS": "darwin", "GOARCH": "arm64"})
+        log = proc.stdout + proc.stderr
+        need(proc.returncode != 0, f"an unsupported GOOS/GOARCH was accepted:\n{log}")
+        need_text(log, "unsupported target go1.27.3/darwin/arm64")
+        need_text(log, "GOOS/GOARCH come from the environment")
+        need_text(log, "SUPPORTED_TARGETS")
+
+
+@case
+def supported_env_target_is_honoured():
+    source = text(
+        "package sync",
+        "",
+        "func alpha() {",
+        "\tbody()",
+        "}",
+    )
+    hook = text(
+        "@@ after\tfunc alpha() {",
+        "\talphaHook()",
+    )
+    targets = (
+        ("go1.27.3", "linux", "amd64"),
+        ("go1.27.3", "darwin", "arm64"),
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, _ = fixture(root, source, hook)
+        proc, out = run_with_targets(root, goroot, "out", targets,
+                                     env={"GOOS": "darwin", "GOARCH": "arm64"})
+        log = proc.stdout + proc.stderr
+        need(proc.returncode == 0,
+             f"a supported GOOS/GOARCH from the environment was rejected:\n{log}")
+        meta = json.loads((out / "overlay.meta.json").read_text())
+        need((meta.get("goos"), meta.get("goarch")) == ("darwin", "arm64"),
+             f"meta target = {meta.get('goos')}/{meta.get('goarch')}, "
+             f"want darwin/arm64")
+
+
+@case
+def supported_targets_are_listed():
+    proc = subprocess.run([sys.executable, str(GEN), "--supported-targets"],
+                          text=True, capture_output=True)
+    need(proc.returncode == 0,
+         f"--supported-targets failed:\n{proc.stdout}{proc.stderr}")
+    targets = [line.strip() for line in proc.stdout.splitlines() if line.strip()]
+    need(targets[:2] == ["go1.27.4/linux/amd64", "go1.27.3/linux/amd64"],
+         f"--supported-targets = {targets!r}")
+
+
+@case
+def linux_only_target_without_declaration_fails():
+    source = text(
+        "//go:build linux",
+        "",
+        "package syscall",
+        "",
+        "func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\treturn 0, 0, 0",
+        "}",
+    )
+    hook = text(
+        "@@ after\tfunc Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\t_ = dstTrapHook(trap, a1)",
+    )
+    targets = (
+        ("go1.27.3", "linux", "amd64"),
+        ("go1.27.3", "darwin", "arm64"),
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, _ = fixture(root, source, hook, target="syscall/syscall_linux.go")
+        proc, _ = run_with_targets(root, goroot, "out", targets)
+        log = proc.stdout + proc.stderr
+        need(proc.returncode != 0,
+             f"a linux-only hook without a declaration was accepted:\n{log}")
+        need_text(log, "hooks/syscall/syscall_linux.hook:1")
+        need_text(log, "not compiled for supported target go1.27.3/darwin/arm64")
+        need_text(log, "declares no platforms")
+        need_text(log, "[goos=linux,goarch=amd64]")
+
+
+@case
+def missing_flavour_for_supported_target_fails():
+    source = text(
+        "//go:build linux",
+        "",
+        "package syscall",
+        "",
+        "func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\treturn 0, 0, 0",
+        "}",
+    )
+    hook = text(
+        "@@ after[goos=linux,goarch=amd64,group=syscall-trap]\tfunc Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\t_ = dstTrapHook(trap, a1)",
+    )
+    targets = (
+        ("go1.27.3", "linux", "amd64"),
+        ("go1.27.3", "darwin", "arm64"),
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, _ = fixture(root, source, hook, target="syscall/syscall_linux.go")
+        proc, _ = run_with_targets(root, goroot, "out", targets)
+        log = proc.stdout + proc.stderr
+        need(proc.returncode != 0,
+             f"a group with a missing flavour was accepted:\n{log}")
+        need_text(log, "recipe group 'syscall-trap' has no flavour")
+        need_text(log, "go1.27.3/darwin/arm64")
+        need_text(log, "[goos=darwin,goarch=arm64,group=syscall-trap]")
+
+
+@case
+def declared_platform_must_compile_the_target():
+    source = text(
+        "//go:build linux && amd64",
+        "",
+        "package syscall",
+        "",
+        "func Fsync(fd int) (err error) {",
+        "\treturn nil",
+        "}",
+    )
+    hook = text(
+        "@@ after[goos=linux,goarch=arm64,group=syscall-fsync]\tfunc Fsync(fd int) (err error) {",
+        "\treturn dstIOFaultSys(dstIOOpFsync, int32(fd), 0)",
+    )
+    targets = (
+        ("go1.27.3", "linux", "amd64"),
+        ("go1.27.3", "linux", "arm64"),
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, _ = fixture(root, source, hook,
+                            target="syscall/zsyscall_linux_amd64.go")
+        proc, _ = run_with_targets(root, goroot, "out", targets)
+        log = proc.stdout + proc.stderr
+        need(proc.returncode != 0,
+             f"a declaration on a non-compiled platform was accepted:\n{log}")
+        need_text(log, "declares linux/arm64")
+        need_text(log, "is not compiled for that platform")
+        need_text(log, "filename suffix or //go:build constraint")
+
+
+@case
+def list_recipes_reports_platform_coverage():
+    source = text(
+        "//go:build linux",
+        "",
+        "package syscall",
+        "",
+        "func Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\treturn 0, 0, 0",
+        "}",
+    )
+    hook = text(
+        "@@ after[go>=1.27][goos=linux,goarch=amd64,group=syscall-trap]\tfunc Syscall(trap, a1, a2, a3 uintptr) (r1, r2 uintptr, err Errno) {",
+        "\t_ = dstTrapHook(trap, a1)",
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, _ = fixture(root, source, hook, target="syscall/syscall_linux.go")
+        proc, _ = run(root, goroot, "out", "--list-recipes")
+        log = proc.stdout + proc.stderr
+        need(proc.returncode == 0, f"--list-recipes failed:\n{log}")
+        line = next((ln for ln in proc.stdout.splitlines()
+                     if ln.startswith("hooks/syscall/syscall_linux.hook:1\t")), "")
+        need(line, f"missing the platform-specific recipe in {proc.stdout!r}")
+        need_text(line, "compiled=linux/amd64")
+        need_text(line, "declared=linux/amd64")
+        need_text(line, "group=syscall-trap")
+
+
+@case
+def overlay_records_toolchain_and_target():
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        overlay = real_overlay(pathlib.Path(td))
+        meta_path = overlay / "overlay.meta.json"
+        need(meta_path.is_file(),
+             f"generation did not write {meta_path}; files: "
+             f"{sorted(p.name for p in overlay.iterdir())}")
+        meta = json.loads(meta_path.read_text())
+        version = go_env("GOVERSION")[0]
+        goos, goarch = go_env("GOOS", "GOARCH")
+        need(meta.get("go") == version,
+             f"meta go = {meta.get('go')!r}, want {version!r}")
+        need((meta.get("goos"), meta.get("goarch")) == (goos, goarch),
+             f"meta target = {meta.get('goos')}/{meta.get('goarch')}, "
+             f"want {goos}/{goarch}")
+        need("go1.27.4/linux/amd64" in meta.get("supported_targets", []),
+             f"meta supported_targets = {meta.get('supported_targets')!r}")
+
+
+@case
+def cross_compile_unsupported_target_fails():
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        overlay = real_overlay(root)
+        mod = root / "trivial"
+        trivial_module(mod)
+        proc = subprocess.run(
+            ["go", "build", f"-overlay={overlay / 'overlay.json'}",
+             "-o", str(root / "trivial-cross"), "."],
+            cwd=mod, text=True, capture_output=True,
+            env=build_env(GOOS="darwin", GOARCH="arm64", CGO_ENABLED="0"),
+        )
+        log = proc.stdout + proc.stderr
+        need(proc.returncode != 0,
+             f"GOOS=darwin GOARCH=arm64 built with the overlay:\n{log}")
+        need_text(log, "GoDES overlay:")
+        need_text(log, "linux/amd64")
+        need_text(log, "run make overlay")
+
+
+@case
+def stale_toolchain_overlay_fails_loudly():
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        overlay = real_overlay(root)
+        guard = overlay / "runtime" / "zz_seam_toolchain.go"
+        need(guard.is_file(),
+             f"generation did not write {guard}; files under runtime: "
+             f"{sorted(p.name for p in (overlay / 'runtime').iterdir())}")
+        version = go_env("GOVERSION")[0]
+        stale = "go1.27.3" if version != "go1.27.3" else "go1.27.4"
+        text = guard.read_text()
+        old = f'const dstOverlayGoVersion = "{version}"'
+        need(old in text, f"{guard} does not record {version}:\n{text}")
+        guard.write_text(text.replace(old, f'const dstOverlayGoVersion = "{stale}"', 1))
+
+        mod = root / "trivial"
+        trivial_module(mod)
+        binary = root / "trivial-stale"
+        build = subprocess.run(
+            ["go", "build", f"-overlay={overlay / 'overlay.json'}",
+             "-o", str(binary), "."],
+            cwd=mod, text=True, capture_output=True, env=build_env(),
+        )
+        need(build.returncode == 0,
+             f"building the relabelled overlay failed before startup:\n"
+             f"{build.stdout}{build.stderr}")
+        run_proc = subprocess.run([str(binary)], text=True, capture_output=True,
+                                  env=build_env())
+        log = run_proc.stdout + run_proc.stderr
+        need(run_proc.returncode != 0,
+             f"a stale overlay ran to completion:\n{log}")
+        need_text(log, f"GoDES overlay was generated for {stale}")
+        need_text(log, "run `make overlay` with the active toolchain")
 
 
 def main() -> int:

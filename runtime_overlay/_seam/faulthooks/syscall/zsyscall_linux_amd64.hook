@@ -8,12 +8,12 @@
 #
 # Both wrappers pass dstIOOpFsync, so a single declaration reaches the fd layer and the syscall
 # layer, and a store cannot escape a durability fault by choosing the lower-level call.
-@@ after	func Fdatasync(fd int) (err error) {
+@@ after[goos=linux,goarch=amd64,group=syscall-fsync]	func Fdatasync(fd int) (err error) {
 	if err := dstIOFaultSys(dstIOOpFsync, int32(fd), 0); err != nil {
 		return err
 	}
 	defer dstIOEnd()
-@@ after	func Fsync(fd int) (err error) {
+@@ after[goos=linux,goarch=amd64,group=syscall-fsync]	func Fsync(fd int) (err error) {
 	if err := dstIOFaultSys(dstIOOpFsync, int32(fd), 0); err != nil {
 		return err
 	}
