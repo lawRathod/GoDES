@@ -12,6 +12,29 @@ as it declares, and a file may appear only once in EDITS -- entries are applied
 to the *pristine* original, so a duplicate file entry would silently discard
 the earlier one.
 
+Platform coverage is derived from the target files, never from a remembered
+list. For each recipe, go/build evaluates the filename suffix and the
+//go:build constraint for every supported target (Go version x GOOS/GOARCH,
+SUPPORTED_TARGETS). A recipe whose target file is not compiled on every
+supported target must name its platforms in the marker:
+
+    @@ after[goos=linux,goarch=amd64]  <anchor>
+
+Version guards compose with it, in one bracket or several:
+
+    @@ after[go>=1.27][goos=linux,goarch=amd64,group=syscall-fsync]  <anchor>
+
+A `group=` name marks platform-specific flavours of one behaviour: every
+supported target must be covered by at least one member of the group.
+
+Two generated modules make a wrong build fail closed:
+
+  runtime/zz_seam_platform.go   build-tagged to fail on an unsupported GOOS/GOARCH
+  runtime/zz_seam_toolchain.go  fails at startup when the Go release differs
+
+`overlay.meta.json` records the release and target the workspace overlay was
+generated for, so `go tool godes overlay verify` can report a stale one.
+
 One rule for every mode. An anchor is matched only at the start of a line
 (indentation included), and the same occurrence list is used to count and to
 replace. A `<<< ... >>>` anchor matches a whole block of lines. Counting with
@@ -57,13 +80,14 @@ counters are plain fields, not atomics.
 Usage:
     mkpatch.py [-o OUTDIR] [--goroot DIR] [--no-faults]
                [--omit RECIPE_ID]... [--list-recipes] [--selftest]
-               [--supported] [--check-repo]
+               [--supported] [--supported-targets] [--check-repo]
 """
 
 import argparse
 import dataclasses
 import difflib
 import json
+import os
 import pathlib
 import re
 import subprocess
@@ -73,12 +97,22 @@ import sys
 
 SEAM_DIR = pathlib.Path(__file__).parent / "_seam"
 
-# The overlay is generated for these Go releases, and only these. The first
-# entry is the primary toolchain: orbs and the default CI job install it, and
-# the root go.mod's toolchain directive must name it. Adding a release means
-# appending it here, re-checking the hook anchors (a version guard where its
-# source differs), generating its goroot-<version>.patch, and nothing else.
-SUPPORTED_GO = ("go1.27.4", "go1.27.3")
+# The overlay is generated for these Go release x GOOS/GOARCH targets, and
+# only these. The first entry is the primary toolchain: orbs and the default CI
+# job install it, and the root go.mod's toolchain directive must name it.
+# Adding a release or a platform means adding its entries here, re-checking the
+# hook anchors (a version guard where its source differs, a goos/goarch
+# declaration where the target file is platform-specific), generating its
+# goroot-<version>.patch, and nothing else.
+SUPPORTED_TARGETS = (
+    ("go1.27.4", "linux", "amd64"),
+    ("go1.27.3", "linux", "amd64"),
+)
+
+# The release list the rest of the repository consumes. Derived from
+# SUPPORTED_TARGETS so there is still exactly one source of truth; the CI
+# matrix and .agents/setup keep reading SUPPORTED_GO unchanged.
+SUPPORTED_GO = tuple(dict.fromkeys(version for version, _, _ in SUPPORTED_TARGETS))
 
 MODULES = [
     ("base.go", "runtime/zz_seam_base.go"),
@@ -101,7 +135,12 @@ FAULT_MODULES: set[str] = {"faults.go", "poll/poll.go", "syscallio/seam.go"}
 HOOKS_DIR = SEAM_DIR / "hooks"
 FAULT_HOOKS_DIR = SEAM_DIR / "faulthooks"
 
-MARKER = re.compile(r"^(after|before|replace)(?:\*(\d+))?(?:\[([^\]]+)\])?(?:\t(.*)| <<<)$")
+MARKER = re.compile(r"^(after|before|replace)(?:\*(\d+))?((?:\[[^\]]+\])*)(?:\t(.*)| <<<)$")
+
+# A bracket holds comma-separated predicates. Version guards are the old
+# go>=1.27 form; goos/goarch declare a platform; group names a behaviour whose
+# platform flavours must cover every supported target.
+PREDICATE_KEY = re.compile(r"^(goos|goarch|group)=([A-Za-z0-9_.-]+)$")
 
 
 def die(msg: str) -> None:
@@ -195,6 +234,55 @@ def guard_ok(guards: str, target: str) -> bool:
     return True
 
 
+def parse_spec(path: pathlib.Path, marker_line: int, spec: str):
+    """Split bracket predicates into version guards, platforms, and a group.
+
+    Each bracket is self-contained: [goos=linux,goarch=amd64] is one platform,
+    [go>=1.27] is a guard, [group=syscall-fsync] joins a flavour group. More
+    than one bracket is allowed, so guards and platforms compose:
+    [go>=1.27][goos=linux,goarch=amd64,group=syscall-fsync].
+    """
+    guards: list[str] = []
+    platforms: list[tuple[str, str]] = []
+    group: str | None = None
+    for bracket in re.findall(r"\[([^\]]+)\]", spec):
+        goos = goarch = None
+        for raw in bracket.split(","):
+            item = raw.strip()
+            if not item:
+                die(f"{path}:{marker_line}: empty predicate in [{bracket}]")
+            if GUARD.match(item):
+                guards.append(item)
+                continue
+            m = PREDICATE_KEY.match(item)
+            if not m:
+                die(f"{path}:{marker_line}: unknown marker predicate {item!r} "
+                    f"in [{bracket}]; want go>=1.27, goos=linux, goarch=amd64, "
+                    f"or group=NAME")
+            key, value = m.groups()
+            if key == "group":
+                if group is not None and group != value:
+                    die(f"{path}:{marker_line}: two group names "
+                        f"({group!r}, {value!r}); a recipe belongs to one group")
+                group = value
+            elif key == "goos":
+                if goos is not None and goos != value:
+                    die(f"{path}:{marker_line}: repeated goos in one bracket")
+                goos = value
+            else:
+                if goarch is not None and goarch != value:
+                    die(f"{path}:{marker_line}: repeated goarch in one bracket")
+                goarch = value
+        if (goos is None) != (goarch is None):
+            die(f"{path}:{marker_line}: a platform declaration needs both "
+                f"goos= and goarch= (got goos={goos!r}, goarch={goarch!r})")
+        if goos is not None:
+            platforms.append((goos, goarch))
+    return (",".join(guards) if guards else None,
+            tuple(sorted(set(platforms))) if platforms else None,
+            group)
+
+
 def guard_selftest() -> int:
     """Check the comparison, since a wrong guard silently skips an injection."""
     cases = [
@@ -230,6 +318,246 @@ def supported_release(version: str) -> str | None:
 def patch_name(version: str) -> str:
     """Tracked patch filename for one release, safe for a path component."""
     return "goroot-" + re.sub(r"[^A-Za-z0-9._-]+", "_", version) + ".patch"
+
+
+# ------------------------------------------------------- supported targets ---
+
+
+def target_label(target: tuple[str, str, str]) -> str:
+    version, goos, goarch = target
+    return f"{version}/{goos}/{goarch}"
+
+
+def platform_label(platform: tuple[str, str]) -> str:
+    return f"{platform[0]}/{platform[1]}"
+
+
+def supported_platforms() -> list[tuple[str, str]]:
+    """Unique GOOS/GOARCH pairs, sorted; the platform half of each target."""
+    return sorted({(goos, goarch) for _, goos, goarch in SUPPORTED_TARGETS})
+
+
+def toolchain_go(goroot: pathlib.Path) -> str:
+    """The go command from the same GOROOT when it has one, else PATH's."""
+    local = goroot / "bin" / "go"
+    if local.is_file() and os.access(local, os.X_OK):
+        return str(local)
+    return "go"
+
+
+def go_env(goroot: pathlib.Path, *keys: str) -> dict:
+    """`go env -json KEY...` with toolchain switching off.
+
+    GOOS/GOARCH in the environment override the host defaults, and go env
+    reports that override, so this is the one place generation learns its
+    target. GOTOOLCHAIN=local keeps go from downloading another release
+    because of a go.mod directive.
+    """
+    env = dict(os.environ)
+    env["GOTOOLCHAIN"] = "local"
+    proc = subprocess.run([toolchain_go(goroot), "env", "-json", *keys],
+                          capture_output=True, text=True, env=env)
+    if proc.returncode != 0:
+        die(f"go env {' '.join(keys)} failed: {proc.stderr.strip()}")
+    try:
+        return json.loads(proc.stdout)
+    except json.JSONDecodeError as exc:
+        die(f"go env {' '.join(keys)} printed no JSON: {exc}")
+
+
+def resolve_goroot(arg: str | None) -> pathlib.Path:
+    if arg is None:
+        env = dict(os.environ)
+        env["GOTOOLCHAIN"] = "local"
+        proc = subprocess.run(["go", "env", "GOROOT"], capture_output=True,
+                              text=True, env=env)
+        if proc.returncode != 0:
+            die(f"go env GOROOT failed: {proc.stderr.strip()}")
+        arg = proc.stdout.strip()
+    goroot = pathlib.Path(arg)
+    if not (goroot / "src" / "runtime" / "proc.go").is_file():
+        die(f"{goroot} does not look like a GOROOT")
+    return goroot
+
+
+def target_file_platforms(goroot: pathlib.Path,
+                          rels: list[str]) -> dict[str, set[tuple[str, str]]]:
+    """{target source: platforms it compiles for}, evaluated by go/build.
+
+    platformtool.go asks go/build's MatchFile, which combines the filename's
+    _GOOS/_GOARCH suffix with the //go:build constraint exactly as the go
+    command does. No per-platform list is remembered here.
+    """
+    tool = pathlib.Path(__file__).resolve().parent / "platformtool.go"
+    if not tool.is_file():
+        die(f"platform coverage helper {tool} is missing")
+    platforms = supported_platforms()
+    request = {
+        "targets": [{"goos": goos, "goarch": goarch} for goos, goarch in platforms],
+        "files": [str(goroot / "src" / rel) for rel in rels],
+    }
+    env = dict(os.environ)
+    env["GOTOOLCHAIN"] = "local"
+    # The helper runs on this host and evaluates other GOOS/GOARCH values from
+    # the request; a GOOS/GOARCH env meant for generation must not cross-build it.
+    env.pop("GOOS", None)
+    env.pop("GOARCH", None)
+    proc = subprocess.run([toolchain_go(goroot), "run", str(tool)],
+                          input=json.dumps(request), capture_output=True,
+                          text=True, env=env)
+    if proc.returncode != 0:
+        die("platform coverage helper failed:\n" + proc.stderr.strip())
+    try:
+        files = json.loads(proc.stdout)["files"]
+    except (json.JSONDecodeError, KeyError) as exc:
+        die(f"platform coverage helper printed no usable JSON: {exc}\n"
+            f"{proc.stdout.strip()[:400]}")
+    out: dict[str, set[tuple[str, str]]] = {}
+    for rel in rels:
+        key = str(goroot / "src" / rel)
+        try:
+            by_target = files[key]
+        except KeyError:
+            die(f"platform coverage helper skipped {key}")
+        out[rel] = {tuple(name.split("/", 1)) for name, ok in by_target.items()
+                    if ok}
+    return out
+
+
+def validate_platform_coverage(
+        recipes_by_rel: dict[str, list["Recipe"]],
+        compiled: dict[str, set[tuple[str, str]]]) -> None:
+    """Fail unless every recipe's declaration matches its file and every group
+    covers every supported target."""
+    all_platforms = supported_platforms()
+    all_set = set(all_platforms)
+    supported_text = ", ".join(target_label(t) for t in SUPPORTED_TARGETS)
+
+    for rel, recipes in recipes_by_rel.items():
+        comp = compiled[rel]
+        for recipe in recipes:
+            if recipe.platforms is None:
+                missing = [p for p in all_platforms if p not in comp]
+                if missing:
+                    target = next(t for t in SUPPORTED_TARGETS
+                                  if (t[1], t[2]) == missing[0])
+                    if comp:
+                        example = sorted(comp)[0]
+                        hint = (f"[goos={example[0]},goarch={example[1]}] "
+                                f"(or every platform it compiles for)")
+                    else:
+                        hint = ("no supported platform compiles this target; "
+                                "point the recipe at a file that does")
+                    die(f"{recipe.id}: target src/{rel} is not compiled for "
+                        f"supported target {target_label(target)}, but the recipe "
+                        f"declares no platforms.\n"
+                        f"       Add {hint} to its @@ marker.")
+                continue
+            for platform in recipe.platforms:
+                if platform not in all_set:
+                    die(f"{recipe.id}: declares {platform_label(platform)}, "
+                        f"which is not a supported target. Supported: "
+                        f"{supported_text}.\n"
+                        f"       Add it to SUPPORTED_TARGETS first, or remove "
+                        f"the declaration.")
+                if platform not in comp:
+                    die(f"{recipe.id}: declares {platform_label(platform)}, "
+                        f"but src/{rel} is not compiled for that platform "
+                        f"(filename suffix or //go:build constraint).\n"
+                        f"       Remove that declaration or point the hook at "
+                        f"the file that compiles there.")
+
+    groups: dict[str, list[Recipe]] = {}
+    for recipes in recipes_by_rel.values():
+        for recipe in recipes:
+            if recipe.group is not None:
+                groups.setdefault(recipe.group, []).append(recipe)
+    for name, members in sorted(groups.items()):
+        members.sort(key=lambda r: r.id)
+        representative = members[0]
+        for target in SUPPORTED_TARGETS:
+            version, goos, goarch = target
+            covered = False
+            for recipe in members:
+                if recipe.guards and not guard_ok(recipe.guards, version):
+                    continue
+                effective = recipe.platforms or tuple(all_platforms)
+                if (goos, goarch) in effective:
+                    covered = True
+                    break
+            if not covered:
+                die(f"{representative.id}: recipe group {name!r} has no flavour "
+                    f"for supported target {target_label(target)}.\n"
+                    f"       Add a recipe for {goos}/{goarch} with "
+                    f"[goos={goos},goarch={goarch},group={name}], or remove "
+                    f"group= from the remaining flavours.")
+
+
+def recipe_report(recipe: "Recipe", compiled: set[tuple[str, str]]) -> str:
+    comp = ",".join(platform_label(p) for p in sorted(compiled)) or "none"
+    declared = ("every supported target" if recipe.platforms is None else
+                ",".join(platform_label(p) for p in recipe.platforms))
+    return (f"compiled={comp}\tdeclared={declared}\t"
+            f"group={recipe.group or '-'}")
+
+
+# ----------------------------------------------------- generated guard code ---
+
+
+def platform_tag(platforms: list[tuple[str, str]]) -> str:
+    """A //go:build expression true only on an unsupported GOOS/GOARCH."""
+    return " && ".join(f"!({goos} && {goarch})" for goos, goarch in platforms)
+
+
+def platform_guard_source(version: str, platforms: list[tuple[str, str]]) -> str:
+    names = ",".join(platform_label(p) for p in platforms)
+    # Keep the message short: the compiler truncates long string constants in
+    # its diagnostic, and the point is that the targets are readable.
+    message = f"GoDES overlay: {names} only; run make overlay"
+    return f"""// Code generated by runtime_overlay/mkpatch.py from SUPPORTED_TARGETS ({version}). DO NOT EDIT.
+
+//go:build {platform_tag(platforms)}
+
+package runtime
+
+// This file is compiled only for a GOOS/GOARCH the overlay does not
+// support. The declaration below fails the build, and the compiler's
+// error carries the supported targets.
+var _ int = {json.dumps(message)}
+"""
+
+
+def toolchain_guard_source(version: str, goos: str, goarch: str) -> str:
+    return f"""// Code generated by runtime_overlay/mkpatch.py against {version}. DO NOT EDIT.
+
+package runtime
+
+// dstOverlayGoVersion is the Go release whose GOROOT sources this
+// overlay replaced. buildVersion is the linker-set release of the
+// toolchain that built this binary.
+const dstOverlayGoVersion = {json.dumps(version)}
+
+const dstOverlayGeneratedGOOS = {json.dumps(goos)}
+const dstOverlayGeneratedGOARCH = {json.dumps(goarch)}
+
+func init() {{
+	if buildVersion != dstOverlayGoVersion {{
+		throw("GoDES overlay was generated for " + dstOverlayGoVersion +
+			", but this binary was built with " + buildVersion +
+			"; run `make overlay` with the active toolchain")
+	}}
+}}
+"""
+
+
+def overlay_meta(version: str, goos: str, goarch: str) -> dict:
+    """The provenance `go tool godes overlay verify` compares to the toolchain."""
+    return {
+        "go": version,
+        "goos": goos,
+        "goarch": goarch,
+        "supported_targets": [target_label(t) for t in SUPPORTED_TARGETS],
+    }
 
 
 GO_DIRECTIVE = re.compile(r"^go\s+(\S+)\s*$")
@@ -321,6 +649,8 @@ class Recipe:
     mode: str             # after | before | replace
     want: int             # expected whole-line occurrences of the anchor
     guards: str | None
+    platforms: tuple[tuple[str, str], ...] | None  # None means every supported target
+    group: str | None
     anchor: str
     block: str
 
@@ -352,8 +682,8 @@ def parse_recipe(path: pathlib.Path, hook: str, rel: str) -> list[Recipe]:
         m = MARKER.match(line[3:].rstrip("\n"))
         if not m:
             die(f"{path}:{i + 1}: malformed marker: {line!r}")
-        mode, want, guards = m.group(1), int(m.group(2) or 1), m.group(3)
-        inline = m.group(4)
+        mode, want, spec, inline = m.group(1), int(m.group(2) or 1), m.group(3), m.group(4)
+        guards, platforms, group = parse_spec(path, marker_line, spec)
         i += 1
         if inline is None:  # <<< ... >>> block anchor
             anchor = []
@@ -377,7 +707,8 @@ def parse_recipe(path: pathlib.Path, hook: str, rel: str) -> list[Recipe]:
         if not b.endswith("\n"):
             b += "\n"
         out.append(Recipe(hook=hook, line=marker_line, rel=rel, mode=mode,
-                          want=want, guards=guards, anchor=a, block=b))
+                          want=want, guards=guards, platforms=platforms,
+                          group=group, anchor=a, block=b))
     return out
 
 
@@ -408,10 +739,12 @@ def main() -> int:
                     help="check the version-guard comparison and exit")
     ap.add_argument("--supported", action="store_true",
                     help="print the supported releases (primary first) and exit")
+    ap.add_argument("--supported-targets", action="store_true",
+                    help="print the supported go1.x/goos/goarch targets and exit")
     ap.add_argument("--check-repo", action="store_true",
                     help="check go.mod toolchain policy and tracked patches, then exit")
     ap.add_argument("--list-recipes", action="store_true",
-                    help="print recipe IDs (and their target/mode) and exit")
+                    help="print recipe IDs (target/mode/platform coverage) and exit")
     ap.add_argument("--omit", action="append", default=[], metavar="RECIPE_ID",
                     help="generate without one recipe; repeatable (see --list-recipes)")
     ap.add_argument("--no-faults", action="store_true",
@@ -423,16 +756,25 @@ def main() -> int:
         for version in SUPPORTED_GO:
             print(version)
         return 0
+    if args.supported_targets:
+        for target in SUPPORTED_TARGETS:
+            print(target_label(target))
+        return 0
     if args.check_repo:
         return check_repo(pathlib.Path(__file__).resolve().parent.parent)
 
     edits_by_rel = load_recipes(not args.no_faults)
     total = sum(len(edits) for edits in edits_by_rel.values())
+
+    goroot = resolve_goroot(args.goroot)
+
     if args.list_recipes:
+        compiled = target_file_platforms(goroot, sorted(edits_by_rel))
         for rel, edits in edits_by_rel.items():
             for recipe in edits:
-                guard = f"\t[{recipe.guards}]" if recipe.guards else ""
-                print(f"{recipe.id}\t{rel}\t{recipe.mode}{guard}")
+                guard = f"[{recipe.guards}]" if recipe.guards else ""
+                print(f"{recipe.id}\t{rel}\t{recipe.mode}{guard}\t"
+                      f"{recipe_report(recipe, compiled[rel])}")
         return 0
 
     omit = set(args.omit)
@@ -441,13 +783,6 @@ def main() -> int:
     if unknown:
         die("--omit names unknown recipe(s): " + ", ".join(unknown)
             + " (run mkpatch.py --list-recipes)")
-
-    goroot = pathlib.Path(args.goroot or subprocess.run(
-        ["go", "env", "GOROOT"], capture_output=True, text=True, check=True
-    ).stdout.strip())
-    if not (goroot / "src" / "runtime" / "proc.go").is_file():
-        print(f"FATAL: {goroot} does not look like a GOROOT", file=sys.stderr)
-        return 1
 
     incomplete = SEAM_DIR / "RECIPES_INCOMPLETE"
     if incomplete.is_file():
@@ -458,8 +793,7 @@ def main() -> int:
     if version_file.is_file() and version_file.read_text().strip():
         version = version_file.read_text().strip().splitlines()[0].strip()
     else:
-        version = subprocess.run(["go", "env", "GOVERSION"], capture_output=True,
-                                 text=True, check=True).stdout.strip()
+        version = go_env(goroot, "GOVERSION")["GOVERSION"]
     if supported_release(version) is None:
         if re.fullmatch(r"go\d+\.\d+(?:\.\d+)?", version) is None:
             die(f"unsupported toolchain {version}: not a stock Go release; "
@@ -469,9 +803,22 @@ def main() -> int:
                 f"targets. Point --goroot at a stock Go release.")
         die(f"unsupported toolchain {version}: mkpatch.py supports "
             f"{', '.join(SUPPORTED_GO)}.\n"
-            f"       Add {version} to SUPPORTED_GO in mkpatch.py after "
+            f"       Add it to SUPPORTED_TARGETS in mkpatch.py after "
             f"re-checking the hook anchors and generating its "
             f"{patch_name(version)}, or point --goroot at a supported tree.")
+
+    target_env = go_env(goroot, "GOOS", "GOARCH")
+    goos, goarch = target_env["GOOS"], target_env["GOARCH"]
+    if (version, goos, goarch) not in SUPPORTED_TARGETS:
+        supported = ", ".join(target_label(t) for t in SUPPORTED_TARGETS)
+        die(f"unsupported target {version}/{goos}/{goarch}: mkpatch.py "
+            f"generates only for {supported}.\n"
+            f"       GOOS/GOARCH come from the environment and `go env`; "
+            f"generate on a supported platform, or add this target to "
+            f"SUPPORTED_TARGETS in mkpatch.py.")
+
+    compiled = target_file_platforms(goroot, sorted(edits_by_rel))
+    validate_platform_coverage(edits_by_rel, compiled)
 
     out = pathlib.Path(args.out).resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -551,11 +898,22 @@ def main() -> int:
     emitted = [(s, d) for s, d in MODULES
                if not (args.no_faults and s in FAULT_MODULES)]
 
+    # Generated guard modules. They are not recipes: they carry the supported
+    # target and toolchain lists, so a wrong build fails before any hook runs.
+    generated = [
+        ("runtime/zz_seam_platform.go",
+         platform_guard_source(version, supported_platforms())),
+        ("runtime/zz_seam_toolchain.go",
+         toolchain_guard_source(version, goos, goarch)),
+    ]
+
     written = {str(out / rel) for rel in edits_by_rel}
     written |= {str(out / dest) for _, dest in emitted}
+    written |= {str(out / rel) for rel, _ in generated}
     for stray in sorted(out.rglob("*")):
         if stray.is_file() and str(stray) not in written \
-                and stray.name != "overlay.json" and stray.name != "go.mod" \
+                and stray.name not in ("overlay.json", "overlay.meta.json",
+                                       "go.mod") \
                 and not (stray.name.startswith("goroot-")
                          and stray.name.endswith(".patch")):
             stray.unlink()
@@ -573,15 +931,28 @@ def main() -> int:
         replace[str(goroot / "src" / dest_rel)] = str(dst_path)
         print(f"  added   {dest_rel}")
 
+    for dest_rel, text in generated:
+        dst_path = out / dest_rel
+        dst_path.parent.mkdir(parents=True, exist_ok=True)
+        dst_path.write_text(text)
+        diffs.append("".join(difflib.unified_diff(
+            [], text.splitlines(keepends=True),
+            fromfile="/dev/null", tofile=f"b/src/{dest_rel}")))
+        replace[str(goroot / "src" / dest_rel)] = str(dst_path)
+        print(f"  added   {dest_rel}")
+
     patch_path = out / patch_name(version)
     patch_path.write_text(
         f"# generated by mkpatch.py against {version}\n" + "".join(diffs))
     (out / "overlay.json").write_text(
         json.dumps({"Replace": replace}, indent=2, sort_keys=True) + "\n")
+    (out / "overlay.meta.json").write_text(
+        json.dumps(overlay_meta(version, goos, goarch), indent=2,
+                   sort_keys=True) + "\n")
 
     print(f"\nrecipes: {applied} applied, {skipped} skipped by guard, "
           f"{omitted} omitted ({total} total)")
-    print(f"goroot:  {goroot}\nversion: {version}")
+    print(f"goroot:  {goroot}\nversion: {version}\ntarget:  {goos}/{goarch}")
     print(f"overlay: {out / 'overlay.json'}\ndiff:    {patch_path}")
     return 0
 

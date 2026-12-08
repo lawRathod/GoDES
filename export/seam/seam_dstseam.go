@@ -4,6 +4,16 @@ package export
 
 import _ "unsafe" // for go:linkname
 
+// dstOverlayStamp is defined by the generated runtime overlay. Referencing it
+// from init makes every dstseam build carry the reference, so an overlay map
+// that replaced nothing fails at link time with this symbol instead of letting
+// the binary run stock.
+//
+//go:linkname dstOverlayStamp runtime.dstOverlayStamp
+func dstOverlayStamp()
+
+func init() { dstOverlayStamp() }
+
 //go:linkname dstActive runtime.dstActive
 func dstActive() bool
 

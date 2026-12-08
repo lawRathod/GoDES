@@ -50,6 +50,13 @@ func dstSetSeed(seed uint64) {
 //go:nosplit
 func dstActive() bool { return dstSeedState != 0 }
 
+// dstOverlayStamp is defined only when this generated overlay is in the build.
+// A dstseam package imports a reference to it, so a seam build whose overlay
+// map replaced nothing fails at link time instead of silently running stock.
+//
+//go:linkname dstOverlayStamp
+func dstOverlayStamp() {}
+
 // ---- process map hash seed ----
 //
 // Go seeds the map hash key (internal/runtime/maps.hashkey and aeskeysched)

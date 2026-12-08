@@ -74,6 +74,54 @@ func TestOverlayUnsupported(t *testing.T) {
 	}
 }
 
+func TestCheckOverlayMeta(t *testing.T) {
+	good := []byte(`{"go":"go1.27.4","goos":"linux","goarch":"amd64"}`)
+	if err := checkOverlayMeta(good, "go1.27.4", "linux", "amd64"); err != nil {
+		t.Fatalf("checkOverlayMeta rejected a matching overlay: %v", err)
+	}
+	stale := []byte(`{"go":"go1.27.3","goos":"linux","goarch":"amd64"}`)
+	err := checkOverlayMeta(stale, "go1.27.4", "linux", "amd64")
+	if err == nil {
+		t.Fatal("checkOverlayMeta accepted an overlay generated for go1.27.3")
+	}
+	for _, want := range []string{"generated for go1.27.3", "active toolchain is go1.27.4", "make overlay"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("stale meta error %q does not contain %q", err, want)
+		}
+	}
+	wrongTarget := []byte(`{"go":"go1.27.4","goos":"darwin","goarch":"arm64"}`)
+	err = checkOverlayMeta(wrongTarget, "go1.27.4", "linux", "amd64")
+	if err == nil || !strings.Contains(err.Error(), "generated for darwin/arm64") {
+		t.Errorf("checkOverlayMeta for another target = %v, want the target mismatch", err)
+	}
+	if err := checkOverlayMeta([]byte("not json"), "go1.27.4", "linux", "amd64"); err == nil {
+		t.Error("checkOverlayMeta accepted malformed JSON")
+	}
+}
+
+func TestCheckOverlayGOROOT(t *testing.T) {
+	good := []byte(`{"Replace":{"/opt/go/src/runtime/proc.go":"/tmp/proc.go","/opt/go/src/runtime/zz_seam_platform.go":"/tmp/zz.go"}}`)
+	if err := checkOverlayGOROOT(good, "/opt/go"); err != nil {
+		t.Fatalf("checkOverlayGOROOT rejected its own GOROOT: %v", err)
+	}
+	foreign := []byte(`{"Replace":{"/other/go/src/runtime/proc.go":"/tmp/proc.go"}}`)
+	err := checkOverlayGOROOT(foreign, "/opt/go")
+	if err == nil {
+		t.Fatal("checkOverlayGOROOT accepted a foreign GOROOT")
+	}
+	for _, want := range []string{"/other/go/src/runtime/proc.go", "/opt/go", "make overlay"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("foreign overlay error %q does not contain %q", err, want)
+		}
+	}
+	if err := checkOverlayGOROOT([]byte(`{"Replace":{}}`), "/opt/go"); err == nil {
+		t.Error("checkOverlayGOROOT accepted an empty replacement map")
+	}
+	if err := checkOverlayGOROOT([]byte("not json"), "/opt/go"); err == nil {
+		t.Error("checkOverlayGOROOT accepted malformed JSON")
+	}
+}
+
 func TestFirstOverlayDiff(t *testing.T) {
 	got := firstOverlayDiff([]byte("a\nb\nc\n"), []byte("a\nB\nc\n"))
 	for _, want := range []string{"line 2", "tracked:   b", "generated: B"} {
