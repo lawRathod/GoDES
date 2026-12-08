@@ -134,9 +134,8 @@ func TestBubbleWriteUnblocksOnClose(t *testing.T) {
 			t.Fatal("a parked writer was not released by Close")
 		}
 		wg.Wait()
-		// Settle, as in the test above: the pump's 1 ms pacing sleep must expire before the bubble closes.
+		// Settle, as in the test above, so the closed conn's goroutines are parked before the bubble ends.
 		_ = server.Close()
-		time.Sleep(5 * time.Millisecond)
 		synctest.Wait()
 	})
 }

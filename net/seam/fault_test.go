@@ -265,7 +265,7 @@ func TestDropDrawFiresOnARealConn(t *testing.T) {
 			drained = true
 			_ = ln.Close()
 			for i := 0; i < 20; i++ {
-				time.Sleep(10 * time.Millisecond) // virtual: the pump paces itself with a real sleep
+				time.Sleep(10 * time.Millisecond) // virtual: let in-flight deliveries drain
 				synctest.Wait()
 			}
 		}

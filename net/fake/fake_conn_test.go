@@ -486,8 +486,8 @@ func TestFakeConnBubbleDeliveryHonoursLatency(t *testing.T) {
 		if !sawLatency {
 			t.Fatalf("delivery primitive never saw the %d ms latency: saw %v", lat, all)
 		}
-		if want := time.Duration(lat.Int64()) * time.Millisecond; elapsed < want {
-			t.Fatalf("virtual round trip was %v, want at least %v", elapsed, want)
+		if want := time.Duration(lat.Int64()) * time.Millisecond; elapsed != want {
+			t.Fatalf("virtual round trip was %v, want exactly the configured %v", elapsed, want)
 		}
 	})
 }
@@ -523,7 +523,7 @@ func TestFakeConnDelayedWriteHoldsBackLaterWrites(t *testing.T) {
 		defer func() {
 			_ = c1.Close()
 			_ = c2.Close()
-			time.Sleep(5 * time.Millisecond) // drain the pump, which paces itself with a virtual sleep
+			synctest.Wait() // let the closed conn's goroutines park before the bubble ends
 		}()
 
 		if _, err := c1.Write([]byte("first")); err != nil {

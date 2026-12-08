@@ -362,7 +362,11 @@ func (c *FakeConn) SetTransportObserver(obs TransportObserver) {
 	c.observer = obs
 }
 
-// Close marks the connection as closed and notifies blocked readers on both ends so they unblock with io.EOF.
+// bubbleDeliverLoop drains deliverQueue one item at a time. Waiting for each delivery to finish
+// before starting the next is what keeps writes in order: synctest fires timers with equal deadlines
+// in arbitrary order, and this handoff means the pump never has two delivery timers pending at once.
+// It must not pace itself with a timer between items -- that adds virtual time to every hop. When the
+// queue is empty the pump parks on pumpWake, which synctest sees as durably blocked.
 func (c *FakeConn) bubbleDeliverLoop() {
 	for {
 		c.deliverMu.Lock()
@@ -387,13 +391,6 @@ func (c *FakeConn) bubbleDeliverLoop() {
 		case <-done:
 		case <-c.pumpStop:
 			return // a closed conn needs no delivery; the armed one still completes on its own timer
-		}
-		pace := time.NewTimer(time.Millisecond)
-		select {
-		case <-pace.C:
-		case <-c.pumpStop:
-			pace.Stop()
-			return
 		}
 	}
 }
