@@ -1,0 +1,415 @@
+package overlaycheck
+
+import (
+	"sort"
+	"testing"
+)
+
+// recipeContract is one row of the overlay's recipe inventory. Recipe IDs come
+// from `mkpatch.py --list-recipes` and are stable for a given toolchain:
+// <hook path under _seam>:<marker line>.
+//
+// A row either names the contract tests that prove its behaviour, is marked
+// BuildOnly because omitting it breaks the overlay build before any test can
+// run, or carries an Allowlist reason saying why no contract can distinguish
+// its absence. There is no fourth state: the mutation gate fails on any recipe
+// that survives without an allowlist reason.
+type recipeContract struct {
+	Recipe    string   `json:"recipe"`
+	Behaviour string   `json:"behaviour"`
+	Tests     []string `json:"tests,omitempty"`
+	BuildOnly bool     `json:"build_only,omitempty"`
+	Allowlist string   `json:"allowlist,omitempty"`
+}
+
+var recipeInventory = []recipeContract{
+	{
+		Recipe:    "hooks/crypto/internal/sysrand/rand.hook:22",
+		Behaviour: "Declares the linkname through which crypto/internal/sysrand.Read reaches the seeded runtime fill.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/crypto/internal/sysrand/rand.hook:28",
+		Behaviour: "crypto/rand.Read fills from the seeded decision stream instead of the kernel entropy source.",
+		Tests:     []string{"TestContractCryptoRandSeed"},
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:14",
+		Behaviour: "Removes the original Mutex declaration so the next recipe can reinsert it below the lock-cost declarations; omitting it redeclares Mutex.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:27",
+		Behaviour: "Declares the dstLock* kinds and the linkname target dstLockWait, which every lock-cost hook calls.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:45",
+		Behaviour: "A failed TryLock on an already held or starving mutex is counted as a try.",
+		Tests:     []string{"TestContractLockAccounting"},
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:50",
+		Behaviour: "Entering lockSlow is counted as contention.",
+		Tests:     []string{"TestContractLockAccounting"},
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:52",
+		Behaviour: "A waiter that actually blocks after failing to acquire is counted as blocked.",
+		Tests:     []string{"TestContractLockAccounting"},
+	},
+	{
+		Recipe:    "hooks/internal/sync/mutex.hook:57",
+		Behaviour: "A TryLock whose compare-and-swap fails is counted as a try.",
+		Tests:     []string{"TestContractLockTryCAS"},
+	},
+	{
+		Recipe:    "hooks/math/rand/rand.hook:14",
+		Behaviour: "Declares the linkname seed hook used by NewSource.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/math/rand/rand.hook:20",
+		Behaviour: "NewSource derives its seed from the calling goroutine's decision stream, so clock-seeded generators are reproducible; a deliberate fixed seed survives when the seam is off.",
+		Tests:     []string{"TestContractMathRandSeed"},
+	},
+	{
+		Recipe:    "faulthooks/math/rand/rand.hook:12",
+		Behaviour: "Declares the linkname collapse predicate used by NewSource under fault injection.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "faulthooks/math/rand/rand.hook:19",
+		Behaviour: "When the seed-collapse fault is active, every NewSource seed collapses to one, so independent generators agree.",
+		Tests:     []string{"TestContractFaultSeedCollapse"},
+	},
+	{
+		Recipe:    "hooks/net/dial.hook:19",
+		Behaviour: "DialContext calls the registered dial hook and returns its conn and error when claimed; declined addresses fall through to the kernel.",
+		Tests:     []string{"TestContractNetNeutral", "TestContractNetDialRoutes", "TestContractNetDialConcurrent"},
+	},
+	{
+		Recipe:    "hooks/net/dial.hook:23",
+		Behaviour: "ListenConfig.Listen calls the registered listen hook and returns its listener when claimed; declined addresses fall through to the kernel.",
+		Tests:     []string{"TestContractNetNeutral", "TestContractNetListenRoutes"},
+	},
+	{
+		Recipe:    "hooks/runtime/chan.hook:20",
+		Behaviour: "A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle.",
+		Tests:     []string{"TestContractChanAdoption"},
+	},
+	{
+		Recipe:    "hooks/runtime/lock_spinbit.hook:14",
+		Behaviour: "mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run.",
+		Tests:     []string{"TestContractMutexProfileOff"},
+	},
+	{
+		Recipe:    "hooks/runtime/lock_spinbit.hook:20",
+		Behaviour: "The random anti-starvation tail wake is pinned off while the seam is active.",
+		Allowlist: "the tail wake only chooses which parked waiter is woken; any observable is a scheduler race with no deterministic expected result",
+	},
+	{
+		Recipe:    "hooks/runtime/mgc.hook:14",
+		Behaviour: "Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs.",
+		Tests:     []string{"TestContractGCSuppressed"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgc.hook:18",
+		Behaviour: "The background sweep goroutine is not woken while the seam is active.",
+		Allowlist: "the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P",
+	},
+	{
+		Recipe:    "hooks/runtime/mgcscavenge.hook:14",
+		Behaviour: "scavengerState.ready does not arm sysmon's scavenger wake while the seam is active.",
+		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+	},
+	{
+		Recipe:    "hooks/runtime/mgcscavenge.hook:20",
+		Behaviour: "scavengerState.wake does not unpark the scavenger while the seam is active.",
+		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+	},
+	{
+		Recipe:    "hooks/runtime/mgcscavenge.hook:24",
+		Behaviour: "The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event.",
+		Allowlist: "defense in depth around one background goroutine: the other two scavenger guards still keep it off when this one is omitted",
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:14",
+		Behaviour: "gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay.",
+		Tests:     []string{"TestContractTraceEvents", "TestContractIdentityLeak", "TestContractSwitchDelay"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:18",
+		Behaviour: "schedinit reads DSTSEED (default 42, 0 off), the feature gates, and DSSWEEP, failing closed on malformed values.",
+		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSwitchDelay"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:34",
+		Behaviour: "goready records a trace ready event whose parent is the waking goroutine.",
+		Tests:     []string{"TestContractTraceEvents"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:42",
+		Behaviour: "A goroutine's identity-table entry is freed when it exits.",
+		Tests:     []string{"TestContractIdentityLeak"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:44",
+		Behaviour: "entersyscall counts a real syscall made while a bubble is in scope.",
+		Tests:     []string{"TestContractClockEscapes"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:46",
+		Behaviour: "A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC.",
+		Tests:     []string{"TestContractIdentityLeak"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:52",
+		Behaviour: "newproc emits a trace spawn event carrying the child seed and goid.",
+		Tests:     []string{"TestContractTraceEvents"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:54",
+		Behaviour: "sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active.",
+		Tests:     []string{"TestContractSysmonOff"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:69",
+		Behaviour: "runqput uses no runnext slot by default (FIFO order) and a seeded coin when DSTSCHED_FIFO=0.",
+		Tests:     []string{"TestContractRunQueueFIFO"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:75",
+		Behaviour: "runqputslow's batch shuffle runs under the seam, not only under race mode.",
+		Tests:     []string{"TestContractRunQueueShuffle"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:81",
+		Behaviour: "runqputslow's batch shuffle draws from the seeded stream instead of cheaprandn.",
+		Tests:     []string{"TestContractRunQueueShuffle"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:87",
+		Behaviour: "runqputbatch's local-queue shuffle runs under the seam, not only under race mode.",
+		Tests:     []string{"TestContractRunQueueShuffle"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:93",
+		Behaviour: "runqputbatch's local-queue shuffle draws from the seeded stream.",
+		Tests:     []string{"TestContractRunQueueShuffle"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/proc.hook:14",
+		Behaviour: "A run-queue put selected by the strand fault drops the goroutine, so the work it owed never completes.",
+		Tests:     []string{"TestContractFaultStrand"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:28",
+		Behaviour: "runtime.rand draws from the seeded stream; math/rand's global source consumes it.",
+		Tests:     []string{"TestContractMathRandSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:32",
+		Behaviour: "maps_rand draws from the seeded stream, so map iteration order is reproducible.",
+		Tests:     []string{"TestContractMapSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:36",
+		Behaviour: "runtime.cheaprand draws from the seeded stream.",
+		Tests:     []string{"TestContractCheapRandSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:40",
+		Behaviour: "runtime.cheaprandu64 draws from the seeded stream (go1.27 shape).",
+		Tests:     []string{"TestContractCheapRandSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/rand.hook:44",
+		Behaviour: "runtime.cheaprand64 draws from the seeded stream (go<1.27 shape).",
+		Allowlist: "version-guarded off on go1.27.x; the go1.27 recipe at line 40 carries the same intent on this toolchain",
+	},
+	{
+		Recipe:    "hooks/runtime/runtime2.hook:14",
+		Behaviour: "Adds the per-g seed, per-site decision counters, identity slot and switch-delay counter to the g struct.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/runtime/runtime2.hook:38",
+		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock.",
+		Tests:     []string{"TestContractMutexWaitIdle"},
+	},
+	{
+		Recipe:    "hooks/runtime/select.hook:19",
+		Behaviour: "select's case choice draws from the seeded stream.",
+		Tests:     []string{"TestContractSelectSeed"},
+	},
+	{
+		Recipe:    "hooks/runtime/select.hook:21",
+		Behaviour: "A select case's channel is adopted into the current bubble before idleness is computed.",
+		Tests:     []string{"TestContractSelectAdoption"},
+	},
+	{
+		Recipe:    "hooks/runtime/time.hook:14",
+		Behaviour: "The timer heap's tie-break order draws from the seeded stream.",
+		Tests:     []string{"TestContractTimerOrder"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/time.hook:14",
+		Behaviour: "Sleep and timer deadlines are scaled by the active deadline fault.",
+		Tests:     []string{"TestContractFaultDeadlineScale"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/time.hook:16",
+		Behaviour: "A timer arming selected by the drop fault is pushed to maxWhen, deferring the deadline instead of hanging.",
+		Tests:     []string{"TestContractFaultTimerDrop"},
+	},
+	{
+		Recipe:    "hooks/runtime/time_nofake.hook:14",
+		Behaviour: "nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine.",
+		Tests:     []string{"TestContractBubbleTime"},
+	},
+	{
+		Recipe:    "faulthooks/internal/poll/fd_fsync_posix.hook:10",
+		Behaviour: "FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once.",
+		Allowlist: "on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation; omitting only the fd layer changes no observable result",
+	},
+	{
+		Recipe:    "faulthooks/internal/poll/fd_unix.hook:10",
+		Behaviour: "FD.Read applies the machine.io delay/fail action.",
+		Tests:     []string{"TestContractFaultIORead"},
+	},
+	{
+		Recipe:    "faulthooks/internal/poll/fd_unix.hook:15",
+		Behaviour: "FD.Pread applies the machine.io delay/fail action.",
+		Tests:     []string{"TestContractFaultIOPread"},
+	},
+	{
+		Recipe:    "faulthooks/internal/poll/fd_unix.hook:20",
+		Behaviour: "FD.Write applies the machine.io delay/fail action.",
+		Tests:     []string{"TestContractFaultIOWrite"},
+	},
+	{
+		Recipe:    "faulthooks/internal/poll/fd_unix.hook:25",
+		Behaviour: "FD.Pwrite applies the machine.io delay/fail action.",
+		Tests:     []string{"TestContractFaultIOPwrite"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/sema.hook:14",
+		Behaviour: "A semaphore release selected by the lost-wake fault skips the wake, stranding a waiter.",
+		Tests:     []string{"TestContractFaultLostWake"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/synctest.hook:14",
+		Behaviour: "Initializes the fault base when a bubble starts, so window offsets are relative to bubble time.",
+		Allowlist: "the same base is initialized lazily by the first fault hook; no deterministic probe distinguishes the two orders",
+	},
+	{
+		Recipe:    "faulthooks/runtime/synctest.hook:16",
+		Behaviour: "Every bubble clock advance goes through the fault transform, applying clock scale and clock skew.",
+		Tests:     []string{"TestContractFaultClockScale", "TestContractFaultSkew"},
+	},
+	{
+		Recipe:    "faulthooks/syscall/syscall_linux.hook:12",
+		Behaviour: "Syscall counts and prices file traps crossing the raw syscall funnel.",
+		Tests:     []string{"TestContractFaultTrapSyscall"},
+	},
+	{
+		Recipe:    "faulthooks/syscall/syscall_linux.hook:15",
+		Behaviour: "Syscall6 counts and prices file traps crossing the raw syscall funnel.",
+		Tests:     []string{"TestContractFaultTrapSyscall6"},
+	},
+	{
+		Recipe:    "faulthooks/syscall/zsyscall_linux_amd64.hook:11",
+		Behaviour: "Fdatasync enters the durability site directly, so stores that bypass package os still see fsync faults.",
+		Tests:     []string{"TestContractFaultRawFsync"},
+	},
+	{
+		Recipe:    "faulthooks/syscall/zsyscall_linux_amd64.hook:16",
+		Behaviour: "Fsync enters the durability site directly, so stores that bypass package os still see fsync faults.",
+		Tests:     []string{"TestContractFaultRawFsync"},
+	},
+}
+
+// stockContractTests are compiled without the overlay (no dstseed tag). Every
+// other contract is overlay-only; the gate records the split.
+var stockContractTests = []string{"TestContractNetNeutral"}
+
+var declaredContracts = map[string][]string{}
+
+// declareContract records the recipe IDs a contract test proves, and checks
+// that the test's declaration matches the committed inventory exactly. Call it
+// first in every contract test; a missed or extra ID is a test failure, so the
+// inventory cannot drift away from the tests that implement it.
+func declareContract(t *testing.T, recipes ...string) {
+	t.Helper()
+	if declaredContracts == nil {
+		t.Fatalf("contract registry is nil")
+	}
+	declaredContracts[t.Name()] = append([]string(nil), recipes...)
+
+	entry := recipeByID()
+	want := map[string]bool{}
+	for _, r := range recipes {
+		row, ok := entry[r]
+		if !ok {
+			t.Errorf("contract %s declares unknown recipe %q", t.Name(), r)
+			continue
+		}
+		if row.BuildOnly {
+			t.Errorf("contract %s declares build-only recipe %q", t.Name(), r)
+		}
+		if row.Allowlist != "" {
+			t.Errorf("contract %s declares allowlisted recipe %q", t.Name(), r)
+		}
+		if !contains(row.Tests, t.Name()) {
+			t.Errorf("recipe %q does not list %s as a contract", r, t.Name())
+		}
+		want[r] = true
+	}
+	expected := map[string]bool{}
+	for id, row := range entry {
+		if contains(row.Tests, t.Name()) {
+			expected[id] = true
+		}
+	}
+	for id := range expected {
+		if !want[id] {
+			t.Errorf("contract %s must declare recipe %q from the inventory", t.Name(), id)
+		}
+	}
+}
+
+func recipeByID() map[string]recipeContract {
+	m := make(map[string]recipeContract, len(recipeInventory))
+	for _, row := range recipeInventory {
+		if _, dup := m[row.Recipe]; dup {
+			panic("duplicate recipe in inventory: " + row.Recipe)
+		}
+		m[row.Recipe] = row
+	}
+	return m
+}
+
+func contractTestNames() []string {
+	seen := map[string]bool{}
+	for _, row := range recipeInventory {
+		for _, test := range row.Tests {
+			seen[test] = true
+		}
+	}
+	out := make([]string, 0, len(seen))
+	for name := range seen {
+		out = append(out, name)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func contains(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}

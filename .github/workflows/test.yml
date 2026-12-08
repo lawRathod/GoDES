@@ -40,6 +40,15 @@ jobs:
       - name: Overlay patch is current
         run: git diff --exit-code runtime_overlay/patch/goroot.patch
 
+      # Recipe contracts, the cross-process determinism driver and the leak
+      # scoreboard. The race build covers the generated net hook's shared
+      # re-entrancy guard.
+      - name: Overlay contracts
+        run: make check-overlay
+
+      - name: Overlay contracts (race)
+        run: make check-overlay-race
+
       - name: Format
         run: make check-format
 

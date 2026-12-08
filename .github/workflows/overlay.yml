@@ -1,0 +1,44 @@
+name: overlay-mutation
+
+# The mutation gate rebuilds the overlay once per recipe (61 builds). It is
+# deliberately not part of the every-PR job: it runs when the overlay changes,
+# nightly, and on demand.
+on:
+  pull_request:
+    paths:
+      - 'runtime_overlay/**'
+      - 'Makefile'
+      - '.github/workflows/overlay.yml'
+  schedule:
+    - cron: '17 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mutation-gate:
+    name: Recipe mutation gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Generate and verify the overlay
+        run: make overlay
+
+      - name: Mutation gate
+        run: make mutation-gate
+
+      # The committed matrix is the record of which contract kills which
+      # recipe. A gate run that produces a different matrix means the
+      # inventory or a contract changed without committing the result.
+      - name: Matrix is current
+        run: git diff --exit-code -- runtime_overlay/check/mutation-matrix.md

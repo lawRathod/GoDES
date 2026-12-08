@@ -4,6 +4,11 @@ package overlaycheck
 
 import _ "unsafe" // for go:linkname
 
+// overlayPresent distinguishes the overlay build from the stock baseline in
+// TestMain: the overlay carries every contract, the stock build only the ones
+// that do not touch the seam.
+const overlayPresent = true
+
 // The runtime seam supplied by ../mkpatch.py. These linknames are the whole host
 // interface: an identity, and the value of a decision named by its address.
 
@@ -126,24 +131,24 @@ func dstSeedValue() uint64
 //go:linkname dstReplayOverflow runtime.dstReplayOverflow
 func dstReplayOverflow() uint64
 
-// seedRuntime reseeds the seam from a decimal string. Empty or non-numeric
-// leaves the seam off, i.e. stock behaviour.
-func seedRuntime(seed string) {
-	var v uint64
-	if seed == "" {
-		dstSetSeed(0)
-		return
-	}
-	for i := 0; i < len(seed); i++ {
-		c := seed[i]
-		if c < '0' || c > '9' {
-			dstSetSeed(0)
-			return
-		}
-		v = v*10 + uint64(c-'0')
-	}
-	dstSetSeed(v)
-}
+// Test-facing probes for runtime-internal draws (see _seam/base.go).
+//
+//go:linkname dstCheapRandProbe runtime.dstCheapRandProbe
+func dstCheapRandProbe() uint32
+
+//go:linkname dstCheapRandU64Probe runtime.dstCheapRandU64Probe
+func dstCheapRandU64Probe() uint64
+
+// Trace buffer access for the trace contract.
+//
+//go:linkname dstTraceAt runtime.dstTraceAt
+func dstTraceAt(i uint64) (kind uint8, actor, goid, parent uint64)
+
+//go:linkname dstMutexSampleContentionProbe runtime.dstMutexSampleContentionProbe
+func dstMutexSampleContentionProbe() bool
+
+//go:linkname dstNanotimeProbe runtime.dstNanotimeProbe
+func dstNanotimeProbe() int64
 
 func actorIdentity() uint64 { return dstActor() }
 
