@@ -57,8 +57,11 @@ MODULES := core faults seed simtest export/seam net/fake net/seam net/fakenats \
            spotlight/runner spotlight/etcd spotlight/nats spotlight/asynq \
            runtime_overlay/check runtime_overlay/audit
 BENCH_MODULES := spotlight/etcd spotlight/nats spotlight/asynq
+# The shared-state modules: a schedule, the transports that sample it and the simulation
+# core. The race detector is slower, so it runs as its own target rather than in test-all.
+RACE_MODULES := core faults net/fake net/seam net/fakenats
 
-.PHONY: build-modules vet-modules test-modules lint-modules bench-modules test-all
+.PHONY: build-modules vet-modules test-modules test-race lint-modules bench-modules test-all
 lint-modules:
 	@set -e; for d in $(MODULES); do echo "== $$d"; (cd $$d && golangci-lint run); done
 
@@ -70,6 +73,9 @@ vet-modules:
 
 test-modules:
 	@set -e; for d in $(MODULES); do echo "== $$d"; (cd $$d && $(GO) test ./...); done
+
+test-race:
+	@set -e; for d in $(RACE_MODULES); do echo "== race: $$d"; (cd $$d && $(GO) test -race ./...); done
 
 # The bench tests carry build tags; compile them without running the heavy cells.
 bench-modules:

@@ -2,6 +2,7 @@ package faults
 
 import (
 	"fmt"
+	"sync"
 
 	"github.com/lawRathod/GoDES/core"
 )
@@ -21,8 +22,12 @@ type mark struct {
 	at   core.SimTime
 }
 
-// Schedule is an immutable set of declared faults plus the marks and coverage they accrue.
+// Schedule is a set of declared faults plus the marks and coverage they accrue. Its declared
+// faults are immutable after New; mu guards the mutable state, so a schedule and the samplers
+// taken from it may be shared by concurrent goroutines. A sampler decision holds mu from the
+// count check through the draw and the fire, so a Count bound cannot be overrun by a race.
 type Schedule struct {
+	mu    sync.Mutex
 	seed  uint64
 	actor uint64
 	t0    core.SimTime
@@ -96,6 +101,8 @@ func (s *Schedule) Actor() uint64 {
 	if s == nil {
 		return 0
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.actor
 }
 
@@ -104,6 +111,8 @@ func (s *Schedule) SetActor(actor uint64) {
 	if s == nil {
 		return
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.actor = actor
 }
 
@@ -112,20 +121,16 @@ func (s *Schedule) Mark(name string, now core.SimTime) {
 	if s == nil || name == "" {
 		return
 	}
-	for i := range s.marks {
-		if s.marks[i].name == name {
-			return
-		}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.marked(name) {
+		return
 	}
 	s.marks = append(s.marks, mark{name: name, at: now})
 }
 
-// Marked reports whether an anchor has been marked — the query a bench uses to check its own
-// obligation was met.
-func (s *Schedule) Marked(name string) bool {
-	if s == nil {
-		return false
-	}
+// marked reports whether name was marked. The caller holds s.mu.
+func (s *Schedule) marked(name string) bool {
 	for i := range s.marks {
 		if s.marks[i].name == name {
 			return true
@@ -134,15 +139,28 @@ func (s *Schedule) Marked(name string) bool {
 	return false
 }
 
+// Marked reports whether an anchor has been marked — the query a bench uses to check its own
+// obligation was met.
+func (s *Schedule) Marked(name string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.marked(name)
+}
+
 // Unmarked returns the anchors this schedule needs and never received, in declaration order and deduplicated.
 func (s *Schedule) Unmarked() []string {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []string
 	for i := range s.wins {
 		name := s.wins[i].fault.Anchor
-		if name == "" || s.Marked(name) {
+		if name == "" || s.marked(name) {
 			continue
 		}
 		seen := false
@@ -165,6 +183,8 @@ func (s *Schedule) Coverage() []Coverage {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := make([]Coverage, len(s.cov))
 	copy(out, s.cov)
 	return out
@@ -176,6 +196,8 @@ func (s *Schedule) Unreached() []Fault {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	var out []Fault
 	for i := range s.cov {
 		if !s.cov[i].Reached {
@@ -191,6 +213,8 @@ func (s *Schedule) Decisions() uint64 {
 	if s == nil {
 		return 0
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.decisions
 }
 
@@ -209,6 +233,8 @@ func (s *Schedule) ResolvedWindows() []ResolvedWindow {
 	if s == nil {
 		return nil
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	out := make([]ResolvedWindow, 0, len(s.wins))
 	for i := range s.wins {
 		w := &s.wins[i]

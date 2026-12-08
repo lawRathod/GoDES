@@ -29,7 +29,7 @@ func instant(now core.SimTime, mode DrawMode) core.SimTime {
 }
 
 // decideAt resolves a fault's window at at, reporting whether at is inside it. An anchored
-// window whose mark has not arrived is not active: it has not happened yet.
+// window whose mark has not arrived is not active: it has not happened yet. The caller holds mu.
 func (s *Schedule) decideAt(w *window, at core.SimTime) bool {
 	start, end := w.absStart, w.absEnd
 	if name := w.fault.Anchor; name != "" {
@@ -53,7 +53,8 @@ func (s *Schedule) decideAt(w *window, at core.SimTime) bool {
 }
 
 // observe updates the engagement record for one window at one instant. It draws nothing and
-// feeds nothing: Reached and Healed are read by reporting, never by a decision.
+// feeds nothing: Reached and Healed are read by reporting, never by a decision. The caller
+// holds mu.
 func (s *Schedule) observe(i int, active bool, now core.SimTime) {
 	switch {
 	case active:
@@ -76,6 +77,8 @@ func (s Sampler) Active(now core.SimTime) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
+	s.sched.mu.Lock()
+	defer s.sched.mu.Unlock()
 	s.sched.decisions++
 	var hit Fault
 	found := false
@@ -105,6 +108,10 @@ func (s Sampler) hit(now core.SimTime, key string, kind Kind) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
+	// One lock covers the count check, the draw and the fire: a fire cannot slip between
+	// another goroutine's check and its own, so Count is a hard bound under concurrency.
+	s.sched.mu.Lock()
+	defer s.sched.mu.Unlock()
 	s.sched.decisions++
 	var (
 		win    *window
@@ -141,6 +148,8 @@ func (s Sampler) Magnitude(now core.SimTime, key string) (Mag, bool) {
 	if s.sched == nil {
 		return Mag{}, false
 	}
+	s.sched.mu.Lock()
+	defer s.sched.mu.Unlock()
 	s.sched.decisions++
 	out := Mag{Scale: 1000}
 	found := false
@@ -177,6 +186,7 @@ func (s Sampler) Magnitude(now core.SimTime, key string) (Mag, bool) {
 }
 
 // spread draws this window's jittered extra delay for one event, in [0, Jitter], as ticks.
+// The caller holds mu.
 func (s Sampler) spread(w *window, key string) int64 {
 	j := w.fault.Jitter
 	if j <= 0 {
@@ -186,13 +196,14 @@ func (s Sampler) spread(w *window, key string) int64 {
 	return int64(coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord) % uint64(j.Int64()+1))
 }
 
-// exhausted reports whether a window's count bound is spent. Zero means unbounded.
+// exhausted reports whether a window's count bound is spent. Zero means unbounded. The caller
+// holds mu.
 func (s *Schedule) exhausted(i int) bool {
 	n := s.wins[i].fault.Count
 	return n > 0 && s.cov[i].Fired >= n
 }
 
-// take performs the draw for one window: false when this event is not taken.
+// take performs the draw for one window: false when this event is not taken. The caller holds mu.
 func (s Sampler) take(w *window, now core.SimTime, key string) bool {
 	if w.fault.Draw == DrawQuantum {
 		q := uint64(instant(now, DrawQuantum).Int64() / int64(Quantum))
@@ -202,7 +213,7 @@ func (s Sampler) take(w *window, now core.SimTime, key string) bool {
 	return coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord)%1000 < w.fault.Rate
 }
 
-// fire records one taken decision. Diagnostics only.
+// fire records one taken decision. Diagnostics only. The caller holds mu.
 func (s *Schedule) fire(w *window) {
 	for i := range s.wins {
 		if &s.wins[i] == w {
@@ -212,7 +223,7 @@ func (s *Schedule) fire(w *window) {
 	}
 }
 
-// nextOrdinal advances the per-(site, kind, key) decision counter.
+// nextOrdinal advances the per-(site, kind, key) decision counter. The caller holds mu.
 func (s *Schedule) nextOrdinal(site Site, kind Kind, key string) uint64 {
 	for i := range s.counters {
 		c := &s.counters[i]
