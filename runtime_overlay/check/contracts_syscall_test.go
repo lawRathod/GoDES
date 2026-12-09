@@ -36,6 +36,7 @@ const (
 	recipeEnvSetenv     = "hooks/syscall/env_unix.hook:16"
 	recipeEnvUnsetenv   = "hooks/syscall/env_unix.hook:24"
 	recipeEnvEnviron    = "hooks/syscall/env_unix.hook:29"
+	recipeEnvClearenv   = "hooks/syscall/env_unix.hook:34"
 )
 
 // setupSyscallNodes declares two nodes with distinct identities and
@@ -485,6 +486,44 @@ func setupSyscallNodesIdentity() {
 	dstNodeValues(2, 5252, 5253, 5254, 5255, 5256, 5257, 5258)
 	dstNodeEnvSet(1, "ROLE", "alpha")
 	dstNodeEnvSet(2, "ROLE", "beta")
+}
+
+// TestContractSyscallEnvClear proves Clearenv inside a bubble empties only the
+// calling goroutine's node environment: another node keeps its variables and
+// the host's environment survives the call.
+func TestContractSyscallEnvClear(t *testing.T) {
+	declareContract(t, recipeEnvClearenv)
+	setupSyscallNodes(t)
+
+	const hostKey = "DST_CLEAR_HOST"
+	if err := os.Setenv(hostKey, "host"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv(hostKey)
+
+	synctest.Test(t, func(t *testing.T) {
+		dstNodeSet(1)
+		if err := os.Setenv("A", "1"); err != nil {
+			t.Fatalf("Setenv: %v", err)
+		}
+		os.Clearenv()
+		if got := os.Getenv("A"); got != "" {
+			t.Fatalf("node 1 still has A=%q after Clearenv", got)
+		}
+		if envs := os.Environ(); len(envs) != 0 {
+			t.Fatalf("node 1 Environ after Clearenv = %q, want empty", envs)
+		}
+		if got := os.Getenv(hostKey); got != "" {
+			t.Fatalf("node 1 sees the host's %s = %q", hostKey, got)
+		}
+		dstNodeSet(2)
+		if got := os.Getenv("ROLE"); got != "beta" {
+			t.Fatalf("Clearenv on node 1 changed node 2's ROLE to %q", got)
+		}
+	})
+	if got := os.Getenv(hostKey); got != "host" {
+		t.Fatalf("Clearenv inside a bubble cleared the host environment: %s=%q", hostKey, got)
+	}
 }
 
 // TestContractSyscallStockOutsideBubble proves the funnel is bubble-only: a

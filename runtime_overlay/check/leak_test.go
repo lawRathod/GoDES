@@ -121,6 +121,11 @@ func TestLeakScoreboard(t *testing.T) {
 	declaredNCPU := host.ncpu + 1
 	dstNodeIdentitySet(scoreboardNode, declaredHostname, "godes-scoreboard", "godes-scoreboard",
 		"/home/godes-scoreboard", "SIMST", 4000, 4000, int32(declaredNCPU), 7*3600)
+	// The syscall layer has its own identity row: uname's nodename and the
+	// uid/gid traps must agree with the identity os.Hostname and os/user report.
+	dstNodeDeclare(scoreboardNode, declaredHostname)
+	dstNodeValues(scoreboardNode, 0, 0, 0, 43210, 43210, 43210, 43210)
+	defer dstNodeValues(scoreboardNode, 0, 0, 0, 0, 0, 0, 0)
 
 	// Map order used to leak the process hash key: Go seeds hashkey and
 	// aeskeysched from bootstrapRand at startup. The overlay now derives both

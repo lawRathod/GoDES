@@ -30,3 +30,8 @@
 	if env, ok := dstEnviron(); ok {
 		return env
 	}
+
+@@ after[goos=linux,goarch=amd64]	func Clearenv() {
+	if dstClearenv() {
+		return
+	}

@@ -136,6 +136,9 @@ func DeclareNode(name string, identity NodeIdentity) uint32 {
 	nodeTable.identities[index] = identity
 	nodeTable.mu.Unlock()
 	registerNodeIdentity(index, identity)
+	// uname's nodename and os.Hostname are the same fact; a declared identity
+	// keeps them in step when the hostname is overridden.
+	installNodeName(index, identity.Hostname)
 	return index
 }
 

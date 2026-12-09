@@ -108,6 +108,7 @@ deletion.
 | `hooks/syscall/env_unix.hook:16` | Inside a bubble Setenv writes the calling goroutine's node environment, with the stock validation, and never calls runtimeSetenv on the host. | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:24` | Inside a bubble Unsetenv removes a variable from the calling goroutine's node environment only. | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:29` | Inside a bubble Environ returns the node's declared environment in sorted order, not the host's process environment. | TestContractSyscallEnvIsolation<br>TestContractSyscallIdentityCrossProcess |
+| `hooks/syscall/env_unix.hook:34` | Inside a bubble Clearenv empties only the calling goroutine's node environment; the host environment and other nodes keep their variables. | TestContractSyscallEnvClear |
 
 ## Contracts
 
@@ -160,6 +161,7 @@ deletion.
 | `TestContractSelectSeed` | `hooks/runtime/select.hook:19` |
 | `TestContractSwitchDelay` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:18` |
 | `TestContractSyscallClockGettime` | `hooks/syscall/syscall_linux.hook:12` |
+| `TestContractSyscallEnvClear` | `hooks/syscall/env_unix.hook:34` |
 | `TestContractSyscallEnvIsolation` | `hooks/syscall/env_unix.hook:11`<br>`hooks/syscall/env_unix.hook:16`<br>`hooks/syscall/env_unix.hook:24`<br>`hooks/syscall/env_unix.hook:29` |
 | `TestContractSyscallGetegid` | `hooks/syscall/zsyscall_linux_amd64.hook:38` |
 | `TestContractSyscallGeteuid` | `hooks/syscall/zsyscall_linux_amd64.hook:28` |

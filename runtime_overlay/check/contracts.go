@@ -457,6 +457,11 @@ var recipeInventory = []recipeContract{
 		Behaviour: "Inside a bubble Environ returns the node's declared environment in sorted order, not the host's process environment.",
 		Tests:     []string{"TestContractSyscallEnvIsolation", "TestContractSyscallIdentityCrossProcess"},
 	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:34",
+		Behaviour: "Inside a bubble Clearenv empties only the calling goroutine's node environment; the host environment and other nodes keep their variables.",
+		Tests:     []string{"TestContractSyscallEnvClear"},
+	},
 }
 
 // stockContractTests are compiled without the overlay (no dstseed tag). Every
