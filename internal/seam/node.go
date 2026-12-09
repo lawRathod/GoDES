@@ -137,6 +137,9 @@ type NodeConfig struct {
 // node 0, the unlabelled harness.
 func ConfigureNode(name string, cfg NodeConfig) {
 	index := nodeIndex(name)
+	// The declaration is the seam's: copy the environment so a caller that
+	// reuses its slice cannot change what the record says the node declared.
+	cfg.Env = append([]string(nil), cfg.Env...)
 	nodeTable.mu.Lock()
 	nodeTable.configs[index] = cfg
 	nodeTable.mu.Unlock()
