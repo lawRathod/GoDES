@@ -3288,7 +3288,7 @@
 +// ---- the funnel -----------------------------------------------------------
 +
 +const (
-+	dstErrnoFault = uintptr(14) // EFAULT
++	dstErrnoFault  = uintptr(14) // EFAULT
 +	dstNrGetrandom = 318         // SYS_GETRANDOM; package syscall does not export it
 +)
 +
