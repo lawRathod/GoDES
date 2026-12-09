@@ -14,7 +14,6 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 type clusterWorld struct {
@@ -202,7 +201,7 @@ func TestMetastableCluster(t *testing.T) {
 		// process (which is also what brief 03's Stage-0 item 3 asks for).
 		OneBubblePerProcess: true,
 		Settle:              500 * time.Millisecond,
-		Horizon:             seed.SimTime(w.HorizonMs),
+		Horizon:             time.Duration(w.HorizonMs) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*clusterSystem, error) {
 			members := buildCluster(rt, clusterCfg{
 				N: 3, QuotaBytes: int64(w.QuotaBytes), AutoCompact: w.AutoCompact,

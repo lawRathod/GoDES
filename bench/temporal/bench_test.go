@@ -152,7 +152,7 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 		Name:    name,
 		Seeds:   []int64{1},
 		Budget:  2 * time.Minute,
-		Horizon: seed.SimTime(runWindowMs() + drainWindowMs()),
+		Horizon: time.Duration(runWindowMs()+drainWindowMs()) * time.Millisecond,
 		Phases: func(s *System) []runner.Phase {
 			out := []runner.Phase{
 				{Name: "offering", StartMs: 0, EndMs: runWindowMs()},

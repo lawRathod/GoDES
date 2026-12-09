@@ -9,8 +9,6 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func serverLabel(addr string) string { return "server-" + addr }
@@ -25,11 +23,11 @@ func refuseAddr(addr string) error {
 
 // FakeDialer implements a gRPC-compatible context dialer that returns FakeConn instances instead of real TCP connections.
 type FakeDialer struct {
-	latency seed.SimTime
+	latency time.Duration
 	policy  NetworkPolicy
 	// deliver realizes a message's delay. The default uses the program's own
 	// timer, which is the synctest bubble's virtual clock inside a run.
-	deliver func(delay seed.SimTime, fn func())
+	deliver func(delay time.Duration, fn func())
 
 	// observer is propagated to every connection created after
 	// SetTransportObserver; nil = tracing off.
@@ -48,7 +46,7 @@ type FakeDialer struct {
 
 // NewFakeDialer creates a FakeDialer. latency is the base delivery delay
 // for all connections created through this dialer.
-func NewFakeDialer(latency seed.SimTime) *FakeDialer {
+func NewFakeDialer(latency time.Duration) *FakeDialer {
 	return &FakeDialer{
 		latency:   latency,
 		deliver:   bubbleDeliver,
@@ -74,8 +72,8 @@ func NewFakeDialerWithPolicy(policy NetworkPolicy) *FakeDialer {
 
 // bubbleDeliver is the transport's only delivery primitive: a timer on the
 // program's clock, which is virtual inside a synctest bubble.
-func bubbleDeliver(delay seed.SimTime, fn func()) {
-	time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
+func bubbleDeliver(delay time.Duration, fn func()) {
+	time.AfterFunc(delay, fn)
 }
 
 // RegisterListener creates and registers a FakeListener for the given address.
@@ -181,7 +179,7 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 }
 
 // SetBubbleDelivery installs the primitive that realizes a message's delay.
-func (d *FakeDialer) SetBubbleDelivery(fn func(delay seed.SimTime, fn func())) {
+func (d *FakeDialer) SetBubbleDelivery(fn func(delay time.Duration, fn func())) {
 	d.deliver = fn
 }
 

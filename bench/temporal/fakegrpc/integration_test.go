@@ -9,14 +9,13 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/net/fake"
-	"github.com/lawRathod/GoDES/seed"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 )
 
 // TestFakeDialerAcceptedByGRPC validates that gRPC's grpc.NewClient accepts our FakeDialer as a WithContextDialer.
 func TestFakeDialerAcceptedByGRPC(t *testing.T) {
-	dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+	dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 
 	conn, err := grpc.NewClient("passthrough:///test-target",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -68,7 +67,7 @@ func TestFakeDialerAcceptedByGRPC(t *testing.T) {
 // TestFakeDialerGRPCConnectAndClose verifies clean gRPC ClientConn shutdown
 // after triggering a connection through FakeDialer.
 func TestFakeDialerGRPCConnectAndClose(t *testing.T) {
-	dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+	dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 
 	conn, err := grpc.NewClient("passthrough:///svc:1",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -91,7 +90,7 @@ func TestFakeDialerGRPCConnectAndClose(t *testing.T) {
 // TestFakeDialerDeterminismAcrossRuns verifies that FakeDialer produces identical results across runs.
 func TestFakeDialerDeterminismAcrossRuns(t *testing.T) {
 	run := func() []string {
-		dialer := fake.NewFakeDialer(seed.NewSimTime(2))
+		dialer := fake.NewFakeDialer(time.Duration(2) * time.Millisecond)
 
 		results := make([]string, 0, 2)
 		for _, addr := range []string{"a:1", "b:1"} {

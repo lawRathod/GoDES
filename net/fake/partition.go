@@ -1,33 +1,31 @@
 package fake
 
-import (
-	"github.com/lawRathod/GoDES/seed"
-)
+import "time"
 
 type PartitionPolicy struct {
-	now     func() seed.SimTime // injected clock (bubble: virtual elapsed)
-	startMs int64
-	endMs   int64 // 0 = open-ended from StartMs
+	now     func() time.Duration // injected clock (bubble: virtual elapsed)
+	start   time.Duration
+	end     time.Duration // 0 = open-ended from Start
 	groupFn func(host string) int
 }
 
 // PartitionConfig configures a PartitionPolicy.
 type PartitionConfig struct {
-	StartMs int64 // partition window start (sim ticks)
-	EndMs   int64 // window end; 0 = open-ended
+	Start   time.Duration // partition window start
+	End     time.Duration // window end; 0 = open-ended
 	GroupFn func(host string) int
 }
 
 // NewPartitionPolicy creates a partition policy.
-func NewPartitionPolicy(now func() seed.SimTime, cfg PartitionConfig) *PartitionPolicy {
+func NewPartitionPolicy(now func() time.Duration, cfg PartitionConfig) *PartitionPolicy {
 	group := cfg.GroupFn
 	if group == nil {
 		group = defaultGroup
 	}
 	return &PartitionPolicy{
 		now:     now,
-		startMs: cfg.StartMs,
-		endMs:   cfg.EndMs,
+		start:   cfg.Start,
+		end:     cfg.End,
 		groupFn: group,
 	}
 }
@@ -46,21 +44,21 @@ func defaultGroup(host string) int {
 
 // partitionActive reports whether the virtual clock is inside the window.
 func (p *PartitionPolicy) partitionActive() bool {
-	if p.startMs <= 0 && p.endMs <= 0 {
+	if p.start <= 0 && p.end <= 0 {
 		return false // off
 	}
-	now := p.now().Int64()
-	if now < p.startMs {
+	now := p.now()
+	if now < p.start {
 		return false
 	}
-	if p.endMs <= 0 {
+	if p.end <= 0 {
 		return true
 	}
-	return now < p.endMs
+	return now < p.end
 }
 
 // Latency returns zero (partition doesn't add latency, it drops).
-func (p *PartitionPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
+func (p *PartitionPolicy) Latency(src, dst string, payload []byte) time.Duration {
 	return 0
 }
 

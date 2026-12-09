@@ -3,9 +3,9 @@ package machine
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
@@ -51,7 +51,7 @@ func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
 	// And the positive control: a Delay at machine.io is refused without a way to wait, for the
 	// same reason -- it would be armed and inject nothing.
 	s, err := faults.New(0, 0, faults.Fault{
-		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 5,
+		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 5 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
 		t.Fatalf("want an error naming Options.Sleep, got %v", err)
 	}
 	// With a way to wait it is accepted up to the install, which reports false on a stock build.
-	if _, err := InstallWith(s, Options{Sleep: func(seed.SimTime) {}}); err != nil {
+	if _, err := InstallWith(s, Options{Sleep: func(time.Duration) {}}); err != nil {
 		t.Fatalf("a Delay with a sleep was refused: %v", err)
 	}
 }
@@ -70,7 +70,7 @@ func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
 func TestClockSkewIsMappedAndStrict(t *testing.T) {
 	// Mapping: accepted, and on a stock build that means "no patched runtime", not an error.
 	s, err := faults.New(0, 0, faults.Fault{
-		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 250,
+		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 250 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("the vocabulary refused a well-formed skew: %v", err)
@@ -90,7 +90,7 @@ func TestClockSkewIsMappedAndStrict(t *testing.T) {
 	}{
 		{
 			name:  "a skew with a Scale would have that Scale dropped",
-			fault: faults.Fault{Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 250, Scale: 2000},
+			fault: faults.Fault{Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 250 * time.Millisecond, Scale: 2000},
 			want:  "Scale",
 		},
 		{

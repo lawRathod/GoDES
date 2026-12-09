@@ -5,7 +5,6 @@ import (
 	"time"
 
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // FileOp is the kind of file call a cost is asked about. The seam models the three that carry
@@ -47,16 +46,16 @@ type FileCall struct {
 	Unsynced int
 }
 
-// FileCost is a bench's model of what a file call costs, in simulated milliseconds.
+// FileCost is a bench's model of what a file call costs, on the run's clock.
 type FileCost interface {
-	Cost(c FileCall, draw float64) seed.SimTime
+	Cost(c FileCall, draw float64) time.Duration
 }
 
 // FileIOStat is what one kind of call was charged, as the seam saw it: independent of the handler,
 // so a model that silently declines to charge still shows up as calls with no time.
 type FileIOStat struct {
-	Calls     uint64       `json:"calls"`
-	ChargedMs seed.SimTime `json:"charged_ms"`
+	Calls     uint64 `json:"calls"`
+	ChargedMs int64  `json:"charged_ms"`
 }
 
 // FileIO is the seam's own account of the charge, recorded beside the transport's.
@@ -214,10 +213,11 @@ func fileCharge(op, fd, n uint32, draw uint64, raw bool) int64 {
 
 	// One draw per charged call, normalised to [0,1): the handler's only source of variation.
 	d := float64(draw>>11) / float64(uint64(1)<<53)
-	ms := cost.Cost(call, d)
-	if ms < 0 {
-		ms = 0 // a negative cost is a clock going backwards; refuse it rather than rewind
+	delay := cost.Cost(call, d)
+	if delay < 0 {
+		delay = 0 // a negative cost is a clock going backwards; refuse it rather than rewind
 	}
+	ms := delay.Milliseconds()
 
 	f.mu.Lock()
 	switch kind {
@@ -232,10 +232,10 @@ func fileCharge(op, fd, n uint32, draw uint64, raw bool) int64 {
 		f.fsync.ChargedMs += ms
 	}
 	f.mu.Unlock()
-	if ms > 0 {
-		time.Sleep(time.Duration(ms.Int64()) * time.Millisecond)
+	if delay > 0 {
+		time.Sleep(delay)
 	}
-	return ms.Int64()
+	return ms
 }
 
 // ChargeUncovered records a file call the model has no kind for. The runtime calls it (op 0) from the

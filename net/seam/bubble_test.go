@@ -7,13 +7,11 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
 	testAddr    = "sim:1"
-	testLatency = seed.SimTime(100) // ms, one way
+	testLatency = 100 * time.Millisecond // one way
 )
 
 func TestBubbleTransport(t *testing.T) {
@@ -25,8 +23,8 @@ func TestBubbleTransport(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		reg := New(testLatency)
-		reg.SetDelivery(func(delay seed.SimTime, deliver func()) {
-			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
+		reg.SetDelivery(func(delay time.Duration, deliver func()) {
+			time.AfterFunc(delay, deliver)
 		})
 		if !reg.Install() {
 			return // stock build: no seam to install onto; asserted after the bubble
@@ -88,7 +86,7 @@ func TestBubbleTransport(t *testing.T) {
 		testAddr, virtual.Milliseconds(), wallMs,
 		float64(virtual.Milliseconds())/float64(wallMs))
 
-	want := time.Duration(2*testLatency.Int64()) * time.Millisecond
+	want := 2 * testLatency
 	if virtual < want {
 		t.Fatalf("bubble advanced %v of virtual time for a two-way %v round trip: "+
 			"the DES delays were not realized as virtual timers", virtual, want)

@@ -3,8 +3,7 @@ package faults
 import (
 	"fmt"
 	"sync"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // window is a fault's resolved form. A non-anchored window resolves at New; an anchored one
@@ -12,14 +11,14 @@ import (
 type window struct {
 	fault Fault
 	// absStart/absEnd are absolute instants, valid when fault.Anchor == "".
-	absStart seed.SimTime
-	absEnd   seed.SimTime
+	absStart time.Duration
+	absEnd   time.Duration
 }
 
 // mark is an anchor the bench declared, recorded by Mark.
 type mark struct {
 	name string
-	at   seed.SimTime
+	at   time.Duration
 }
 
 // Schedule is a set of declared faults plus the marks and coverage they accrue. Its declared
@@ -30,7 +29,7 @@ type Schedule struct {
 	mu    sync.Mutex
 	seed  uint64
 	actor uint64
-	t0    seed.SimTime
+	t0    time.Duration
 	wins  []window
 	marks []mark
 	cov   []Coverage
@@ -43,7 +42,7 @@ type Schedule struct {
 }
 
 // New validates fs and returns the schedule they describe.
-func New(seed uint64, t0 seed.SimTime, fs ...Fault) (*Schedule, error) {
+func New(seed uint64, t0 time.Duration, fs ...Fault) (*Schedule, error) {
 	s := &Schedule{
 		seed:  seed,
 		t0:    t0,
@@ -57,7 +56,7 @@ func New(seed uint64, t0 seed.SimTime, fs ...Fault) (*Schedule, error) {
 		}
 		s.wins = append(s.wins, window{
 			fault:    f,
-			absStart: t0.Add(f.Start.Int64()),
+			absStart: t0 + f.Start,
 			// End is an offset too: an open-ended window keeps the zero instant.
 			absEnd: endAt(t0, f.End),
 		})
@@ -68,11 +67,11 @@ func New(seed uint64, t0 seed.SimTime, fs ...Fault) (*Schedule, error) {
 
 // endAt resolves an End offset to an absolute instant; the zero offset stays zero, which is
 // how "open-ended" is spelled.
-func endAt(origin, off seed.SimTime) seed.SimTime {
+func endAt(origin, off time.Duration) time.Duration {
 	if off == 0 {
 		return 0
 	}
-	return origin.Add(off.Int64())
+	return origin + off
 }
 
 // Faults returns the declared faults in declaration order.
@@ -117,7 +116,7 @@ func (s *Schedule) SetActor(actor uint64) {
 }
 
 // Mark records that the named anchor happened at now, resolving any window anchored to it.
-func (s *Schedule) Mark(name string, now seed.SimTime) {
+func (s *Schedule) Mark(name string, now time.Duration) {
 	if s == nil || name == "" {
 		return
 	}
@@ -245,14 +244,14 @@ func (s *Schedule) ResolvedWindows() []ResolvedWindow {
 				if s.marks[j].name != w.fault.Anchor {
 					continue
 				}
-				rw.StartMs = s.marks[j].at.Int64() + w.fault.Start.Int64()
-				rw.EndMs = endAt(s.marks[j].at, w.fault.End).Int64()
+				rw.StartMs = (s.marks[j].at + w.fault.Start).Milliseconds()
+				rw.EndMs = endAt(s.marks[j].at, w.fault.End).Milliseconds()
 				rw.Resolved = true
 				break
 			}
 		} else {
-			rw.StartMs = w.absStart.Int64()
-			rw.EndMs = w.absEnd.Int64()
+			rw.StartMs = w.absStart.Milliseconds()
+			rw.EndMs = w.absEnd.Milliseconds()
 		}
 		out = append(out, rw)
 	}

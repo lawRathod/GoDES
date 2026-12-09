@@ -3,6 +3,7 @@ package fake
 import (
 	"math"
 	"sync"
+	"time"
 
 	"github.com/lawRathod/GoDES/seed"
 )
@@ -10,7 +11,7 @@ import (
 // NetworkPolicy defines transport-layer transformations applied to messages in the delivery path.
 type NetworkPolicy interface {
 	// Latency returns the delivery delay for a message from src to dst.
-	Latency(src, dst string, payload []byte) seed.SimTime
+	Latency(src, dst string, payload []byte) time.Duration
 
 	// ShouldDrop returns true if the message should be dropped (not delivered).
 	ShouldDrop(src, dst string, payload []byte) bool
@@ -30,16 +31,16 @@ type FailingPolicy interface {
 
 // SimpleNetworkConfig configures a SimpleNetworkPolicy.
 type SimpleNetworkConfig struct {
-	Latency       seed.SimTime // base / mean delivery delay
-	LatencyJitter seed.SimTime // stddev (0 = fixed latency)
-	DropRate      float64      // probability of dropping a message [0.0, 1.0]
+	Latency       time.Duration // base / mean delivery delay
+	LatencyJitter time.Duration // stddev (0 = fixed latency)
+	DropRate      float64       // probability of dropping a message [0.0, 1.0]
 }
 
 // SimpleNetworkPolicy implements NetworkPolicy with a fixed latency and probabilistic dropping.
 type SimpleNetworkPolicy struct {
 	seed     uint64
-	latency  seed.SimTime
-	jitter   seed.SimTime
+	latency  time.Duration
+	jitter   time.Duration
 	dropRate float64
 
 	// streams caches the named substreams, as the simulation's Substream did:
@@ -91,7 +92,7 @@ func (p *SimpleNetworkPolicy) PrewarmRNGs() {
 }
 
 // Latency returns the per-message latency. When jitter > 0, uses Box-Muller.
-func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
+func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) time.Duration {
 	if p.jitter <= 0 {
 		return p.latency
 	}
@@ -104,11 +105,13 @@ func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) seed.SimT
 		u1 = 1e-12
 	}
 	z := math.Sqrt(-2.0*math.Log(u1)) * math.Cos(2.0*math.Pi*u2)
-	raw := float64(p.latency) + z*float64(p.jitter)
+	// The draw is in whole milliseconds, the unit the policy was declared in, so the same seed
+	// and the same config produce the same timeline.
+	raw := float64(p.latency/time.Millisecond) + z*float64(p.jitter/time.Millisecond)
 	if raw < 1 {
 		raw = 1
 	}
-	return seed.SimTime(math.Round(raw))
+	return time.Duration(math.Round(raw)) * time.Millisecond
 }
 
 // ShouldDrop returns true with probability p.dropRate.

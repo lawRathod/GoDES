@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
@@ -16,11 +17,11 @@ import (
 // The syscall-layer site, tested directly instead of inferred from a bench.
 func TestSyscallAndFDPathsBothReachTheAction(t *testing.T) {
 	sched, err := faults.New(42, 0, faults.Fault{
-		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 1, Key: "fsync"})
+		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: time.Millisecond, Key: "fsync"})
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
-	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(seed.SimTime) {}})
+	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(time.Duration) {}})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}

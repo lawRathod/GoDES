@@ -3,14 +3,13 @@ package fake
 import (
 	"fmt"
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
-func newPartTest(t *testing.T) (*seed.SimTime, *PartitionPolicy) {
+func newPartTest(t *testing.T) (*time.Duration, *PartitionPolicy) {
 	t.Helper()
-	now := seed.SimTime(0)
-	return &now, NewPartitionPolicy(func() seed.SimTime { return now }, PartitionConfig{StartMs: 100, EndMs: 200})
+	now := time.Duration(0)
+	return &now, NewPartitionPolicy(func() time.Duration { return now }, PartitionConfig{Start: 100 * time.Millisecond, End: 200 * time.Millisecond})
 }
 
 // TestPartitionWindow: cross-group traffic drops inside the window, flows
@@ -28,7 +27,7 @@ func TestPartitionWindow(t *testing.T) {
 		t.Fatal("dropped before window start")
 	}
 	// Inside the window: cross-group dropped.
-	*now = 150
+	*now = 150 * time.Millisecond
 	if !p.ShouldDrop(a, b, nil) {
 		t.Fatal("did not drop cross-group inside window")
 	}
@@ -38,7 +37,7 @@ func TestPartitionWindow(t *testing.T) {
 		t.Fatal("intra-group traffic dropped inside window")
 	}
 	// After the window (recovery): flows again.
-	*now = 250
+	*now = 250 * time.Millisecond
 	if p.ShouldDrop(a, b, nil) {
 		t.Fatal("still dropping after window end (recovery failed)")
 	}
@@ -46,7 +45,7 @@ func TestPartitionWindow(t *testing.T) {
 
 // TestPartitionOff: no window → never drops (zero draws, byte-identical).
 func TestPartitionOff(t *testing.T) {
-	p := NewPartitionPolicy(func() seed.SimTime { return 0 }, PartitionConfig{})
+	p := NewPartitionPolicy(func() time.Duration { return 0 }, PartitionConfig{})
 	if p.ShouldDrop("a", "b", nil) {
 		t.Fatal("off policy dropped a message")
 	}
@@ -54,8 +53,8 @@ func TestPartitionOff(t *testing.T) {
 
 // TestPartitionGroupOverride: an explicit GroupFn splits exactly the peers the caller names, whether or not the address hash would have split them.
 func TestPartitionGroupOverride(t *testing.T) {
-	now := seed.SimTime(0)
-	clock := func() seed.SimTime { return now }
+	now := time.Duration(0)
+	clock := func() time.Duration { return now }
 	clientsFirst := func(host string) int {
 		if len(host) >= 6 && host[:6] == "client" {
 			return 0
@@ -63,7 +62,7 @@ func TestPartitionGroupOverride(t *testing.T) {
 		return 1
 	}
 	p := NewPartitionPolicy(clock, PartitionConfig{
-		StartMs: 100, EndMs: 200, GroupFn: clientsFirst,
+		Start: 100 * time.Millisecond, End: 200 * time.Millisecond, GroupFn: clientsFirst,
 	})
 
 	// The pair the default lumps together.
@@ -76,14 +75,14 @@ func TestPartitionGroupOverride(t *testing.T) {
 	if p.ShouldDrop(client, server, nil) {
 		t.Fatal("dropped before the window")
 	}
-	now = 100
+	now = 100 * time.Millisecond
 	if !p.ShouldDrop(client, server, nil) {
 		t.Fatal("inside the window the named peers were not severed")
 	}
 	if !p.ShouldDrop(server, client, nil) {
 		t.Fatal("the partition is not symmetric")
 	}
-	now = 200
+	now = 200 * time.Millisecond
 	if p.ShouldDrop(client, server, nil) {
 		t.Fatal("the partition did not heal after the window")
 	}

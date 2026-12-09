@@ -4,8 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // Kind is a fault primitive — a mechanism, deliberately not any system's name for a
@@ -129,9 +128,9 @@ func itoa(v int64) string {
 	return string(buf[i:])
 }
 
-// Quantum is the decision grid in ticks (== ms by the project's convention). One hundred
-// matches the monitor cadence the harness schedule already samples on.
-const Quantum seed.SimTime = 100
+// Quantum is the decision grid: one hundred milliseconds, which matches the monitor cadence
+// the harness schedule already samples on.
+const Quantum = 100 * time.Millisecond
 
 // Fault is one declared fault: a primitive at a site, over a window, drawn from a seed.
 type Fault struct {
@@ -142,8 +141,8 @@ type Fault struct {
 	Kind Kind
 	Key  string
 
-	Start  seed.SimTime
-	End    seed.SimTime
+	Start  time.Duration
+	End    time.Duration
 	Anchor string
 
 	// Rate is the share of eligible events the fault takes, in permille: 0 is never, 1000 is
@@ -153,8 +152,8 @@ type Fault struct {
 	// Scale is the magnitude in permille for Delay (500 halves, 2000 doubles). 0 means
 	// identity, i.e. 1000. A Scale on an event primitive is refused.
 	Scale  uint64
-	Offset seed.SimTime
-	Jitter seed.SimTime
+	Offset time.Duration
+	Jitter time.Duration
 
 	Repeat uint64
 
@@ -166,11 +165,11 @@ type Fault struct {
 type Mag struct {
 	// Scale is permille, already normalised: 1000 is identity.
 	Scale uint64
-	// Offset is ticks, forward only.
-	Offset seed.SimTime
-	// Jitter is ticks, forward only: the extra delay DRAWN for this event, already resolved (a value in
+	// Offset is elapsed time, forward only.
+	Offset time.Duration
+	// Jitter is elapsed time, forward only: the extra delay DRAWN for this event, already resolved (a value in
 	// [0, the declared Jitter]). A site adds it to its delay; a site that cannot jitter reads nothing here.
-	Jitter seed.SimTime
+	Jitter time.Duration
 }
 
 // Coverage is one declared fault's engagement record — the armed-versus-engaged distinction kept explicit,
@@ -184,7 +183,7 @@ type Coverage struct {
 	// the runs it transformed here too, since "did it engage" is the same question.
 	Fired uint64
 	// Recovered is the instant the window was first observed closed after being reached.
-	Recovered seed.SimTime
+	Recovered time.Duration
 	// Healed is true once Recovered has been recorded.
 	Healed bool
 }
@@ -211,7 +210,7 @@ func (f Fault) Validate() error {
 		return fmt.Errorf("%w: %q (want one of %s)", ErrUnknownKind, f.Kind, Kinds())
 	}
 	if f.Start < 0 || f.End < 0 || (f.End != 0 && f.End <= f.Start) {
-		return fmt.Errorf("%w: got Start=%d End=%d", ErrBadWindow, f.Start, f.End)
+		return fmt.Errorf("%w: got Start=%v End=%v", ErrBadWindow, f.Start, f.End)
 	}
 	if f.Rate > 1000 {
 		return fmt.Errorf("%w: got %d", ErrBadRate, f.Rate)
@@ -241,16 +240,16 @@ func (f Fault) Validate() error {
 	}
 	if magnitude(f.Kind) {
 		if f.Offset < 0 {
-			return fmt.Errorf("%w: %s Offset=%d", ErrBadOffset, f.Kind, f.Offset)
+			return fmt.Errorf("%w: %s Offset=%v", ErrBadOffset, f.Kind, f.Offset)
 		}
 	} else if f.Offset != 0 {
-		return fmt.Errorf("%w: %s has Offset=%d", ErrBadOffset, f.Kind, f.Offset)
+		return fmt.Errorf("%w: %s has Offset=%v", ErrBadOffset, f.Kind, f.Offset)
 	}
 	if f.Jitter < 0 {
-		return fmt.Errorf("%w: %s Jitter=%d", ErrBadJitter, f.Kind, f.Jitter)
+		return fmt.Errorf("%w: %s Jitter=%v", ErrBadJitter, f.Kind, f.Jitter)
 	}
 	if f.Jitter != 0 && f.Kind != Delay {
-		return fmt.Errorf("%w: %s has Jitter=%d, but only a Delay spreads a latency",
+		return fmt.Errorf("%w: %s has Jitter=%v, but only a Delay spreads a latency",
 			ErrBadJitter, f.Kind, f.Jitter)
 	}
 	if f.Draw != DrawEvent && f.Draw != DrawQuantum {
@@ -275,10 +274,10 @@ func Describe(fs []Fault) []string {
 			fmt.Fprintf(&d, " scale=%.3gx", float64(f.Scale)/1000)
 		}
 		if f.Offset != 0 {
-			fmt.Fprintf(&d, " offset=%dms", f.Offset.Int64())
+			fmt.Fprintf(&d, " offset=%dms", f.Offset/time.Millisecond)
 		}
 		if f.Jitter != 0 {
-			fmt.Fprintf(&d, " jitter=%dms", f.Jitter.Int64())
+			fmt.Fprintf(&d, " jitter=%dms", f.Jitter/time.Millisecond)
 		}
 		if f.Count != 0 {
 			fmt.Fprintf(&d, " count=%d", f.Count)
@@ -293,7 +292,7 @@ func Describe(fs []Fault) []string {
 			fmt.Fprintf(&d, " anchor=%s", f.Anchor)
 		}
 		if f.Start != 0 || f.End != 0 {
-			fmt.Fprintf(&d, " [%d,%d)ms", f.Start.Int64(), f.End.Int64())
+			fmt.Fprintf(&d, " [%d,%d)ms", f.Start/time.Millisecond, f.End/time.Millisecond)
 		}
 		out = append(out, d.String())
 	}
@@ -305,12 +304,12 @@ func Selftest() error {
 	valid := []Fault{
 		{Site: SiteTimer, Kind: Delay, Scale: 500, Rate: 1000},
 		{Site: SiteClock, Kind: Delay, Scale: 2000, Rate: 1000},
-		{Site: SiteClock, Kind: Skew, Offset: 250, Rate: 1000},
-		{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5},  // absolute added latency
-		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40}, // a spread, drawn per event
+		{Site: SiteClock, Kind: Skew, Offset: 250 * time.Millisecond, Rate: 1000},
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5 * time.Millisecond},  // absolute added latency
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond}, // a spread, drawn per event
 		{Site: SiteWrite, Kind: Drop, Rate: 50},
 		{Site: SiteWrite, Kind: Drop, Rate: 1000, Draw: DrawQuantum},
-		{Site: SiteWrite, Kind: Drop, Start: 100, End: 200, Anchor: "first-write", Key: "peer"},
+		{Site: SiteWrite, Kind: Drop, Start: 100 * time.Millisecond, End: 200 * time.Millisecond, Anchor: "first-write", Key: "peer"},
 		{Site: SiteIO, Kind: Overload, Rate: 200},
 		// The count dimension: rafts' DropFirst (the first N) and FailCount (fail N, then let
 		// them through).
@@ -326,18 +325,18 @@ func Selftest() error {
 	}{
 		{Fault{Kind: Drop}, ErrNoSite},
 		{Fault{Site: SiteWrite}, ErrUnknownKind},
-		{Fault{Site: SiteWrite, Kind: Kind("partition")}, ErrUnknownKind},        // a composition, not a primitive
-		{Fault{Site: SiteWrite, Kind: Drop, Start: 200, End: 100}, ErrBadWindow}, // End before Start
-		{Fault{Site: SiteWrite, Kind: Drop, Start: 100, End: 100}, ErrBadWindow}, // empty window
+		{Fault{Site: SiteWrite, Kind: Kind("partition")}, ErrUnknownKind},                                              // a composition, not a primitive
+		{Fault{Site: SiteWrite, Kind: Drop, Start: 200 * time.Millisecond, End: 100 * time.Millisecond}, ErrBadWindow}, // End before Start
+		{Fault{Site: SiteWrite, Kind: Drop, Start: 100 * time.Millisecond, End: 100 * time.Millisecond}, ErrBadWindow}, // empty window
 		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1001}, ErrBadRate},
-		{Fault{Site: SiteWrite, Kind: Drop, Count: 3}, ErrBadRate},                 // counted and unable to fire
-		{Fault{Site: SiteTimer, Kind: Delay, Scale: 500}, ErrBadRate},              // magnitude with no rate injects nothing
-		{Fault{Site: SiteWrite, Kind: Drop, Scale: 500}, ErrBadScale},              // Scale on an event primitive
-		{Fault{Site: SiteClock, Kind: Delay, Scale: 500, Rate: 1000}, ErrBadScale}, // would slow the clock
-		{Fault{Site: SiteWrite, Kind: Drop, Offset: 10}, ErrBadOffset},             // Offset is magnitude-only
-		{Fault{Site: SiteClock, Kind: Skew, Offset: -1, Rate: 1000}, ErrBadOffset},
-		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Jitter: 5}, ErrBadJitter},   // only a Delay spreads
-		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: -1}, ErrBadJitter}, // forward only
+		{Fault{Site: SiteWrite, Kind: Drop, Count: 3}, ErrBadRate},                        // counted and unable to fire
+		{Fault{Site: SiteTimer, Kind: Delay, Scale: 500}, ErrBadRate},                     // magnitude with no rate injects nothing
+		{Fault{Site: SiteWrite, Kind: Drop, Scale: 500}, ErrBadScale},                     // Scale on an event primitive
+		{Fault{Site: SiteClock, Kind: Delay, Scale: 500, Rate: 1000}, ErrBadScale},        // would slow the clock
+		{Fault{Site: SiteWrite, Kind: Drop, Offset: 10 * time.Millisecond}, ErrBadOffset}, // Offset is magnitude-only
+		{Fault{Site: SiteClock, Kind: Skew, Offset: -time.Millisecond, Rate: 1000}, ErrBadOffset},
+		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Jitter: 5 * time.Millisecond}, ErrBadJitter}, // only a Delay spreads
+		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: -time.Millisecond}, ErrBadJitter},   // forward only
 		{Fault{Site: SiteWrite, Kind: Drop, Draw: DrawMode(7)}, ErrBadDraw},
 	}
 	var failures []string

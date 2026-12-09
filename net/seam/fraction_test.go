@@ -2,6 +2,7 @@ package seam
 
 import (
 	"testing"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 )
@@ -48,7 +49,7 @@ func TestFractionalDropPolicyDrawsPerMessage(t *testing.T) {
 // to a share of messages, which is what makes "5ms on 30% of messages" expressible.
 func TestFractionalMagnitudeScalesLatency(t *testing.T) {
 	sched, err := faults.New(5, 0, faults.Fault{
-		Site: faults.SiteWrite, Kind: faults.Delay, Rate: 500, Offset: 7,
+		Site: faults.SiteWrite, Kind: faults.Delay, Rate: 500, Offset: 7 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("faults.New: %v", err)

@@ -4,13 +4,11 @@ import (
 	"fmt"
 	"sync"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // Step is one stimulus instant in a run's script: at script time At, call Do.
 type Step struct {
-	At seed.SimTime
+	At time.Duration
 	Do func()
 }
 
@@ -24,12 +22,12 @@ type Director struct {
 	i       int
 	// at is the script instant the walk has REACHED. A step is due when its At
 	// is at or before it, which is what makes equal instants run back to back.
-	at seed.SimTime
+	at time.Duration
 }
 
 // NewDirector validates a script and returns a Director that walks it.
 func NewDirector(steps []Step) (*Director, error) {
-	var prev seed.SimTime
+	var prev time.Duration
 	for i, s := range steps {
 		if i > 0 && s.At < prev {
 			return nil, fmt.Errorf("runner: script step %d is out of order: %s after %s", i, s.At, prev)
@@ -59,7 +57,7 @@ func (d *Director) Stop() {
 }
 
 // fire runs after the timer for instant at elapses, advancing the walk to it.
-func (d *Director) fire(at seed.SimTime) {
+func (d *Director) fire(at time.Duration) {
 	d.mu.Lock()
 	d.timer = nil
 	if d.stopped {
@@ -82,8 +80,8 @@ func (d *Director) drain() {
 		s := d.steps[d.i]
 		if s.At > d.at {
 			at := s.At
-			delta := at.Sub(d.at.Int64())
-			d.timer = time.AfterFunc(time.Duration(delta.Int64())*time.Millisecond, func() { d.fire(at) })
+			delta := at - d.at
+			d.timer = time.AfterFunc(delta, func() { d.fire(at) })
 			d.mu.Unlock()
 			return
 		}

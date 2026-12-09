@@ -109,7 +109,7 @@ reachable at the run's own size.
 **Met when:** the bench's own code is deterministic, and its identity is stable.
 
 - the `coding-guideline` audit applies to the bench as much as to core: no wall clock, no map
-  iteration, no `select`, no goroutines or sync primitives, saturating `SimTime` arithmetic, timers
+  iteration, no `select`, no goroutines or sync primitives, `time.Duration` arithmetic, timers
   from the simulation's clock;
 - `Envelope` holds only what the bench promises — nothing from the clock, nothing from
   `Env.RunDir`, nothing the system may vary on an honest repeat. raft had to drop leader identity

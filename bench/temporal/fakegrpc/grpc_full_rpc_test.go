@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/net/fake"
-	"github.com/lawRathod/GoDES/seed"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health/grpc_health_v1"
@@ -106,7 +105,7 @@ func waitDone(t *testing.T, done <-chan struct{}) {
 func TestGRPCFullRPC_SingleUnary(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+	dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -139,7 +138,7 @@ func TestGRPCFullRPC_SingleUnary(t *testing.T) {
 func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+	dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -188,7 +187,7 @@ func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 func TestGRPCFullRPC_ConcurrentStreams(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+	dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -246,7 +245,7 @@ func TestGRPCFullRPC_Determinism(t *testing.T) {
 	run := func() (grpc_health_v1.HealthCheckResponse_ServingStatus, error) {
 		prev := runtime.GOMAXPROCS(1)
 		defer runtime.GOMAXPROCS(prev)
-		dialer := fake.NewFakeDialer(seed.NewSimTime(1))
+		dialer := fake.NewFakeDialer(time.Duration(1) * time.Millisecond)
 		listener := dialer.RegisterListener("svc")
 
 		srv := grpc.NewServer()

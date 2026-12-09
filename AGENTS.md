@@ -8,7 +8,7 @@ seed. Docs: `docs/` (MkDocs), published index for agents at `llms.txt` / `llms-f
 The repository is five Go modules plus the generated overlay guard. The library is standard library
 only; benches own their dependency graphs.
 
-- Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG, `SimTime`),
+- Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
   bubble transport), `runner/` (bench harness, record.json, goldens), `internal/seam/` (the only
   `go:linkname` layer: probe, overlay stamp, net install, file cost, machine faults),

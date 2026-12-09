@@ -9,7 +9,6 @@ import (
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // installSchedule arms a machine-plane schedule for one contract and disarms it
@@ -49,7 +48,7 @@ func installIO(t *testing.T, fs ...faults.Fault) {
 		t.Fatalf("uninstall before io install: %v", err)
 	}
 	ok, err := machine.InstallWith(s, machine.Options{
-		Sleep: func(d seed.SimTime) { time.Sleep(time.Duration(d.Int64()) * time.Millisecond) },
+		Sleep: func(d time.Duration) { time.Sleep(d) },
 	})
 	if err != nil {
 		t.Fatalf("install io schedule: %v", err)

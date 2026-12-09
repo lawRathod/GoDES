@@ -1,6 +1,6 @@
 package faults
 
-import "github.com/lawRathod/GoDES/seed"
+import "time"
 
 // Sampler is one site's view of a schedule: the only thing a fault site ever talks to.
 type Sampler struct {
@@ -20,23 +20,22 @@ type cnt struct {
 // so it can be called once at setup and kept.
 func (s *Schedule) At(site Site) Sampler { return Sampler{sched: s, site: site} }
 
-func instant(now seed.SimTime, mode DrawMode) seed.SimTime {
+func instant(now time.Duration, mode DrawMode) time.Duration {
 	if mode != DrawQuantum {
 		return now
 	}
-	q := int64(Quantum)
-	return seed.NewSimTime(now.Int64() / q * q)
+	return now / Quantum * Quantum
 }
 
 // decideAt resolves a fault's window at at, reporting whether at is inside it. An anchored
 // window whose mark has not arrived is not active: it has not happened yet. The caller holds mu.
-func (s *Schedule) decideAt(w *window, at seed.SimTime) bool {
+func (s *Schedule) decideAt(w *window, at time.Duration) bool {
 	start, end := w.absStart, w.absEnd
 	if name := w.fault.Anchor; name != "" {
 		found := false
 		for i := range s.marks {
 			if s.marks[i].name == name {
-				start = s.marks[i].at.Add(w.fault.Start.Int64())
+				start = s.marks[i].at + w.fault.Start
 				end = endAt(s.marks[i].at, w.fault.End)
 				found = true
 				break
@@ -55,7 +54,7 @@ func (s *Schedule) decideAt(w *window, at seed.SimTime) bool {
 // observe updates the engagement record for one window at one instant. It draws nothing and
 // feeds nothing: Reached and Healed are read by reporting, never by a decision. The caller
 // holds mu.
-func (s *Schedule) observe(i int, active bool, now seed.SimTime) {
+func (s *Schedule) observe(i int, active bool, now time.Duration) {
 	switch {
 	case active:
 		s.cov[i].Reached = true
@@ -73,7 +72,7 @@ func match(w *window, site Site, key string) bool {
 	return w.fault.Key == "" || w.fault.Key == key
 }
 
-func (s Sampler) Active(now seed.SimTime) (Fault, bool) {
+func (s Sampler) Active(now time.Duration) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
@@ -97,14 +96,14 @@ func (s Sampler) Active(now seed.SimTime) (Fault, bool) {
 }
 
 // Hit reports whether this event is taken by an event primitive, and which one.
-func (s Sampler) Hit(now seed.SimTime, key string) (Fault, bool) { return s.hit(now, key, "") }
+func (s Sampler) Hit(now time.Duration, key string) (Fault, bool) { return s.hit(now, key, "") }
 
-func (s Sampler) HitKind(now seed.SimTime, key string, kind Kind) (Fault, bool) {
+func (s Sampler) HitKind(now time.Duration, key string, kind Kind) (Fault, bool) {
 	return s.hit(now, key, kind)
 }
 
 // hit is the shared body; kind == "" admits every event primitive.
-func (s Sampler) hit(now seed.SimTime, key string, kind Kind) (Fault, bool) {
+func (s Sampler) hit(now time.Duration, key string, kind Kind) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
@@ -144,7 +143,7 @@ func (s Sampler) hit(now seed.SimTime, key string, kind Kind) (Fault, bool) {
 }
 
 // Magnitude reports the magnitude this event carries: Delay scales, Skew offsets.
-func (s Sampler) Magnitude(now seed.SimTime, key string) (Mag, bool) {
+func (s Sampler) Magnitude(now time.Duration, key string) (Mag, bool) {
 	if s.sched == nil {
 		return Mag{}, false
 	}
@@ -175,8 +174,8 @@ func (s Sampler) Magnitude(now seed.SimTime, key string) (Mag, bool) {
 			scale = 1000
 		}
 		out.Scale = out.Scale * scale / 1000
-		out.Offset = out.Offset.Add(w.fault.Offset.Int64())
-		out.Jitter = out.Jitter.Add(s.spread(w, key))
+		out.Offset += w.fault.Offset
+		out.Jitter += s.spread(w, key)
 		s.sched.fire(w)
 	}
 	if !found {
@@ -185,15 +184,16 @@ func (s Sampler) Magnitude(now seed.SimTime, key string) (Mag, bool) {
 	return out, true
 }
 
-// spread draws this window's jittered extra delay for one event, in [0, Jitter], as ticks.
-// The caller holds mu.
-func (s Sampler) spread(w *window, key string) int64 {
-	j := w.fault.Jitter
+// spread draws this window's jittered extra delay for one event, in [0, Jitter]. The draw is
+// keyed on whole milliseconds, the unit the fault vocabulary declared it in, so the values a seed
+// produces do not change with the clock's representation. The caller holds mu.
+func (s Sampler) spread(w *window, key string) time.Duration {
+	j := w.fault.Jitter / time.Millisecond
 	if j <= 0 {
 		return 0
 	}
 	ord := s.sched.nextOrdinal(w.fault.Site, w.fault.Kind, key)
-	return int64(coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord) % uint64(j.Int64()+1))
+	return time.Duration(coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord)%uint64(j+1)) * time.Millisecond
 }
 
 // exhausted reports whether a window's count bound is spent. Zero means unbounded. The caller
@@ -204,9 +204,9 @@ func (s *Schedule) exhausted(i int) bool {
 }
 
 // take performs the draw for one window: false when this event is not taken. The caller holds mu.
-func (s Sampler) take(w *window, now seed.SimTime, key string) bool {
+func (s Sampler) take(w *window, now time.Duration, key string) bool {
 	if w.fault.Draw == DrawQuantum {
-		q := uint64(instant(now, DrawQuantum).Int64() / int64(Quantum))
+		q := uint64(instant(now, DrawQuantum) / Quantum)
 		return coin(s.sched.seed, w.fault.Site, w.fault.Kind, "", q)%1000 < w.fault.Rate
 	}
 	ord := s.sched.nextOrdinal(w.fault.Site, w.fault.Kind, key)

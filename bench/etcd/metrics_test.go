@@ -15,7 +15,6 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestMetrics(t *testing.T) {
@@ -31,7 +30,7 @@ func TestMetrics(t *testing.T) {
 		// second arm would double the cost to confirm instruments the quiet bench gates.
 		RequiresNet: true,
 		FileCost:    SampleConfig(0).FileCost(),
-		Horizon:     seed.SimTime(w.Keys*w.Over*2 + 5000),
+		Horizon:     time.Duration(w.Keys*w.Over*2+5000) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {

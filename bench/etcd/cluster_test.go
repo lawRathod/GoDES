@@ -20,7 +20,6 @@ import (
 	"github.com/lawRathod/GoDES/faults/machine"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestClusterExperiment(t *testing.T) {
@@ -225,7 +224,7 @@ func runClusterExperiment(t *testing.T) {
 	debug.SetMemoryLimit(2 << 30)
 	start := time.Now()
 	reg, ok := seam.Install(seam.Config{
-		Clock: func() seed.SimTime { return seed.SimTime(time.Since(start).Milliseconds()) },
+		Clock: func() time.Duration { return time.Since(start) },
 	})
 	if !ok {
 		t.Skip("no net seam in this build (needs -tags dstseam and the overlay)")
@@ -260,15 +259,15 @@ func runClusterExperiment(t *testing.T) {
 	}
 	boot := time.Now()
 	if dose > 0 {
-		sched, serr := faults.New(7, seed.SimTime(0), faults.Fault{
+		sched, serr := faults.New(7, 0, faults.Fault{
 			Site: faults.SiteIO, Kind: faults.Delay, Key: "fsync",
-			Rate: 1000, Offset: seed.SimTime(dose), Start: seed.SimTime(winStart), End: seed.SimTime(winEnd),
+			Rate: 1000, Offset: time.Duration(dose) * time.Millisecond, Start: time.Duration(winStart) * time.Millisecond, End: time.Duration(winEnd) * time.Millisecond,
 		})
 		if serr != nil {
 			t.Fatalf("schedule: %v", serr)
 		}
 		armed, serr = machine.InstallWith(sched, machine.Options{
-			Sleep: func(d seed.SimTime) { time.Sleep(time.Duration(d.Int64()) * time.Millisecond) },
+			Sleep: func(d time.Duration) { time.Sleep(d) },
 		})
 		if serr != nil {
 			t.Fatalf("machine plane: %v", serr)

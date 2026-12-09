@@ -16,7 +16,6 @@ import (
 	"github.com/lawRathod/GoDES/bench/etcd/storm"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // readyTimeoutMs bounds the wait for the node to become ready.
@@ -47,7 +46,7 @@ type System struct {
 	marks           []string
 
 	churn                   churnWorld
-	churnArrival            []seed.SimTime
+	churnArrival            []time.Duration
 	churnFinal              map[string]int64
 	churnAfter              map[string]int64
 	churnLastErr            string

@@ -15,7 +15,6 @@ import (
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // Options configures one drive. A project supplies its own callbacks so the
@@ -111,8 +110,8 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	}
 
 	machineOpts := machine.Options{
-		Sleep: func(d seed.SimTime) {
-			time.Sleep(time.Duration(d.Int64()) * time.Millisecond)
+		Sleep: func(d time.Duration) {
+			time.Sleep(d)
 		},
 	}
 	if set := faults.CarriersSetFromEnv(os.Getenv); len(set) > 0 {

@@ -2,19 +2,18 @@ package seam
 
 import (
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // stubCost answers a fixed cost per kind and records what it was asked, so the test can compare the
 // seam's account with the model's own answers.
 type stubCost struct {
-	perKind map[FileOp]seed.SimTime
+	perKind map[FileOp]time.Duration
 	seen    []FileCall
 	draws   []float64
 }
 
-func (s *stubCost) Cost(c FileCall, draw float64) seed.SimTime {
+func (s *stubCost) Cost(c FileCall, draw float64) time.Duration {
 	s.seen = append(s.seen, c)
 	s.draws = append(s.draws, draw)
 	return s.perKind[c.Kind]
@@ -38,32 +37,32 @@ func TestNilFileCostIsExactIdentity(t *testing.T) {
 // TestFileCostAccountingMatchesTheModel: what the record reports is the sum of what the handler
 // returned, per kind, and the same sequence of calls gives the same totals.
 func TestFileCostAccountingMatchesTheModel(t *testing.T) {
-	stub := &stubCost{perKind: map[FileOp]seed.SimTime{
-		FileRead: 2, FileWrite: 3, FileFsync: 11,
+	stub := &stubCost{perKind: map[FileOp]time.Duration{
+		FileRead: 2 * time.Millisecond, FileWrite: 3 * time.Millisecond, FileFsync: 11 * time.Millisecond,
 	}}
 	r := Build(Config{FileCost: stub})
 	defer r.SetFileCost(nil)
 	r.ResetFileIO()
 
-	total := seed.SimTime(0)
+	var total int64
 	// runtimeOp is the runtime's wire code for a kind, which is what the hooks pass.
 	runtimeOp := map[FileOp]uint32{FileRead: 1, FileWrite: 3, FileFsync: 5}
 	for _, c := range []struct {
 		op   FileOp
 		fd   uint32
 		n    uint32
-		cost seed.SimTime
+		cost time.Duration
 	}{
 		// The runtime's op codes: 1 read, 2 pread, 3 write, 4 pwrite, 5 fsync.
-		{FileWrite, 7, 100, 3}, {FileWrite, 7, 100, 3},
-		{FileFsync, 7, 0, 11},
-		{FileRead, 7, 50, 2},
+		{FileWrite, 7, 100, 3 * time.Millisecond}, {FileWrite, 7, 100, 3 * time.Millisecond},
+		{FileFsync, 7, 0, 11 * time.Millisecond},
+		{FileRead, 7, 50, 2 * time.Millisecond},
 	} {
 		got := fileCharge(runtimeOp[c.op], c.fd, c.n, 0x1234, false)
-		if seed.SimTime(got) != c.cost {
-			t.Fatalf("%s charged %dms, model says %d", c.op, got, c.cost)
+		if got != c.cost.Milliseconds() {
+			t.Fatalf("%s charged %dms, model says %dms", c.op, got, c.cost.Milliseconds())
 		}
-		total += c.cost
+		total += c.cost.Milliseconds()
 	}
 	stats := r.FileIOStats()
 	if stats.Write.Calls != 2 || stats.Write.ChargedMs != 6 {

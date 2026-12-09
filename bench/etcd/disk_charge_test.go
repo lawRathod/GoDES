@@ -20,7 +20,7 @@ func TestFdatasyncChargeParksAsIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		reg, ok := seam.Install(seam.Config{
 			// 20 ms per fsync: the slow disk, on the call bbolt actually makes.
-			FileCost: runner.FixedFileCost{Fsync: 20},
+			FileCost: runner.FixedFileCost{Fsync: 20 * time.Millisecond},
 		})
 		if !ok {
 			t.Skip("no seam in this build")
@@ -28,7 +28,7 @@ func TestFdatasyncChargeParksAsIdle(t *testing.T) {
 		defer reg.SetFileCost(nil)
 
 		if !rtseam.SeamFileCostArmed() {
-			t.Fatalf("the runtime does not hold the cost model (SetFileCost registered=%v)", reg.SetFileCost(runner.FixedFileCost{Fsync: 20}))
+			t.Fatalf("the runtime does not hold the cost model (SetFileCost registered=%v)", reg.SetFileCost(runner.FixedFileCost{Fsync: 20 * time.Millisecond}))
 		}
 		path := filepath.Join(t.TempDir(), "charge.db")
 		db, err := bolt.Open(path, 0o600, nil)

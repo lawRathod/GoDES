@@ -13,7 +13,6 @@ import (
 
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestLease(t *testing.T) {
@@ -29,7 +28,7 @@ func TestLease(t *testing.T) {
 		// the measurement -- a second arm would bind the answer to one interleaving.
 		RequiresNet: true,
 		FileCost:    SampleConfig(0).FileCost(),
-		Horizon:     seed.SimTime(w.RunMs + w.TTLSeconds*1000 + 5000),
+		Horizon:     time.Duration(w.RunMs+w.TTLSeconds*1000+5000) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {

@@ -6,8 +6,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 func TestOffControlIsIdentity(t *testing.T) {
@@ -129,8 +128,8 @@ func TestQuantumDrawIsStableWithinAQuantum(t *testing.T) {
 	w := s.At(SiteWrite)
 
 	// Inside one quantum [100, 200): the same verdict, whatever the event key or instant.
-	first, ok := w.Hit(100, "a")
-	for _, at := range []seed.SimTime{101, 137, 199} {
+	first, ok := w.Hit(100*time.Millisecond, "a")
+	for _, at := range []time.Duration{101 * time.Millisecond, 137 * time.Millisecond, 199 * time.Millisecond} {
 		again, ok2 := w.Hit(at, "b")
 		if ok2 != ok || again.Kind != first.Kind {
 			t.Fatalf("quantum decision changed at %d: %v/%v then %v/%v", at, first.Kind, ok, again.Kind, ok2)
@@ -140,7 +139,7 @@ func TestQuantumDrawIsStableWithinAQuantum(t *testing.T) {
 	// Across quanta the verdicts do vary.
 	taken := 0
 	for q := int64(0); q < 200; q++ {
-		if _, ok := w.Hit(seed.NewSimTime(q*100), "a"); ok {
+		if _, ok := w.Hit(time.Duration(q)*100*time.Millisecond, "a"); ok {
 			taken++
 		}
 	}
@@ -155,7 +154,7 @@ func TestMagnitudeComposition(t *testing.T) {
 	s := mustSched(t, 7,
 		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 500},
 		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 500},
-		Fault{Site: SiteTimer, Kind: Skew, Rate: 1000, Offset: 30},
+		Fault{Site: SiteTimer, Kind: Skew, Rate: 1000, Offset: 30 * time.Millisecond},
 	)
 	m, ok := s.At(SiteTimer).Magnitude(0, "any")
 	if !ok {
@@ -164,8 +163,8 @@ func TestMagnitudeComposition(t *testing.T) {
 	if m.Scale != 250 { // 0.5 x 0.5
 		t.Fatalf("want Scale 250, got %d", m.Scale)
 	}
-	if m.Offset != 30 {
-		t.Fatalf("want Offset 30, got %d", m.Offset)
+	if m.Offset != 30*time.Millisecond {
+		t.Fatalf("want Offset 30ms, got %v", m.Offset)
 	}
 
 	// An unscaled Delay is the identity but still reports, so a site applies "nothing"
@@ -193,14 +192,14 @@ func TestMagnitudeComposition(t *testing.T) {
 
 func TestCoverageAndRecovery(t *testing.T) {
 	s := mustSched(t, 7,
-		Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100, End: 200},
-		Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Key: "never-open", Start: 900, End: 999},
+		Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100 * time.Millisecond, End: 200 * time.Millisecond},
+		Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Key: "never-open", Start: 900 * time.Millisecond, End: 999 * time.Millisecond},
 	)
 	w := s.At(SiteWrite)
-	w.Hit(50, "p")  // before the window: reached stays false
-	w.Hit(150, "p") // inside: reached, fired
-	w.Hit(160, "p") // fired again
-	w.Hit(500, "p") // after: the recovery edge
+	w.Hit(50*time.Millisecond, "p")  // before the window: reached stays false
+	w.Hit(150*time.Millisecond, "p") // inside: reached, fired
+	w.Hit(160*time.Millisecond, "p") // fired again
+	w.Hit(500*time.Millisecond, "p") // after: the recovery edge
 
 	cov := s.Coverage()
 	if len(cov) != 2 {
@@ -209,7 +208,7 @@ func TestCoverageAndRecovery(t *testing.T) {
 	if cov[0].Reached != true || cov[0].Fired != 2 {
 		t.Fatalf("want reached with 2 fired, got reached=%v fired=%d", cov[0].Reached, cov[0].Fired)
 	}
-	if !cov[0].Healed || cov[0].Recovered != 500 {
+	if !cov[0].Healed || cov[0].Recovered != 500*time.Millisecond {
 		t.Fatalf("want heal observed at 500, got healed=%v at %d", cov[0].Healed, cov[0].Recovered)
 	}
 	if cov[1].Reached {
@@ -270,7 +269,7 @@ func TestDrawFormulaIsThePublishedOne(t *testing.T) {
 	qw := q.At(site)
 	qname := CoinName(site, kind, "")
 	for i := uint64(0); i < 100; i++ {
-		at := seed.NewSimTime(int64(i) * Quantum.Int64())
+		at := time.Duration(i) * Quantum
 		_, got := qw.Hit(at, "any-key-ignored")
 		want := CoinFrom(qname, runSeed, i)%1000 < rate
 		if got != want {
@@ -361,14 +360,14 @@ func TestCountedFaultAtARateIsAtMostN(t *testing.T) {
 // TestCountedMagnitudeAppliesToTheFirstN: the count is not an event-primitive special case -- "delay
 // the first three writes, then run at full speed" is one declaration.
 func TestCountedMagnitudeAppliesToTheFirstN(t *testing.T) {
-	s, err := New(7, 0, Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Offset: 9, Count: 2})
+	s, err := New(7, 0, Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Offset: 9 * time.Millisecond, Count: 2})
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
 	w := s.At(SiteIO)
 	scaled, plain := 0, 0
 	for i := 0; i < 10; i++ {
-		if m, ok := w.Magnitude(0, "op"); ok && m.Offset == 9 {
+		if m, ok := w.Magnitude(0, "op"); ok && m.Offset == 9*time.Millisecond {
 			scaled++
 		} else {
 			plain++
@@ -389,12 +388,12 @@ func TestMagnitudeJitterSpreadsAndReproduces(t *testing.T) {
 			if !ok {
 				t.Fatalf("call %d: no magnitude", i)
 			}
-			out = append(out, m.Jitter.Int64())
+			out = append(out, m.Jitter.Milliseconds())
 		}
 		return out
 	}
 
-	jittered := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: jitter}))
+	jittered := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: time.Duration(jitter) * time.Millisecond}))
 	distinct := map[int64]bool{}
 	for i, v := range jittered {
 		if v < 0 || v > jitter {
@@ -406,20 +405,20 @@ func TestMagnitudeJitterSpreadsAndReproduces(t *testing.T) {
 		t.Fatalf("200 draws produced %d distinct values: a jitter that does not spread is an offset", len(distinct))
 	}
 	// Same seed, same declaration, same sequence -- the draws are addressable, not stream-ordered.
-	again := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: jitter}))
+	again := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: time.Duration(jitter) * time.Millisecond}))
 	for i := range jittered {
 		if jittered[i] != again[i] {
 			t.Fatalf("call %d: %d != %d on a repeated run", i, jittered[i], again[i])
 		}
 	}
 	// A different seed is a different spread (otherwise the seed is not what draws it).
-	other := read(mustSched(t, 12, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: jitter}))
+	other := read(mustSched(t, 12, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: time.Duration(jitter) * time.Millisecond}))
 	if slices.Equal(jittered, other) {
 		t.Fatal("two seeds produced the same 200 draws")
 	}
 
 	// The control: an offset with no jitter is the identity spread -- every event equal.
-	flat := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 7}))
+	flat := read(mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 7 * time.Millisecond}))
 	for i, v := range flat {
 		if v != 0 {
 			t.Fatalf("call %d: an undrawn jitter reported %d ticks", i, v)
@@ -446,8 +445,8 @@ func TestConcurrentSamplers(t *testing.T) {
 	}
 	fs = append(fs,
 		Fault{Site: SiteDial, Kind: Fail, Rate: 1000, Count: counted},
-		Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Jitter: 40},
-		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Anchor: "open", Jitter: 10},
+		Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond},
+		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Anchor: "open", Jitter: 10 * time.Millisecond},
 	)
 	s, err := New(runSeed, 0, fs...)
 	if err != nil {
@@ -475,12 +474,12 @@ func TestConcurrentSamplers(t *testing.T) {
 			key := fmt.Sprintf("conn-%d", w)
 			name := CoinName(SiteWrite, Drop, key)
 			mark := fmt.Sprintf("seen-%d", w)
-			s.Mark(mark, seed.SimTime(w))
+			s.Mark(mark, time.Duration(w)*time.Millisecond)
 			if !s.Marked(mark) {
 				readErr.Add(1)
 			}
 			for i := 0; i < perWorker; i++ {
-				at := seed.SimTime(i)
+				at := time.Duration(i) * time.Millisecond
 				_, got := write.Hit(at, key)
 				want := CoinFrom(name, runSeed, uint64(i))%1000 < 500
 				if got != want {
@@ -492,10 +491,10 @@ func TestConcurrentSamplers(t *testing.T) {
 				if _, ok := dial.Hit(at, "dial"); ok {
 					dialTaken.Add(1)
 				}
-				if m, ok := ioView.Magnitude(at, "read"); !ok || m.Jitter < 0 || m.Jitter > 40 {
+				if m, ok := ioView.Magnitude(at, "read"); !ok || m.Jitter < 0 || m.Jitter > 40*time.Millisecond {
 					badMag.Add(1)
 				}
-				if m, ok := timer.Magnitude(at, "tick"); !ok || m.Jitter < 0 || m.Jitter > 10 {
+				if m, ok := timer.Magnitude(at, "tick"); !ok || m.Jitter < 0 || m.Jitter > 10*time.Millisecond {
 					badMag.Add(1)
 				}
 				if i%20 == 0 {

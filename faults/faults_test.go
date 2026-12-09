@@ -3,8 +3,7 @@ package faults
 import (
 	"errors"
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // TestSelftest: the fail-closed rules are the contract, so a wrong rule must be detectable
@@ -34,16 +33,16 @@ func TestNewRejectsMalformed(t *testing.T) {
 // TestWindowEdges: half-open [Start, End), and End == 0 open-ended. Off-by-one here would make
 // a fault that never fires or one that never stops, both silent.
 func TestWindowEdges(t *testing.T) {
-	s, err := New(7, 0, Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100, End: 200})
+	s, err := New(7, 0, Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100 * time.Millisecond, End: 200 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := s.At(SiteWrite)
 	cases := []struct {
-		at   seed.SimTime
+		at   time.Duration
 		want bool
 	}{
-		{99, false}, {100, true}, {199, true}, {200, false}, {10_000, false},
+		{99 * time.Millisecond, false}, {100 * time.Millisecond, true}, {199 * time.Millisecond, true}, {200 * time.Millisecond, false}, {10_000 * time.Millisecond, false},
 	}
 	for _, c := range cases {
 		if _, ok := w.Hit(c.at, "p"); ok != c.want {
@@ -51,14 +50,14 @@ func TestWindowEdges(t *testing.T) {
 		}
 	}
 
-	open, err := New(7, 0, Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100})
+	open, err := New(7, 0, Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 100 * time.Millisecond})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := open.At(SiteWrite).Hit(seed.NewSimTime(1<<40), "p"); !ok {
+	if _, ok := open.At(SiteWrite).Hit(time.Duration(1<<40)*time.Millisecond, "p"); !ok {
 		t.Fatal("an open-ended window closed")
 	}
-	if _, ok := open.At(SiteWrite).Hit(50, "p"); ok {
+	if _, ok := open.At(SiteWrite).Hit(50*time.Millisecond, "p"); ok {
 		t.Fatal("an open-ended window was active before its start")
 	}
 }
@@ -66,33 +65,33 @@ func TestWindowEdges(t *testing.T) {
 // TestAnchoredWindowAndUnmarked: a window anchored to a mark the bench never made must be
 // reported, not silently dropped -- that is the failure state.
 func TestAnchoredWindowAndUnmarked(t *testing.T) {
-	f := Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Anchor: "first-write", Start: 10, End: 20}
+	f := Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Anchor: "first-write", Start: 10 * time.Millisecond, End: 20 * time.Millisecond}
 	s, err := New(7, 0, f)
 	if err != nil {
 		t.Fatal(err)
 	}
 	w := s.At(SiteWrite)
-	if _, ok := w.Hit(500, "p"); ok {
+	if _, ok := w.Hit(500*time.Millisecond, "p"); ok {
 		t.Fatal("an unmarked anchored window was active")
 	}
 	if got := s.Unmarked(); len(got) != 1 || got[0] != "first-write" {
 		t.Fatalf("want [first-write] unmarked, got %v", got)
 	}
-	s.Mark("first-write", 500)
+	s.Mark("first-write", 500*time.Millisecond)
 	if got := s.Unmarked(); len(got) != 0 {
 		t.Fatalf("want no unmarked anchors after Mark, got %v", got)
 	}
 	for _, c := range []struct {
-		at   seed.SimTime
+		at   time.Duration
 		want bool
-	}{{509, false}, {510, true}, {519, true}, {520, false}} {
+	}{{509 * time.Millisecond, false}, {510 * time.Millisecond, true}, {519 * time.Millisecond, true}, {520 * time.Millisecond, false}} {
 		if _, ok := w.Hit(c.at, "p"); ok != c.want {
 			t.Fatalf("anchored at %d: want %v, got %v", c.at, c.want, ok)
 		}
 	}
 	// A second mark must not move a window that already ran.
-	s.Mark("first-write", 9000)
-	if _, ok := w.Hit(515, "p"); !ok {
+	s.Mark("first-write", 9000*time.Millisecond)
+	if _, ok := w.Hit(515*time.Millisecond, "p"); !ok {
 		t.Fatal("a repeated Mark moved the window")
 	}
 }

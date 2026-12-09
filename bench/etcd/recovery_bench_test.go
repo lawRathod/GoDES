@@ -9,7 +9,6 @@ import (
 
 	"github.com/lawRathod/GoDES/bench/etcd/storm"
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestRecovery(t *testing.T) {
@@ -22,7 +21,7 @@ func TestRecovery(t *testing.T) {
 		Budget:      5 * time.Minute,
 		RequiresNet: true,
 		FileCost:    SampleConfig(0).FileCost(),
-		Horizon:     seed.SimTime(envInt("DST_STORM", 10) * 1000), // the plan's length in VIRTUAL ms
+		Horizon:     time.Duration(envInt("DST_STORM", 10)*1000) * time.Millisecond, // the plan's length in VIRTUAL ms
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			return Build(rt, e, SampleConfig(e.Seed))
 		},
@@ -107,8 +106,8 @@ func (s *System) RunRecovery() error {
 func (s *System) RecoveryPlan() ([]runner.Step, error) {
 	return []runner.Step{
 		{At: 0, Do: func() { s.mark("fill") }},
-		{At: 1, Do: func() { s.mark("recover") }},
-		{At: 2, Do: func() { s.mark("release") }},
+		{At: time.Millisecond, Do: func() { s.mark("recover") }},
+		{At: 2 * time.Millisecond, Do: func() { s.mark("release") }},
 	}, nil
 }
 

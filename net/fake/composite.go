@@ -1,6 +1,6 @@
 package fake
 
-import "github.com/lawRathod/GoDES/seed"
+import "time"
 
 type CompositePolicy struct {
 	members []NetworkPolicy
@@ -19,10 +19,10 @@ func NewCompositePolicy(members ...NetworkPolicy) *CompositePolicy {
 }
 
 // Latency returns the sum of the members' latencies, saturating.
-func (p *CompositePolicy) Latency(src, dst string, payload []byte) seed.SimTime {
-	var total seed.SimTime
+func (p *CompositePolicy) Latency(src, dst string, payload []byte) time.Duration {
+	var total time.Duration
 	for _, m := range p.members {
-		total = total.Add(m.Latency(src, dst, payload).Int64())
+		total += m.Latency(src, dst, payload)
 	}
 	return total
 }

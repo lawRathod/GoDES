@@ -4,10 +4,10 @@ import (
 	"fmt"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 	seam "github.com/lawRathod/GoDES/internal/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
@@ -54,9 +54,8 @@ func itoa(v uint64) string {
 
 // ioFaults realises the machine.io site: Delay as real waiting on the program's clock, Fail as a transient I/O error.
 type ioFaults struct {
-	view         faults.Sampler
-	sleep        func(seed.SimTime)
-	nanosPerTick int64
+	view  faults.Sampler
+	sleep func(time.Duration)
 }
 
 var (
@@ -76,7 +75,7 @@ func (f *ioFaults) action(op uint32, _ int, now int64) error {
 	if f == nil {
 		return nil
 	}
-	at := seed.SimTime((now - seam.FaultBaseNanos()) / f.nanosPerTick)
+	at := time.Duration(now - seam.FaultBaseNanos())
 	key := opname(op)
 	// Magnitude first: a delay is what makes a dependency slow, and it composes with a failure
 	// rather than replacing it.
@@ -122,16 +121,12 @@ func ioFaultsFor(s *faults.Schedule, opts Options) (*ioFaults, error) {
 	ioArmed.Store(uint64(len(io)))
 	if opts.Sleep == nil {
 		// Only Fail faults: a nil sleep is fine, and checked above when a Delay needs one.
-		return &ioFaults{view: s.At(faults.SiteIO), sleep: nil, nanosPerTick: nanosPerTick}, nil
+		return &ioFaults{view: s.At(faults.SiteIO), sleep: nil}, nil
 	}
-	return &ioFaults{view: s.At(faults.SiteIO), sleep: opts.Sleep, nanosPerTick: nanosPerTick}, nil
+	return &ioFaults{view: s.At(faults.SiteIO), sleep: opts.Sleep}, nil
 }
 
-// nanosPerTick is the runtime's clock unit against the schedule's: the bubble clock advances in
-// nanoseconds and every window in this vocabulary is declared in milliseconds.
-const nanosPerTick = 1_000_000
-
-// Now is the machine plane's clock, in the schedule's own unit (milliseconds since the runtime's T0, the instant it first saw the bubble).
-func Now() seed.SimTime {
-	return seed.SimTime((seam.FaultNowNanos() - seam.FaultBaseNanos()) / nanosPerTick)
+// Now is the machine plane's clock, measured since the runtime's T0, the instant it first saw the bubble.
+func Now() time.Duration {
+	return time.Duration(seam.FaultNowNanos() - seam.FaultBaseNanos())
 }

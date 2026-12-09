@@ -3,9 +3,9 @@ package faults
 import (
 	"errors"
 	"fmt"
+	"math"
 	"strings"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // ErrBadSpec is returned for a malformed environment fault spec.
@@ -68,9 +68,9 @@ func FromEnv(getenv func(string) string) ([]Fault, error) {
 			End:   end,
 		}
 		if sp.scale {
-			f.Scale, f.Rate = uint64(permille), 1000
+			f.Scale, f.Rate = permille, 1000
 		} else {
-			f.Rate = uint64(permille)
+			f.Rate = permille
 		}
 		if err := f.Validate(); err != nil {
 			return nil, fmt.Errorf("faults: malformed %s=%q: %w", sp.env, raw, err)
@@ -120,13 +120,14 @@ func ActorFromEnv(getenv func(string) string) (uint64, error) {
 	return v, nil
 }
 
-// parseSpec splits "start:end:permille" into the three numbers, refusing anything else.
-func parseSpec(raw string) (start, end, permille seed.SimTime, err error) { //nolint:gocritic // three values, not a slice
+// parseSpec splits "start:end:permille" into the three numbers, refusing anything else. The
+// two instants are written in milliseconds, the unit every user-facing fault spec uses.
+func parseSpec(raw string) (start, end time.Duration, permille uint64, err error) { //nolint:gocritic // three values, not a slice
 	parts := strings.Split(raw, ":")
 	if len(parts) != 3 {
 		return 0, 0, 0, fmt.Errorf("%w: want exactly startMs:endMs:permille, got %q", ErrBadSpec, raw)
 	}
-	var vals [3]seed.SimTime
+	var vals [3]uint64
 	for i, p := range parts {
 		v, ok := parseUint(p)
 		if !ok {
@@ -134,10 +135,13 @@ func parseSpec(raw string) (start, end, permille seed.SimTime, err error) { //no
 		}
 		vals[i] = v
 	}
-	return vals[0], vals[1], vals[2], nil
+	return time.Duration(vals[0]) * time.Millisecond, time.Duration(vals[1]) * time.Millisecond, vals[2], nil
 }
 
-func parseUint(s string) (seed.SimTime, bool) {
+// maxMilliseconds is the largest whole-millisecond instant a time.Duration can carry.
+const maxMilliseconds = uint64(math.MaxInt64) / uint64(time.Millisecond)
+
+func parseUint(s string) (uint64, bool) {
 	if s == "" {
 		return 0, false
 	}
@@ -147,13 +151,13 @@ func parseUint(s string) (seed.SimTime, bool) {
 		if c < '0' || c > '9' {
 			return 0, false
 		}
-		if v > (1<<62)/10 {
+		if v > maxMilliseconds/10 {
 			return 0, false
 		}
 		v = v*10 + uint64(c-'0')
 	}
-	if v > 1<<62 {
+	if v > maxMilliseconds {
 		return 0, false
 	}
-	return seed.NewSimTime(int64(v)), true
+	return v, true
 }

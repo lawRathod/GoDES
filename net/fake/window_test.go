@@ -2,27 +2,26 @@ package fake
 
 import (
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // TestWindowPolicy: the inner policy applies only inside [from, until), and the window is keyed
 // on the INJECTED clock — that is what makes a fault window virtual inside a bubble.
 func TestWindowPolicy(t *testing.T) {
-	now := seed.SimTime(0)
-	clock := func() seed.SimTime { return now }
-	drop := NewSimpleNetworkPolicy(nil2sim(t), SimpleNetworkConfig{Latency: 7, DropRate: 1.0})
-	p := NewWindowPolicy(clock, 100, 200, drop)
+	now := time.Duration(0)
+	clock := func() time.Duration { return now }
+	drop := NewSimpleNetworkPolicy(nil2sim(t), SimpleNetworkConfig{Latency: 7 * time.Millisecond, DropRate: 1.0})
+	p := NewWindowPolicy(clock, 100*time.Millisecond, 200*time.Millisecond, drop)
 
 	checks := []struct {
-		at             seed.SimTime
-		wantLatency    seed.SimTime
+		at             time.Duration
+		wantLatency    time.Duration
 		wantShouldDrop bool
 	}{
-		{at: 99, wantLatency: 0, wantShouldDrop: false},
-		{at: 100, wantLatency: 7, wantShouldDrop: true}, // window opens at `from`
-		{at: 199, wantLatency: 7, wantShouldDrop: true},
-		{at: 200, wantLatency: 0, wantShouldDrop: false}, // exclusive at `until`
+		{at: 99 * time.Millisecond, wantLatency: 0 * time.Millisecond, wantShouldDrop: false},
+		{at: 100 * time.Millisecond, wantLatency: 7 * time.Millisecond, wantShouldDrop: true}, // window opens at `from`
+		{at: 199 * time.Millisecond, wantLatency: 7 * time.Millisecond, wantShouldDrop: true},
+		{at: 200 * time.Millisecond, wantLatency: 0 * time.Millisecond, wantShouldDrop: false}, // exclusive at `until`
 	}
 	for _, c := range checks {
 		now = c.at
@@ -35,8 +34,8 @@ func TestWindowPolicy(t *testing.T) {
 	}
 
 	// An open-ended window never closes.
-	open := NewWindowPolicy(clock, 100, 0, drop)
-	now = 1 << 40
+	open := NewWindowPolicy(clock, 100*time.Millisecond, 0, drop)
+	now = 1 << 40 * time.Millisecond
 	if !open.ShouldDrop("a", "b", nil) {
 		t.Fatal("an open-ended window stopped applying")
 	}

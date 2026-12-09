@@ -27,8 +27,8 @@ func phasesOf(sched *faults.Schedule, declared []Phase) []Phase {
 			}
 			out = append(out, Phase{
 				Name:    "fault/" + string(f.Site) + "/" + string(f.Kind),
-				StartMs: f.Start.Int64(),
-				EndMs:   f.End.Int64(),
+				StartMs: f.Start.Milliseconds(),
+				EndMs:   f.End.Milliseconds(),
 			})
 		}
 		if w := RegimeWindowOf(sched); w.Declared() {

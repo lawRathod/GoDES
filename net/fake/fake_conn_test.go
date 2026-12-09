@@ -10,8 +10,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // Compile-time interface checks.
@@ -32,7 +30,7 @@ func TestFakeAddrNetworkAndString(t *testing.T) {
 }
 
 func TestNewFakeConnPairAddresses(t *testing.T) {
-	client, server := NewFakeConnPair("client:1", "server:1", seed.NewSimTime(0))
+	client, server := NewFakeConnPair("client:1", "server:1", 0)
 
 	if client.LocalAddr().String() != "client:1" {
 		t.Errorf("client local: want client:1, got %s", client.LocalAddr())
@@ -49,7 +47,7 @@ func TestNewFakeConnPairAddresses(t *testing.T) {
 }
 
 func TestFakeConnWriteThenRead(t *testing.T) {
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 	msg := []byte("hello")
 	n, err := client.Write(msg)
 	if err != nil {
@@ -70,7 +68,7 @@ func TestFakeConnWriteThenRead(t *testing.T) {
 }
 
 func TestFakeConnReadReturnsEOFAfterPeerClosed(t *testing.T) {
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", 0)
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close error: %v", err)
 	}
@@ -85,7 +83,7 @@ func TestFakeConnReadReturnsEOFAfterPeerClosed(t *testing.T) {
 }
 
 func TestFakeConnCloseUnblocksWrite(t *testing.T) {
-	client, _ := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", 0)
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close error: %v", err)
 	}
@@ -98,7 +96,7 @@ func TestFakeConnCloseUnblocksWrite(t *testing.T) {
 func TestFakeConnReadBlocksUntilDataArrives(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 
 	done := make(chan struct{})
 	go func() {
@@ -121,7 +119,7 @@ func TestFakeConnReadBlocksUntilDataArrives(t *testing.T) {
 }
 
 func TestFakeConnReadDeadlineExceeded(t *testing.T) {
-	_, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	_, server := NewFakeConnPair("c:1", "s:1", 0)
 
 	// Set read deadline in the past — check fires immediately.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -137,12 +135,12 @@ func TestFakeConnReadDeadlineExceeded(t *testing.T) {
 }
 
 func TestFakeConnReadBeforeDeadline(t *testing.T) {
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 
 	// Set read deadline far in the future
 	server.SetReadDeadline(time.Now().Add(10 * time.Second))
 
-	// Write data — delivered at SimTime=1
+	// Write data — delivered after 1ms
 	client.Write([]byte("hello"))
 	buf := make([]byte, 1024)
 	n, err := server.Read(buf)
@@ -155,7 +153,7 @@ func TestFakeConnReadBeforeDeadline(t *testing.T) {
 }
 
 func TestFakeConnWriteDeadlineExceeded(t *testing.T) {
-	client, _ := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", 0)
 
 	// Set write deadline in the past
 	client.SetWriteDeadline(time.Now().Add(-time.Second))
@@ -171,7 +169,7 @@ func TestFakeConnWriteDeadlineExceeded(t *testing.T) {
 func TestFakeConnReadBlockedThenDeadlineFires(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	_, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	_, server := NewFakeConnPair("c:1", "s:1", 0)
 
 	done := make(chan struct{})
 	go func() {
@@ -193,7 +191,7 @@ func TestFakeConnReadBlockedThenDeadlineFires(t *testing.T) {
 
 func TestFakeConnReadStaleDeadlineArmIsInert(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+		client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 		defer func() {
 			_ = client.Close()
 			_ = server.Close()
@@ -242,7 +240,7 @@ func TestFakeConnReadStaleDeadlineArmIsInert(t *testing.T) {
 
 func TestFakeConnReadBlockedWakesOnDeadlineExpiry(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		_, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+		_, server := NewFakeConnPair("c:1", "s:1", 0)
 
 		done := make(chan struct{})
 		go func() {
@@ -272,7 +270,7 @@ func TestFakeConnReadBlockedWakesOnDeadlineExpiry(t *testing.T) {
 // TestFakeConnReadDeadlineClearAfterFire verifies that clearing a read deadline
 // after it fires allows reads to succeed again.
 func TestFakeConnReadDeadlineClearAfterFire(t *testing.T) {
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 
 	// Set read deadline in the past.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -304,7 +302,7 @@ func TestFakeConnReadDeadlineClearAfterFire(t *testing.T) {
 }
 
 func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(1)*time.Millisecond)
 
 	// Set read deadline in the past.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -336,7 +334,7 @@ func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
 func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", 0)
 	_ = server // not needed; we test self-close on client
 
 	done := make(chan struct{})
@@ -360,7 +358,7 @@ func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 func TestFakeConnCloseUnblocksBlockedRead(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", 0)
 
 	done := make(chan struct{})
 	go func() {
@@ -380,18 +378,18 @@ func TestFakeConnCloseUnblocksBlockedRead(t *testing.T) {
 
 // TestFakeConnBubbleDeliveryHonoursLatency pins the bubble path's use of the dialer's latency.
 func TestFakeConnBubbleDeliveryHonoursLatency(t *testing.T) {
-	const lat = seed.SimTime(50)
+	const lat = 50 * time.Millisecond
 	synctest.Test(t, func(t *testing.T) {
 		c1, c2 := NewFakeConnPair("a", "b", lat)
 
 		var mu sync.Mutex
-		var delays []seed.SimTime
-		deliver := func(delay seed.SimTime, fn func()) {
+		var delays []time.Duration
+		deliver := func(delay time.Duration, fn func()) {
 			mu.Lock()
 			delays = append(delays, delay)
 			mu.Unlock()
 			if delay > 0 {
-				time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
+				time.AfterFunc(delay, fn)
 				return
 			}
 			fn()
@@ -419,9 +417,9 @@ func TestFakeConnBubbleDeliveryHonoursLatency(t *testing.T) {
 		all := slices.Clone(delays)
 		mu.Unlock()
 		if !sawLatency {
-			t.Fatalf("delivery primitive never saw the %d ms latency: saw %v", lat, all)
+			t.Fatalf("delivery primitive never saw the %v latency: saw %v", lat, all)
 		}
-		if want := time.Duration(lat.Int64()) * time.Millisecond; elapsed != want {
+		if want := lat; elapsed != want {
 			t.Fatalf("virtual round trip was %v, want exactly the configured %v", elapsed, want)
 		}
 	})
@@ -429,9 +427,9 @@ func TestFakeConnBubbleDeliveryHonoursLatency(t *testing.T) {
 
 // orderPolicy gives the message whose payload starts with "second" a much SMALLER latency than anything
 // else, so nothing but the transport's own ordering can keep it behind the message written before it.
-type orderPolicy struct{ slow, fast seed.SimTime }
+type orderPolicy struct{ slow, fast time.Duration }
 
-func (p *orderPolicy) Latency(_, _ string, payload []byte) seed.SimTime {
+func (p *orderPolicy) Latency(_, _ string, payload []byte) time.Duration {
 	if len(payload) >= 6 && string(payload[:6]) == "second" {
 		return p.fast
 	}
@@ -442,10 +440,10 @@ func (p *orderPolicy) ShouldDrop(string, string, []byte) bool { return false }
 
 func TestFakeConnDelayedWriteHoldsBackLaterWrites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		c1, c2 := NewFakeConnPairWithPolicy("a", "b", &orderPolicy{slow: 30, fast: 1})
-		deliver := func(delay seed.SimTime, fn func()) {
+		c1, c2 := NewFakeConnPairWithPolicy("a", "b", &orderPolicy{slow: 30 * time.Millisecond, fast: time.Millisecond})
+		deliver := func(delay time.Duration, fn func()) {
 			if delay > 0 {
-				time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
+				time.AfterFunc(delay, fn)
 				return
 			}
 			fn()
@@ -478,7 +476,7 @@ func TestFakeConnDelayedWriteHoldsBackLaterWrites(t *testing.T) {
 
 func TestFakeConnZeroLatencyIsImmediate(t *testing.T) {
 	c1, c2 := NewFakeConnPair("a", "b", 0)
-	immediate := func(_ seed.SimTime, fn func()) { fn() }
+	immediate := func(_ time.Duration, fn func()) { fn() }
 	c1.deliver, c2.deliver = immediate, immediate
 	if _, err := c1.Write([]byte("now")); err != nil {
 		t.Fatalf("write: %v", err)

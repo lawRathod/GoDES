@@ -7,8 +7,7 @@ import (
 	"net"
 	"runtime"
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // Compile-time interface check.
@@ -19,7 +18,7 @@ var _ net.Listener = (*FakeListener)(nil)
 func TestFakeListenerAcceptAfterDial(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(seed.NewSimTime(1))
+	dialer := NewFakeDialer(time.Duration(1) * time.Millisecond)
 	listener := dialer.RegisterListener("svc:1")
 
 	if listener.Addr().String() != "svc:1" {
@@ -73,7 +72,7 @@ func TestFakeListenerAcceptAfterDial(t *testing.T) {
 func TestFakeListenerCloseUnblocksAccept(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(seed.NewSimTime(0))
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	acceptDone := make(chan struct{})
@@ -100,7 +99,7 @@ func TestFakeListenerCloseUnblocksAccept(t *testing.T) {
 func TestFakeDialerListenerIntegration(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(seed.NewSimTime(1))
+	dialer := NewFakeDialer(time.Duration(1) * time.Millisecond)
 	listener := dialer.RegisterListener("svc:1")
 
 	acceptDone := make(chan net.Conn)
@@ -148,7 +147,7 @@ func TestFakeDialerListenerIntegration(t *testing.T) {
 // TestFakeDialerListenerNotFound verifies that dialing an address with no
 // registered listener falls back to the legacy registry behavior.
 func TestFakeDialerListenerNotFound(t *testing.T) {
-	dialer := NewFakeDialer(seed.NewSimTime(1))
+	dialer := NewFakeDialer(time.Duration(1) * time.Millisecond)
 
 	// No listener registered for "legacy:1"
 	client, err := dialer.DialContext(context.TODO(), "legacy:1")
@@ -179,7 +178,7 @@ func TestFakeDialerListenerNotFound(t *testing.T) {
 
 // TestFakeListenerDoubleClose returns nil on second Close.
 func TestFakeListenerDoubleClose(t *testing.T) {
-	dialer := NewFakeDialer(seed.NewSimTime(0))
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	if err := listener.Close(); err != nil {
@@ -192,7 +191,7 @@ func TestFakeListenerDoubleClose(t *testing.T) {
 
 // TestFakeListenerAcceptAfterClose returns error immediately.
 func TestFakeListenerAcceptAfterClose(t *testing.T) {
-	dialer := NewFakeDialer(seed.NewSimTime(0))
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	listener.Close()
@@ -209,7 +208,7 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 	run := func(runSeed int64) []string {
 		prev := runtime.GOMAXPROCS(1)
 		defer runtime.GOMAXPROCS(prev)
-		dialer := NewFakeDialer(seed.NewSimTime(1))
+		dialer := NewFakeDialer(time.Duration(1) * time.Millisecond)
 		listener := dialer.RegisterListener("svc:1")
 
 		acceptDone := make(chan net.Conn)
@@ -243,7 +242,7 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(seed.NewSimTime(0))
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	// No Accept goroutine — DialContext succeeds but the server conn sits

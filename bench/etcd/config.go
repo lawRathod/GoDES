@@ -5,6 +5,7 @@ import (
 	"github.com/lawRathod/GoDES/net/seam"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/lawRathod/GoDES/runner"
 	"github.com/lawRathod/GoDES/seed"
@@ -249,12 +250,12 @@ func (c Config) FileCost() seam.FileCost {
 		return nil
 	}
 	if c.DiskPerClass {
-		return pathCost{WALFsync: seed.SimTime(c.DiskWalMs), DbFsync: seed.SimTime(c.DiskDbMs), PerClass: true}
+		return pathCost{WALFsync: time.Duration(c.DiskWalMs) * time.Millisecond, DbFsync: time.Duration(c.DiskDbMs) * time.Millisecond, PerClass: true}
 	}
 	return runner.FixedFileCost{
-		Read:                      seed.SimTime(c.DiskReadMs),
-		Write:                     seed.SimTime(c.DiskWriteMs),
-		Fsync:                     seed.SimTime(c.DiskFsyncMs),
+		Read:                      time.Duration(c.DiskReadMs) * time.Millisecond,
+		Write:                     time.Duration(c.DiskWriteMs) * time.Millisecond,
+		Fsync:                     time.Duration(c.DiskFsyncMs) * time.Millisecond,
 		JitterPct:                 c.DiskJitterPct,
 		FsyncBandwidthBytesPerSec: int64(c.DiskFsyncBandwidthBytesPerSec),
 	}
