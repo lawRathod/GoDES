@@ -428,7 +428,7 @@ func TestEnvironmentResolvesPinFile(t *testing.T) {
 	if err := os.WriteFile(path, []byte("x=1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	env := environment(root, benchSpec{Name: "x"}, "dstseam", "", "1", "", "", "",
+	env := environment(root, benchSpec{Name: "x"}, "dstseam", "", "1", "", "", "", "",
 		nil, []string{"world.pins"}, false, false, false)
 	found := false
 	for _, kv := range env {

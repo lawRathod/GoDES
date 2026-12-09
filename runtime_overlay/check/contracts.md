@@ -48,25 +48,26 @@ deletion.
 | `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay |
-| `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSwitchDelay |
-| `hooks/runtime/proc.hook:99` | schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists. | TestContractMapHashCrossProcess |
-| `hooks/runtime/proc.hook:104` | The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock. | TestContractMapHashCrossProcess |
-| `hooks/runtime/proc.hook:34` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
-| `hooks/runtime/proc.hook:42` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
-| `hooks/runtime/proc.hook:44` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
-| `hooks/runtime/proc.hook:46` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
-| `hooks/runtime/proc.hook:108` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
-| `hooks/runtime/proc.hook:52` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
+| `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo, unknown fatal), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSchedPolicies<br>TestContractSwitchDelay |
+| `hooks/runtime/proc.hook:116` | schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists. | TestContractMapHashCrossProcess |
+| `hooks/runtime/proc.hook:121` | The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock. | TestContractMapHashCrossProcess |
+| `hooks/runtime/proc.hook:35` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
+| `hooks/runtime/proc.hook:43` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:45` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
+| `hooks/runtime/proc.hook:47` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:125` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
+| `hooks/runtime/proc.hook:127` | When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it. | TestContractSchedForcedOneP |
+| `hooks/runtime/proc.hook:53` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
 | `hooks/os/sys.hook:6` | os.Hostname returns the calling goroutine's declared node hostname instead of the host's /proc/sys/kernel/hostname (or the platform's uname fallback). | TestContractNodeHostname<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/os/user/lookup.hook:7` | os/user.Current, and LookupId of the current uid, return the node's fixed user; the common wrapper sits above both the cgo and pure-Go lookups. | TestContractNodeUser<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/runtime/debug.hook:6` | runtime.NumCPU returns the node's declared CPU count instead of the host's startup count, without changing the default GOMAXPROCS. | TestContractNodeNumCPU<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/time/zoneinfo.hook:7` | time.Local resolves to the node's fixed zone inside a bubble, so a host TZ or /etc/localtime is ignored. | TestContractNodeTimeLocal<br>TestContractNodeIdentityAcrossProcesses |
-| `hooks/runtime/proc.hook:54` | sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active. | TestContractSysmonOff |
-| `hooks/runtime/proc.hook:69` | runqput uses no runnext slot by default (FIFO order) and a seeded coin when DSTSCHED_FIFO=0. | TestContractRunQueueFIFO |
-| `hooks/runtime/proc.hook:75` | runqputslow's batch shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
-| `hooks/runtime/proc.hook:81` | runqputslow's batch shuffle draws from the seeded stream instead of cheaprandn. | TestContractRunQueueShuffle |
-| `hooks/runtime/proc.hook:87` | runqputbatch's local-queue shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
-| `hooks/runtime/proc.hook:93` | runqputbatch's local-queue shuffle draws from the seeded stream. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:55` | sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active. | TestContractSysmonOff |
+| `hooks/runtime/proc.hook:70` | runqput applies the selected policy: fifo suppresses runnext (ready order), seeded flips the seeded runnext coin, and lifo always uses runnext so the newest-ready goroutine runs next. | TestContractSchedPolicies<br>TestContractSchedLIFO |
+| `hooks/runtime/proc.hook:92` | runqputslow's batch shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:98` | runqputslow's batch shuffle draws from the seeded stream instead of cheaprandn. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:104` | runqputbatch's local-queue shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
+| `hooks/runtime/proc.hook:110` | runqputbatch's local-queue shuffle draws from the seeded stream. | TestContractRunQueueShuffle |
 | `faulthooks/runtime/proc.hook:14` | A run-queue put selected by the strand fault drops the goroutine, so the work it owed never completes. | TestContractFaultStrand |
 | `hooks/runtime/rand.hook:28` | runtime.rand draws from the seeded stream; math/rand's global source consumes it. | TestContractMathRandSeed |
 | `hooks/runtime/rand.hook:32` | maps_rand draws from the seeded stream, so map iteration order is reproducible. | TestContractMapSeed |
@@ -117,7 +118,7 @@ deletion.
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
 | `TestContractChanAdoption` | `hooks/runtime/chan.hook:20` |
 | `TestContractCheapRandSeed` | `hooks/runtime/rand.hook:36`<br>`hooks/runtime/rand.hook:40` |
-| `TestContractClockEscapes` | `hooks/runtime/proc.hook:44` |
+| `TestContractClockEscapes` | `hooks/runtime/proc.hook:45` |
 | `TestContractCryptoRandSeed` | `hooks/crypto/internal/sysrand/rand.hook:28` |
 | `TestContractFaultClockScale` | `faulthooks/runtime/synctest.hook:16` |
 | `TestContractFaultDeadlineScale` | `faulthooks/runtime/time.hook:14` |
@@ -135,9 +136,9 @@ deletion.
 | `TestContractFaultTrapSyscall6` | `faulthooks/syscall/syscall_linux.hook:15` |
 | `TestContractFeatureGates` | `hooks/runtime/proc.hook:18` |
 | `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
-| `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:42`<br>`hooks/runtime/proc.hook:46` |
+| `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:43`<br>`hooks/runtime/proc.hook:47` |
 | `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
-| `TestContractMapHashCrossProcess` | `hooks/runtime/proc.hook:104`<br>`hooks/runtime/proc.hook:99`<br>`hooks/runtime/rand.hook:48` |
+| `TestContractMapHashCrossProcess` | `hooks/runtime/proc.hook:116`<br>`hooks/runtime/proc.hook:121`<br>`hooks/runtime/rand.hook:48` |
 | `TestContractMapSeed` | `hooks/runtime/rand.hook:32` |
 | `TestContractMathRandSeed` | `hooks/math/rand/rand.hook:20`<br>`hooks/runtime/rand.hook:28` |
 | `TestContractMutexProfileOff` | `hooks/runtime/lock_spinbit.hook:14` |
@@ -148,14 +149,16 @@ deletion.
 | `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
 | `TestContractNodeHostname` | `hooks/os/sys.hook:6` |
 | `TestContractNodeIdentityAcrossProcesses` | `hooks/os/sys.hook:6`<br>`hooks/os/user/lookup.hook:7`<br>`hooks/runtime/debug.hook:6`<br>`hooks/time/zoneinfo.hook:7` |
-| `TestContractNodeInheritance` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeInheritance` | `hooks/runtime/proc.hook:125` |
 | `TestContractNodeNumCPU` | `hooks/runtime/debug.hook:6` |
-| `TestContractNodeSiblings` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeSiblings` | `hooks/runtime/proc.hook:125` |
 | `TestContractNodeTimeLocal` | `hooks/time/zoneinfo.hook:7` |
-| `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:125` |
 | `TestContractNodeUser` | `hooks/os/user/lookup.hook:7` |
-| `TestContractRunQueueFIFO` | `hooks/runtime/proc.hook:69` |
-| `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:75`<br>`hooks/runtime/proc.hook:81`<br>`hooks/runtime/proc.hook:87`<br>`hooks/runtime/proc.hook:93` |
+| `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:104`<br>`hooks/runtime/proc.hook:110`<br>`hooks/runtime/proc.hook:92`<br>`hooks/runtime/proc.hook:98` |
+| `TestContractSchedForcedOneP` | `hooks/runtime/proc.hook:127` |
+| `TestContractSchedLIFO` | `hooks/runtime/proc.hook:70` |
+| `TestContractSchedPolicies` | `hooks/runtime/proc.hook:18`<br>`hooks/runtime/proc.hook:70` |
 | `TestContractSeedEnv` | `hooks/runtime/proc.hook:18` |
 | `TestContractSelectAdoption` | `hooks/runtime/select.hook:21` |
 | `TestContractSelectSeed` | `hooks/runtime/select.hook:19` |
@@ -178,6 +181,6 @@ deletion.
 | `TestContractSyscallTime` | `hooks/syscall/syscall_linux.hook:12`<br>`hooks/syscall/syscall_linux_amd64.hook:12` |
 | `TestContractSyscallUname` | `hooks/syscall/syscall_linux.hook:12` |
 | `TestContractSyscallUnknownReport` | `hooks/syscall/syscall_linux.hook:12` |
-| `TestContractSysmonOff` | `hooks/runtime/proc.hook:54` |
+| `TestContractSysmonOff` | `hooks/runtime/proc.hook:55` |
 | `TestContractTimerOrder` | `hooks/runtime/time.hook:14` |
-| `TestContractTraceEvents` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:34`<br>`hooks/runtime/proc.hook:52` |
+| `TestContractTraceEvents` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:35`<br>`hooks/runtime/proc.hook:53` |

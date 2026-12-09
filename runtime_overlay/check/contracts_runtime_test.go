@@ -141,7 +141,7 @@ func TestContractGCSuppressed(t *testing.T) {
 // timer cannot fire until the spinner finishes; with the seam off, sysmon
 // retakes the P and the timer fires on schedule.
 func TestContractSysmonOff(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:54")
+	declareContract(t, "hooks/runtime/proc.hook:55")
 
 	on := mustChild(t, "TestChildSysmon", map[string]string{
 		"OVERLAY_CHILD_SYSMON": "1",
@@ -206,8 +206,8 @@ func spin() {
 func TestContractTraceEvents(t *testing.T) {
 	declareContract(t,
 		"hooks/runtime/proc.hook:14",
-		"hooks/runtime/proc.hook:34",
-		"hooks/runtime/proc.hook:52",
+		"hooks/runtime/proc.hook:35",
+		"hooks/runtime/proc.hook:53",
 	)
 
 	dstTraceEnable(1)
@@ -262,8 +262,8 @@ func TestContractTraceEvents(t *testing.T) {
 func TestContractIdentityLeak(t *testing.T) {
 	declareContract(t,
 		"hooks/runtime/proc.hook:14",
-		"hooks/runtime/proc.hook:42",
-		"hooks/runtime/proc.hook:46",
+		"hooks/runtime/proc.hook:43",
+		"hooks/runtime/proc.hook:47",
 	)
 
 	dstIdentReset()
@@ -345,7 +345,7 @@ func TestContractIdentityLeak(t *testing.T) {
 // TestContractClockEscapes proves a pure bubble makes no real syscalls while a
 // real file read inside the bubble is counted with its caller PC.
 func TestContractClockEscapes(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:44")
+	declareContract(t, "hooks/runtime/proc.hook:45")
 
 	dstEscReset()
 	dstEscEnable(1)
