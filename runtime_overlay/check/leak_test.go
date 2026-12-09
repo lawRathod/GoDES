@@ -37,10 +37,12 @@ const (
 	scoreboardNumCPU   = 4
 	scoreboardZone     = "SIMST"
 	scoreboardZoneOffs = 7 * 3600
-	// scoreboardProbeUID is an identity override the uid/gid row installs after
-	// reading the default. It proves the trap reads the node table rather than
-	// the host, even on a host whose uid is the default 1000 (as CI's is).
-	scoreboardProbeUID = 43210
+	// scoreboardProbeUID and scoreboardProbeNCPU are identity overrides the
+	// uid/gid and num_cpu rows install after reading the default. They prove
+	// the traps read the node table rather than the host, even on a host whose
+	// uid is 1000 or whose CPU count is the default 4 (as CI's may be).
+	scoreboardProbeUID  = 43210
+	scoreboardProbeNCPU = 4001
 	// scoreboardEnvKey is declared with a different value on each node. The
 	// child also puts it in the host environment, so the environ row proves the
 	// host value is not visible inside the bubble.
@@ -220,13 +222,20 @@ func declareScoreboardNodes(t *testing.T) {
 	t.Helper()
 	dstNodeSeamReset()
 	for _, n := range scoreboardNodes {
-		dstNodeIdentitySet(n.index, n.name, "godes", "godes", "/home/godes",
-			scoreboardZone, scoreboardUID, scoreboardGID, scoreboardNumCPU, scoreboardZoneOffs)
+		declareScoreboardIdentity(n, scoreboardNumCPU)
 		dstNodeDeclare(n.index, n.name)
 		dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
 		dstNodeEnvReset(n.index)
 		dstNodeEnvSet(n.index, n.env, n.envValue)
 	}
+}
+
+// declareScoreboardIdentity installs the shared identity fields and one CPU
+// count. The CPU row flips the count to prove the exported value follows the
+// node table rather than a host that happens to report the same default.
+func declareScoreboardIdentity(n scoreboardNode, ncpu int) {
+	dstNodeIdentitySet(n.index, n.name, "godes", "godes", "/home/godes",
+		scoreboardZone, scoreboardUID, scoreboardGID, int32(ncpu), scoreboardZoneOffs)
 }
 
 // TestChildLeakScoreboard is the child half of TestLeakScoreboard. It declares
@@ -251,6 +260,7 @@ func TestChildLeakScoreboard(t *testing.T) {
 	uids := make([]int, 0, len(scoreboardNodes))
 	gids := make([]int, 0, len(scoreboardNodes))
 	ncpus := make([]int, 0, len(scoreboardNodes))
+	ncpuProbes := make([]int, 0, len(scoreboardNodes))
 	zones := make([]string, 0, len(scoreboardNodes))
 	offsets := make([]int, 0, len(scoreboardNodes))
 	envs := make([]string, 0, len(scoreboardNodes))
@@ -301,6 +311,11 @@ func TestChildLeakScoreboard(t *testing.T) {
 			uids = append(uids, os.Getuid())
 			gids = append(gids, os.Getgid())
 			ncpus = append(ncpus, runtime.NumCPU())
+			// Prove the exported count is the node's, even when the host also
+			// reports the default 4.
+			declareScoreboardIdentity(n, scoreboardProbeNCPU)
+			ncpuProbes = append(ncpuProbes, runtime.NumCPU())
+			declareScoreboardIdentity(n, scoreboardNumCPU)
 			zone, offset := time.Now().In(time.Local).Zone()
 			zones = append(zones, zone)
 			offsets = append(offsets, offset)
@@ -347,7 +362,7 @@ func TestChildLeakScoreboard(t *testing.T) {
 			"getpid":            verdict(pids[0] == host.pid || pids[1] == host.pid || pids[0] == pids[1]),
 			"hostname":          verdict(hostnames[0] == host.hostname || hostnames[1] == host.hostname || hostnames[0] == hostnames[1]),
 			"uid_gid":           verdict(uids[0] != scoreboardUID || uids[1] != scoreboardUID || gids[0] != scoreboardGID || gids[1] != scoreboardGID || uidOverrides[0] != scoreboardProbeUID || uidOverrides[1] != scoreboardProbeUID || gidOverrides[0] != scoreboardProbeUID || gidOverrides[1] != scoreboardProbeUID),
-			"num_cpu":           verdict(ncpus[0] != scoreboardNumCPU || ncpus[1] != scoreboardNumCPU || ncpus[0] == host.ncpu || ncpus[1] == host.ncpu),
+			"num_cpu":           verdict(ncpus[0] != scoreboardNumCPU || ncpus[1] != scoreboardNumCPU || ncpuProbes[0] != scoreboardProbeNCPU || ncpuProbes[1] != scoreboardProbeNCPU),
 			"time_local":        verdict(zones[0] != scoreboardZone || zones[1] != scoreboardZone || offsets[0] != scoreboardZoneOffs || offsets[1] != scoreboardZoneOffs || (zones[0] == host.zone && offsets[0] == host.offset) || (zones[1] == host.zone && offsets[1] == host.offset)),
 			"environ":           verdict(envs[0] != scoreboardNodes[0].env+"="+scoreboardNodes[0].envValue || envs[1] != scoreboardNodes[1].env+"="+scoreboardNodes[1].envValue || os.Getenv(scoreboardEnvKey) == fmt.Sprintf("host-%d", host.pid) || len(host.env) == 0),
 			"file_mtime":        verdict(fileLeaks),
