@@ -32,8 +32,7 @@ func TestFakeAddrNetworkAndString(t *testing.T) {
 }
 
 func TestNewFakeConnPairAddresses(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "client:1", "server:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("client:1", "server:1", core.NewSimTime(0))
 
 	if client.LocalAddr().String() != "client:1" {
 		t.Errorf("client local: want client:1, got %s", client.LocalAddr())
@@ -50,8 +49,7 @@ func TestNewFakeConnPairAddresses(t *testing.T) {
 }
 
 func TestFakeConnWriteThenRead(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 	msg := []byte("hello")
 	n, err := client.Write(msg)
 	if err != nil {
@@ -60,8 +58,6 @@ func TestFakeConnWriteThenRead(t *testing.T) {
 	if n != 5 {
 		t.Fatalf("Write short: got %d, want 5", n)
 	}
-
-	sim.Run() // deliver scheduled events
 
 	buf := make([]byte, 1024)
 	n, err = server.Read(buf)
@@ -74,8 +70,7 @@ func TestFakeConnWriteThenRead(t *testing.T) {
 }
 
 func TestFakeConnReadReturnsEOFAfterPeerClosed(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close error: %v", err)
 	}
@@ -90,8 +85,7 @@ func TestFakeConnReadReturnsEOFAfterPeerClosed(t *testing.T) {
 }
 
 func TestFakeConnCloseUnblocksWrite(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, _ := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 	if err := client.Close(); err != nil {
 		t.Fatalf("Close error: %v", err)
 	}
@@ -104,9 +98,7 @@ func TestFakeConnCloseUnblocksWrite(t *testing.T) {
 func TestFakeConnReadBlocksUntilDataArrives(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 
 	done := make(chan struct{})
 	go func() {
@@ -125,14 +117,11 @@ func TestFakeConnReadBlocksUntilDataArrives(t *testing.T) {
 
 	client.Write([]byte("hello"))
 
-	sim.Run() // deliver the scheduled event, signaling readCh
-
 	<-done
 }
 
 func TestFakeConnReadDeadlineExceeded(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	_, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	_, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 
 	// Set read deadline in the past — check fires immediately.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -148,15 +137,13 @@ func TestFakeConnReadDeadlineExceeded(t *testing.T) {
 }
 
 func TestFakeConnReadBeforeDeadline(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 
 	// Set read deadline far in the future
 	server.SetReadDeadline(time.Now().Add(10 * time.Second))
 
 	// Write data — delivered at SimTime=1
 	client.Write([]byte("hello"))
-	sim.Run()
 	buf := make([]byte, 1024)
 	n, err := server.Read(buf)
 	if err != nil {
@@ -168,8 +155,7 @@ func TestFakeConnReadBeforeDeadline(t *testing.T) {
 }
 
 func TestFakeConnWriteDeadlineExceeded(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, _ := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 
 	// Set write deadline in the past
 	client.SetWriteDeadline(time.Now().Add(-time.Second))
@@ -185,9 +171,7 @@ func TestFakeConnWriteDeadlineExceeded(t *testing.T) {
 func TestFakeConnReadBlockedThenDeadlineFires(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	_, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	_, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 
 	done := make(chan struct{})
 	go func() {
@@ -208,94 +192,57 @@ func TestFakeConnReadBlockedThenDeadlineFires(t *testing.T) {
 }
 
 func TestFakeConnReadStaleDeadlineArmIsInert(t *testing.T) {
-	prev := runtime.GOMAXPROCS(1)
-	defer runtime.GOMAXPROCS(prev)
+	synctest.Test(t, func(t *testing.T) {
+		client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
+		defer func() {
+			_ = client.Close()
+			_ = server.Close()
+			synctest.Wait()
+		}()
 
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+		// Arm a deadline 50ms out, then reset to a far-future deadline
+		// before it fires.
+		server.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
+		server.SetReadDeadline(time.Now().Add(10 * time.Second))
 
-	// Arm a deadline at tick ~50, then reset to a far-future deadline
-	// before it fires.
-	server.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-	server.SetReadDeadline(time.Now().Add(10 * time.Second))
+		done := make(chan struct{})
+		go func() {
+			buf := make([]byte, 10)
+			n, err := server.Read(buf)
+			if err != nil {
+				t.Errorf("stale arm must not surface ErrDeadlineExceeded, got %v", err)
+			}
+			if string(buf[:n]) != "hi" {
+				t.Errorf("got %q, want hi", string(buf[:n]))
+			}
+			close(done)
+		}()
 
-	done := make(chan struct{})
-	go func() {
-		buf := make([]byte, 10)
-		n, err := server.Read(buf)
-		if err != nil {
-			t.Errorf("stale arm must not surface ErrDeadlineExceeded, got %v", err)
+		// Let the stale arm fire; it finds the deadline reset and must NOT
+		// wake the reader.
+		time.Sleep(60 * time.Millisecond)
+		select {
+		case <-done:
+			t.Fatal("stale deadline arm woke the reader")
+		default:
 		}
-		if string(buf[:n]) != "hi" {
-			t.Errorf("got %q, want hi", string(buf[:n]))
+
+		// Deliver data; the read completes normally (the reset deadline is far
+		// in the future).
+		if _, err := client.Write([]byte("hi")); err != nil {
+			t.Fatalf("write: %v", err)
 		}
-		close(done)
-	}()
-
-	runtime.Gosched() // let the reader block on readCh
-
-	// Advance past the stale arm's tick (~50): it fires, finds the
-	// deadline reset, and must NOT wake the reader.
-	sim.Advance(200)
-	select {
-	case <-done:
-		t.Fatal("stale deadline arm woke the reader")
-	default:
-	}
-
-	// Deliver data; the read completes normally (the reset deadline is far
-	// in the future).
-	client.Write([]byte("hi"))
-	sim.Advance(10) // latency 1: delivered at tick 201
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("read did not complete after data delivery")
-	}
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatal("read did not complete after data delivery")
+		}
+	})
 }
 
 func TestFakeConnReadBlockedWakesOnDeadlineExpiry(t *testing.T) {
-	prev := runtime.GOMAXPROCS(1)
-	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	_, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
-
-	// Deadline 50ms out: at SetReadDeadline the DES mode maps it to a sim
-	// tick and arms a wakeup event.
-	server.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
-
-	done := make(chan struct{})
-	go func() {
-		buf := make([]byte, 10)
-		_, err := server.Read(buf)
-		if !errors.Is(err, ErrDeadlineExceeded) {
-			t.Errorf("want ErrDeadlineExceeded, got %v", err)
-		}
-		close(done)
-	}()
-
-	runtime.Gosched() // let the reader block on readCh
-
-	// Advance the sim past the deadline tick: the armed event fires and
-	// wakes the blocked reader.
-	sim.Advance(100)
-
-	select {
-	case <-done:
-	case <-time.After(2 * time.Second):
-		t.Fatal("Read did not wake on deadline expiry (hang)")
-	}
-}
-
-func TestFakeConnReadBlockedWakesOnDeadlineExpiryBubble(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-		_, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
-		// Bubble mode: delivery via virtual timers (harness wiring).
-		server.deliver = func(delay core.SimTime, fn func()) {
-			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
-		}
+		_, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 
 		done := make(chan struct{})
 		go func() {
@@ -325,8 +272,7 @@ func TestFakeConnReadBlockedWakesOnDeadlineExpiryBubble(t *testing.T) {
 // TestFakeConnReadDeadlineClearAfterFire verifies that clearing a read deadline
 // after it fires allows reads to succeed again.
 func TestFakeConnReadDeadlineClearAfterFire(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 
 	// Set read deadline in the past.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -346,7 +292,6 @@ func TestFakeConnReadDeadlineClearAfterFire(t *testing.T) {
 
 	// Now write data and deliver it
 	client.Write([]byte("hello"))
-	sim.Run()
 
 	// Read should now succeed
 	n, err := server.Read(buf)
@@ -359,8 +304,7 @@ func TestFakeConnReadDeadlineClearAfterFire(t *testing.T) {
 }
 
 func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 
 	// Set read deadline in the past.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -377,7 +321,6 @@ func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
 
 	// Write data and deliver it
 	client.Write([]byte("hello"))
-	sim.Run()
 
 	// Read should succeed — new deadline hasn't fired
 	n, err := server.Read(buf)
@@ -393,9 +336,7 @@ func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
 func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 	_ = server // not needed; we test self-close on client
 
 	done := make(chan struct{})
@@ -419,9 +360,7 @@ func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 func TestFakeConnCloseUnblocksBlockedRead(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 
 	done := make(chan struct{})
 	go func() {
@@ -443,11 +382,7 @@ func TestFakeConnCloseUnblocksBlockedRead(t *testing.T) {
 func TestFakeConnBubbleDeliveryHonoursLatency(t *testing.T) {
 	const lat = core.SimTime(50)
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		c1, c2 := NewFakeConnPair(sim, "a", "b", lat)
+		c1, c2 := NewFakeConnPair("a", "b", lat)
 
 		var mu sync.Mutex
 		var delays []core.SimTime
@@ -507,11 +442,7 @@ func (p *orderPolicy) ShouldDrop(string, string, []byte) bool { return false }
 
 func TestFakeConnDelayedWriteHoldsBackLaterWrites(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		c1, c2 := NewFakeConnPairWithPolicy(sim, "a", "b", &orderPolicy{slow: 30, fast: 1})
+		c1, c2 := NewFakeConnPairWithPolicy("a", "b", &orderPolicy{slow: 30, fast: 1})
 		deliver := func(delay core.SimTime, fn func()) {
 			if delay > 0 {
 				time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
@@ -546,11 +477,7 @@ func TestFakeConnDelayedWriteHoldsBackLaterWrites(t *testing.T) {
 }
 
 func TestFakeConnZeroLatencyIsImmediate(t *testing.T) {
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("new simulation: %v", err)
-	}
-	c1, c2 := NewFakeConnPair(sim, "a", "b", 0)
+	c1, c2 := NewFakeConnPair("a", "b", 0)
 	immediate := func(_ core.SimTime, fn func()) { fn() }
 	c1.deliver, c2.deliver = immediate, immediate
 	if _, err := c1.Write([]byte("now")); err != nil {

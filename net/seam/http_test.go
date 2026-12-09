@@ -44,10 +44,6 @@ func TestHTTPInBubble(t *testing.T) {
 	wallStart := time.Now()
 
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(42, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
 		bubbleStart := time.Now() // virtual
 		now := func() core.SimTime {
 			return core.SimTime(time.Since(bubbleStart).Milliseconds())
@@ -63,11 +59,11 @@ func TestHTTPInBubble(t *testing.T) {
 					return 1
 				},
 			}),
-			sim:    sim,
+			rng:    core.NewSubstreamRNG(42, "netseam.http.jitter"),
 			base:   httpLatencyMs,
 			jitter: httpJitterMs,
 		}
-		reg := NewWithPolicy(sim, pol)
+		reg := NewWithPolicy(pol)
 		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})
@@ -187,7 +183,8 @@ func digest(results [][]httpResult) uint64 {
 
 type jitterPolicy struct {
 	partition *fake.PartitionPolicy
-	sim       *core.Simulation
+	mu        sync.Mutex
+	rng       core.RNG
 	base      core.SimTime
 	jitter    core.SimTime
 }
@@ -196,7 +193,10 @@ func (p *jitterPolicy) Latency(src, dst string, payload []byte) core.SimTime {
 	if p.jitter <= 0 {
 		return p.base
 	}
-	return p.base + core.SimTime(p.sim.Substream("netseam.http.jitter").Int64N(int64(p.jitter)+1))
+	p.mu.Lock()
+	n := p.rng.Int64N(int64(p.jitter) + 1)
+	p.mu.Unlock()
+	return p.base + core.SimTime(n)
 }
 
 func (p *jitterPolicy) ShouldDrop(src, dst string, payload []byte) bool {

@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
+	"time"
 
 	"github.com/lawRathod/GoDES/core"
 )
@@ -24,11 +25,10 @@ func refuseAddr(addr string) error {
 
 // FakeDialer implements a gRPC-compatible context dialer that returns FakeConn instances instead of real TCP connections.
 type FakeDialer struct {
-	sim     *core.Simulation
 	latency core.SimTime
 	policy  NetworkPolicy
-	// deliver replaces the DES delivery primitive in bubble (synctest)
-	// mode; nil = DES heap events.
+	// deliver realizes a message's delay. The default uses the program's own
+	// timer, which is the synctest bubble's virtual clock inside a run.
 	deliver func(delay core.SimTime, fn func())
 
 	// observer is propagated to every connection created after
@@ -48,13 +48,10 @@ type FakeDialer struct {
 
 // NewFakeDialer creates a FakeDialer. latency is the base delivery delay
 // for all connections created through this dialer.
-func NewFakeDialer(sim *core.Simulation, latency core.SimTime) *FakeDialer {
-	if sim == nil {
-		panic("fake: nil simulation in NewFakeDialer")
-	}
+func NewFakeDialer(latency core.SimTime) *FakeDialer {
 	return &FakeDialer{
-		sim:       sim,
 		latency:   latency,
+		deliver:   bubbleDeliver,
 		registry:  make(map[string]*FakeConn),
 		listeners: make(map[string]*FakeListener),
 		clients:   make(map[string][]*FakeConn),
@@ -62,20 +59,23 @@ func NewFakeDialer(sim *core.Simulation, latency core.SimTime) *FakeDialer {
 }
 
 // NewFakeDialerWithPolicy creates a FakeDialer driven by a NetworkPolicy.
-func NewFakeDialerWithPolicy(sim *core.Simulation, policy NetworkPolicy) *FakeDialer {
-	if sim == nil {
-		panic("fake: nil simulation in NewFakeDialerWithPolicy")
-	}
+func NewFakeDialerWithPolicy(policy NetworkPolicy) *FakeDialer {
 	if policy == nil {
 		panic("fake: nil policy in NewFakeDialerWithPolicy")
 	}
 	return &FakeDialer{
-		sim:       sim,
 		policy:    policy,
+		deliver:   bubbleDeliver,
 		registry:  make(map[string]*FakeConn),
 		listeners: make(map[string]*FakeListener),
 		clients:   make(map[string][]*FakeConn),
 	}
+}
+
+// bubbleDeliver is the transport's only delivery primitive: a timer on the
+// program's clock, which is virtual inside a synctest bubble.
+func bubbleDeliver(delay core.SimTime, fn func()) {
+	time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 }
 
 // RegisterListener creates and registers a FakeListener for the given address.
@@ -126,15 +126,12 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 		serverLabel := fmt.Sprintf("server-%s", addr)
 		var client, server *FakeConn
 		if d.policy != nil {
-			client, server = NewFakeConnPairWithPolicy(d.sim, clientLabel, serverLabel, d.policy)
+			client, server = NewFakeConnPairWithPolicy(clientLabel, serverLabel, d.policy)
 		} else {
-			client, server = NewFakeConnPair(d.sim, clientLabel, serverLabel, d.latency)
+			client, server = NewFakeConnPair(clientLabel, serverLabel, d.latency)
 		}
-
-		if d.deliver != nil {
-			client.deliver = d.deliver
-			server.deliver = d.deliver
-		}
+		client.deliver = d.deliver
+		server.deliver = d.deliver
 		if d.streamDropEnabled() {
 			client.streamDrop, server.streamDrop = true, true
 		}
@@ -162,10 +159,12 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	serverLabel := fmt.Sprintf("server-%s", addr)
 	var client, server *FakeConn
 	if d.policy != nil {
-		client, server = NewFakeConnPairWithPolicy(d.sim, clientLabel, serverLabel, d.policy)
+		client, server = NewFakeConnPairWithPolicy(clientLabel, serverLabel, d.policy)
 	} else {
-		client, server = NewFakeConnPair(d.sim, clientLabel, serverLabel, d.latency)
+		client, server = NewFakeConnPair(clientLabel, serverLabel, d.latency)
 	}
+	client.deliver = d.deliver
+	server.deliver = d.deliver
 
 	if obs != nil {
 		client.observer = obs
@@ -178,14 +177,10 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	d.registry[addr] = server
 	d.trackLocked(clientLabel, client)
 	d.mu.Unlock()
-	if d.deliver != nil {
-		client.deliver = d.deliver
-		server.deliver = d.deliver
-	}
 	return client, nil
 }
 
-// SetBubbleDelivery replaces the DES delivery primitive with a caller- provided one (synctest virtual-time timer).
+// SetBubbleDelivery installs the primitive that realizes a message's delay.
 func (d *FakeDialer) SetBubbleDelivery(fn func(delay core.SimTime, fn func())) {
 	d.deliver = fn
 }

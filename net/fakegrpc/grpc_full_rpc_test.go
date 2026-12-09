@@ -90,21 +90,15 @@ func newGRPCTestHarness(
 	return h, cleanup
 }
 
-// pumpUntil repeatedly yields to gRPC goroutines (runtime.Gosched) and processes DES events (sim.Run) until done is signaled or maxIter iterations are exhausted.
-func pumpUntil(t *testing.T, sim *core.Simulation, done <-chan struct{}, maxIter int) {
+// waitDone waits for one RPC to finish over the fake transport's delivery
+// timers.
+func waitDone(t *testing.T, done <-chan struct{}) {
 	t.Helper()
-	for i := 0; i < maxIter; i++ {
-		runtime.Gosched()
-		sim.Run()
-		sim.Advance(1)
-
-		select {
-		case <-done:
-			return
-		default:
-		}
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("RPC did not finish")
 	}
-	t.Fatalf("timeout after %d pump iterations", maxIter)
 }
 
 // TestGRPCFullRPC_SingleUnary validates that a single unary gRPC RPC
@@ -112,9 +106,7 @@ func pumpUntil(t *testing.T, sim *core.Simulation, done <-chan struct{}, maxIter
 func TestGRPCFullRPC_SingleUnary(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := fake.NewFakeDialer(core.NewSimTime(1))
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -128,7 +120,7 @@ func TestGRPCFullRPC_SingleUnary(t *testing.T) {
 		close(rpcDone)
 	}()
 
-	pumpUntil(t, sim, rpcDone, 500)
+	waitDone(t, rpcDone)
 
 	if rpcErr != nil {
 		t.Fatalf("RPC error: %v", rpcErr)
@@ -147,9 +139,7 @@ func TestGRPCFullRPC_SingleUnary(t *testing.T) {
 func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := fake.NewFakeDialer(core.NewSimTime(1))
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -163,7 +153,7 @@ func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 		close(rpcDone)
 	}()
 
-	pumpUntil(t, sim, rpcDone, 500)
+	waitDone(t, rpcDone)
 
 	if rpcErr != nil {
 		t.Fatalf("first RPC error: %v", rpcErr)
@@ -181,7 +171,7 @@ func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 			close(rpcDone2)
 		}()
 
-		pumpUntil(t, sim, rpcDone2, 500)
+		waitDone(t, rpcDone2)
 
 		if err2 != nil {
 			t.Fatalf("sequential RPC %d error: %v", i+1, err2)
@@ -198,9 +188,7 @@ func TestGRPCFullRPC_MultipleSequential(t *testing.T) {
 func TestGRPCFullRPC_ConcurrentStreams(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := fake.NewFakeDialer(core.NewSimTime(1))
 	listener := dialer.RegisterListener("svc")
 
 	h, cleanup := newGRPCTestHarness(t, dialer, listener)
@@ -212,7 +200,7 @@ func TestGRPCFullRPC_ConcurrentStreams(t *testing.T) {
 		h.client.Check(context.Background(), &grpc_health_v1.HealthCheckRequest{})
 		close(connDone)
 	}()
-	pumpUntil(t, sim, connDone, 500)
+	waitDone(t, connDone)
 
 	t.Logf("Connection established; launching 3 concurrent RPCs")
 
@@ -241,7 +229,7 @@ func TestGRPCFullRPC_ConcurrentStreams(t *testing.T) {
 
 	// Pump until all concurrent RPCs complete.
 	for i := 0; i < numConc; i++ {
-		pumpUntil(t, sim, dones[i], 500)
+		waitDone(t, dones[i])
 		if results[i].err != nil {
 			t.Fatalf("concurrent RPC %d error: %v", i, results[i].err)
 		}
@@ -255,12 +243,10 @@ func TestGRPCFullRPC_ConcurrentStreams(t *testing.T) {
 // TestGRPCFullRPC_Determinism runs the unary RPC scenario twice with the same
 // seed and verifies deterministic results.
 func TestGRPCFullRPC_Determinism(t *testing.T) {
-	run := func(seed int64) (grpc_health_v1.HealthCheckResponse_ServingStatus, error) {
+	run := func() (grpc_health_v1.HealthCheckResponse_ServingStatus, error) {
 		prev := runtime.GOMAXPROCS(1)
 		defer runtime.GOMAXPROCS(prev)
-
-		sim, _ := core.NewSimulation(seed, core.FIFOPolicy{})
-		dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+		dialer := fake.NewFakeDialer(core.NewSimTime(1))
 		listener := dialer.RegisterListener("svc")
 
 		srv := grpc.NewServer()
@@ -305,24 +291,19 @@ func TestGRPCFullRPC_Determinism(t *testing.T) {
 			close(rpcDone)
 		}()
 
-		for i := 0; i < 500; i++ {
-			runtime.Gosched()
-			sim.Run()
-			sim.Advance(1)
-			select {
-			case <-rpcDone:
-				if rpcErr != nil {
-					return 0, rpcErr
-				}
-				return resp.GetStatus(), nil
-			default:
+		select {
+		case <-rpcDone:
+			if rpcErr != nil {
+				return 0, rpcErr
 			}
+			return resp.GetStatus(), nil
+		case <-time.After(5 * time.Second):
+			return 0, errors.New("timeout")
 		}
-		return 0, errors.New("timeout")
 	}
 
-	r1, err1 := run(99)
-	r2, err2 := run(99)
+	r1, err1 := run()
+	r2, err2 := run()
 
 	if err1 != nil || err2 != nil {
 		t.Fatalf("determinism run errors: run1=%v, run2=%v", err1, err2)

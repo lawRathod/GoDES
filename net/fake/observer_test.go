@@ -29,10 +29,9 @@ func (o *captureObserver) snapshot() []WriteObs {
 	return append([]WriteObs(nil), o.obs...)
 }
 
-// TestObserverReceivesEveryWrite asserts the observer is called once per successful Write with the conn labels, payload length, and DES sim-time timestamp.
+// TestObserverReceivesEveryWrite asserts the observer is called once per successful Write with the conn labels, payload length, and a non-zero wall-clock timestamp.
 func TestObserverReceivesEveryWrite(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, _ := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(1))
+	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 
@@ -56,20 +55,19 @@ func TestObserverReceivesEveryWrite(t *testing.T) {
 		if got[i].Len != len(m) {
 			t.Errorf("obs %d Len: got %d, want %d", i, got[i].Len, len(m))
 		}
-		if got[i].TsMs != sim.Now().Int64() {
-			t.Errorf("obs %d TsMs: got %d, want sim now %d", i, got[i].TsMs, sim.Now().Int64())
+		if got[i].TsMs <= 0 {
+			t.Errorf("obs %d TsMs: got %d, want a wall-clock timestamp", i, got[i].TsMs)
 		}
-		if got[i].Queued != 0 {
-			t.Errorf("obs %d Queued: got %d, want 0 (DES mode)", i, got[i].Queued)
+		if got[i].Queued < 0 {
+			t.Errorf("obs %d Queued: got %d, want a non-negative queue depth", i, got[i].Queued)
 		}
 	}
 }
 
 // TestObserverConnSeqMonotonic asserts each connection numbers its observed writes monotonically from 1, independently of other connections.
 func TestObserverConnSeqMonotonic(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	c1, _ := NewFakeConnPair(sim, "a:1", "a:2", core.NewSimTime(0))
-	c2, _ := NewFakeConnPair(sim, "b:1", "b:2", core.NewSimTime(0))
+	c1, _ := NewFakeConnPair("a:1", "a:2", core.NewSimTime(0))
+	c2, _ := NewFakeConnPair("b:1", "b:2", core.NewSimTime(0))
 	obs1 := &captureObserver{}
 	obs2 := &captureObserver{}
 	c1.SetTransportObserver(obs1)
@@ -105,9 +103,7 @@ func TestObserverConnSeqMonotonic(t *testing.T) {
 func TestObserverQueuedReflectsPending(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, server := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 
@@ -184,8 +180,7 @@ func (c *FakeConn) recvBytes() int {
 // TestObserverNilIsZeroCost asserts a nil observer leaves Write behavior
 // untouched: no panic, no observer calls.
 func TestObserverNilIsZeroCost(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	client, _ := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 	client.SetTransportObserver(nil) // disable again
@@ -199,8 +194,7 @@ func TestObserverNilIsZeroCost(t *testing.T) {
 }
 
 func TestDialerPropagatesObserver(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 	obs := &captureObserver{}
 	dialer.SetTransportObserver(obs)
 
@@ -245,8 +239,7 @@ func TestDialerPropagatesObserver(t *testing.T) {
 // non-decreasing on the virtual clock.
 func TestBubbleTsMsNonDecreasing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-		client, _ := NewFakeConnPair(sim, "c:1", "s:1", core.NewSimTime(0))
+		client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
 		defer client.Close()
 		obs := &captureObserver{}
 		client.SetTransportObserver(obs)

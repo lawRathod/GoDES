@@ -16,8 +16,7 @@ import (
 
 // TestFakeDialerAcceptedByGRPC validates that gRPC's grpc.NewClient accepts our FakeDialer as a WithContextDialer.
 func TestFakeDialerAcceptedByGRPC(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := fake.NewFakeDialer(core.NewSimTime(1))
 
 	conn, err := grpc.NewClient("passthrough:///test-target",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -44,10 +43,8 @@ func TestFakeDialerAcceptedByGRPC(t *testing.T) {
 
 	time.Sleep(50 * time.Millisecond)
 
-	sim.Run()
-
-	// Read the delivered data from the server conn. After sim.Run(), the
-	// buffer has the HTTP/2 preface, so Read returns immediately.
+	// Read the delivered data from the server conn. The transport's delivery
+	// timer has fired, so the buffer has the HTTP/2 preface.
 	buf := make([]byte, 4096)
 	n, err := srvConn.Read(buf)
 	if errors.Is(err, io.EOF) {
@@ -71,8 +68,7 @@ func TestFakeDialerAcceptedByGRPC(t *testing.T) {
 // TestFakeDialerGRPCConnectAndClose verifies clean gRPC ClientConn shutdown
 // after triggering a connection through FakeDialer.
 func TestFakeDialerGRPCConnectAndClose(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := fake.NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := fake.NewFakeDialer(core.NewSimTime(1))
 
 	conn, err := grpc.NewClient("passthrough:///svc:1",
 		grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -92,11 +88,10 @@ func TestFakeDialerGRPCConnectAndClose(t *testing.T) {
 	}
 }
 
-// TestFakeDialerDeterminismAcrossRuns verifies that FakeDialer produces identical results for the same seed.
+// TestFakeDialerDeterminismAcrossRuns verifies that FakeDialer produces identical results across runs.
 func TestFakeDialerDeterminismAcrossRuns(t *testing.T) {
-	run := func(seed int64) []string {
-		sim, _ := core.NewSimulation(seed, core.FIFOPolicy{})
-		dialer := fake.NewFakeDialer(sim, core.NewSimTime(2))
+	run := func() []string {
+		dialer := fake.NewFakeDialer(core.NewSimTime(2))
 
 		results := make([]string, 0, 2)
 		for _, addr := range []string{"a:1", "b:1"} {
@@ -111,8 +106,6 @@ func TestFakeDialerDeterminismAcrossRuns(t *testing.T) {
 
 			conn.Write([]byte(addr))
 
-			sim.Run()
-
 			buf := make([]byte, 32)
 			n, err := srv.Read(buf)
 			if err != nil {
@@ -123,18 +116,18 @@ func TestFakeDialerDeterminismAcrossRuns(t *testing.T) {
 		return results
 	}
 
-	r1 := run(111)
-	r2 := run(111)
+	r1 := run()
+	r2 := run()
 	for i := range r1 {
 		if r1[i] != r2[i] {
-			t.Fatalf("non-deterministic for seed 111: run1=%v run2=%v", r1, r2)
+			t.Fatalf("non-deterministic: run1=%v run2=%v", r1, r2)
 		}
 	}
-	r3 := run(222)
-	r4 := run(222)
+	r3 := run()
+	r4 := run()
 	for i := range r3 {
 		if r3[i] != r4[i] {
-			t.Fatalf("non-deterministic for seed 222: run1=%v run2=%v", r3, r4)
+			t.Fatalf("non-deterministic: run1=%v run2=%v", r3, r4)
 		}
 	}
 }

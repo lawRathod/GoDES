@@ -8,7 +8,7 @@
 // The requires are maintained BY HAND, not by `go mod tidy`: the bench's bubble tests carry a
 // build tag, so tidy cannot see their imports and removes the very modules they need. (The same
 // trap bit the check module.) Replaces do not propagate to consumers either, so every module a
-// dependency requires -- net/fake requires simtest, for instance -- needs its own line here.
+// dependency requires needs its own line here.
 module github.com/lawRathod/GoDES/spotlight/etcd
 
 go 1.27.3
@@ -19,14 +19,12 @@ require (
 	github.com/lawRathod/GoDES/faults v0.0.0
 	github.com/lawRathod/GoDES/net/fake v0.0.0
 	github.com/lawRathod/GoDES/net/seam v0.0.0
-	github.com/lawRathod/GoDES/seed v0.0.0
-	github.com/lawRathod/GoDES/simtest v0.0.0
 	github.com/lawRathod/GoDES/spotlight/runner v0.0.0
-	go.etcd.io/etcd/api/v3 v3.7.2
+	go.etcd.io/bbolt v1.5.0
 	go.etcd.io/etcd/client/pkg/v3 v3.7.2
 	go.etcd.io/etcd/client/v3 v3.7.2
-	go.etcd.io/etcd/pkg/v3 v3.7.2
 	go.etcd.io/etcd/server/v3 v3.7.2
+	golang.org/x/sys v0.47.0
 )
 
 require (
@@ -47,6 +45,7 @@ require (
 	github.com/grpc-ecosystem/go-grpc-middleware/v2 v2.3.3 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.29.0 // indirect
 	github.com/jonboulle/clockwork v0.5.0 // indirect
+	github.com/lawRathod/GoDES/seed v0.0.0 // indirect
 	github.com/munnerz/goautoneg v0.0.0-20191010083416-a7dc8b61c822 // indirect
 	github.com/prometheus/client_golang v1.23.2 // indirect
 	github.com/prometheus/client_model v0.6.2 // indirect
@@ -57,7 +56,8 @@ require (
 	github.com/spf13/pflag v1.0.10 // indirect
 	github.com/tmc/grpc-websocket-proxy v0.0.0-20220101234140-673ab2c3ae75 // indirect
 	github.com/xiang90/probing v0.0.0-20221125231312-a49e3df8f510 // indirect
-	go.etcd.io/bbolt v1.5.0 // indirect
+	go.etcd.io/etcd/api/v3 v3.7.2 // indirect
+	go.etcd.io/etcd/pkg/v3 v3.7.2 // indirect
 	go.etcd.io/raft/v3 v3.7.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.68.0 // indirect
@@ -73,7 +73,6 @@ require (
 	go.yaml.in/yaml/v2 v2.4.3 // indirect
 	golang.org/x/crypto v0.55.0 // indirect
 	golang.org/x/net v0.58.0 // indirect
-	golang.org/x/sys v0.47.0 // indirect
 	golang.org/x/text v0.41.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	google.golang.org/genproto/googleapis/api v0.0.0-20260526163538-3dc84a4a5aaa // indirect
@@ -96,8 +95,6 @@ replace github.com/lawRathod/GoDES/spotlight/runner => ../../spotlight/runner
 replace github.com/lawRathod/GoDES/net/fake => ../../net/fake
 
 replace github.com/lawRathod/GoDES/net/seam => ../../net/seam
-
-replace github.com/lawRathod/GoDES/simtest => ../../simtest
 
 replace github.com/lawRathod/GoDES/seed => ../../seed
 

@@ -1,2 +1,3 @@
-// Package core provides the deterministic Phase 1 simulation engine primitives.
+// Package core provides the deterministic time, RNG and substream primitives
+// shared by the library and its benches.
 package core

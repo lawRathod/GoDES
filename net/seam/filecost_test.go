@@ -25,11 +25,7 @@ func (s *stubCost) Name() string { return "stub" }
 // TestNilFileCostIsExactIdentity: with no model declared nothing is charged, nothing is counted, and
 // the account stays empty. This is the "unset means identity" half of the contract.
 func TestNilFileCostIsExactIdentity(t *testing.T) {
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("sim: %v", err)
-	}
-	r := Build(sim, Config{})
+	r := Build(Config{})
 	defer r.SetFileCost(nil)
 	if ms := fileCharge(3, 3, 4096, 42, false); ms != 0 {
 		t.Fatalf("charged %dms with no model declared, want 0", ms)
@@ -42,14 +38,10 @@ func TestNilFileCostIsExactIdentity(t *testing.T) {
 // TestFileCostAccountingMatchesTheModel: what the record reports is the sum of what the handler
 // returned, per kind, and the same sequence of calls gives the same totals.
 func TestFileCostAccountingMatchesTheModel(t *testing.T) {
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("sim: %v", err)
-	}
 	stub := &stubCost{perKind: map[FileOp]core.SimTime{
 		FileRead: 2, FileWrite: 3, FileFsync: 11,
 	}}
-	r := Build(sim, Config{FileCost: stub})
+	r := Build(Config{FileCost: stub})
 	defer r.SetFileCost(nil)
 	r.ResetFileIO()
 

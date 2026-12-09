@@ -24,11 +24,7 @@ func TestBubbleTransport(t *testing.T) {
 	wallStart := time.Now() // real: this side of the bubble
 
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(42, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		reg := New(sim, testLatency)
+		reg := New(testLatency)
 		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})

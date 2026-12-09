@@ -12,8 +12,7 @@ import (
 var _ NetworkPolicy = (*SimpleNetworkPolicy)(nil)
 
 func TestSimpleNetworkPolicyNoFaults(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(5),
 		DropRate: 0.0,
 	})
@@ -27,8 +26,7 @@ func TestSimpleNetworkPolicyNoFaults(t *testing.T) {
 }
 
 func TestSimpleNetworkPolicyAlwaysDrop(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(1),
 		DropRate: 1.0,
 	})
@@ -39,8 +37,7 @@ func TestSimpleNetworkPolicyAlwaysDrop(t *testing.T) {
 }
 
 func TestSimpleNetworkPolicyClampsNegativeDropRate(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(1),
 		DropRate: -0.5,
 	})
@@ -52,8 +49,7 @@ func TestSimpleNetworkPolicyClampsNegativeDropRate(t *testing.T) {
 }
 
 func TestSimpleNetworkPolicyClampsExcessiveDropRate(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(1),
 		DropRate: 2.0,
 	})
@@ -66,8 +62,7 @@ func TestSimpleNetworkPolicyClampsExcessiveDropRate(t *testing.T) {
 
 func TestNetworkPolicyDeterminism(t *testing.T) {
 	run := func(seed int64) []bool {
-		sim, _ := core.NewSimulation(seed, core.FIFOPolicy{})
-		policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+		policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 			Latency:  core.NewSimTime(3),
 			DropRate: 0.5,
 		})
@@ -87,13 +82,12 @@ func TestNetworkPolicyDeterminism(t *testing.T) {
 }
 
 func TestFakeConnWithNetworkPolicyDrop(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(1),
 		DropRate: 1.0,
 	})
 
-	client, server := NewFakeConnPairWithPolicy(sim, "c:1", "s:1", policy)
+	client, server := NewFakeConnPairWithPolicy("c:1", "s:1", policy)
 
 	n, err := client.Write([]byte("hello"))
 	if err != nil {
@@ -104,7 +98,6 @@ func TestFakeConnWithNetworkPolicyDrop(t *testing.T) {
 	}
 
 	// Message was dropped — no events scheduled.
-	sim.Run()
 
 	// Set a read deadline that's already past.
 	server.SetReadDeadline(time.Now().Add(-time.Second))
@@ -121,17 +114,14 @@ func TestFakeConnWithNetworkPolicyDrop(t *testing.T) {
 }
 
 func TestFakeConnWithNetworkPolicyDelivers(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	policy := NewSimpleNetworkPolicy(sim, SimpleNetworkConfig{
+	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
 		Latency:  core.NewSimTime(1),
 		DropRate: 0.0,
 	})
 
-	client, server := NewFakeConnPairWithPolicy(sim, "c:1", "s:1", policy)
+	client, server := NewFakeConnPairWithPolicy("c:1", "s:1", policy)
 
 	client.Write([]byte("hello"))
-
-	sim.Run() // deliver scheduled events
 
 	buf := make([]byte, 1024)
 	n, err := server.Read(buf)

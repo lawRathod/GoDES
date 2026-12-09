@@ -11,7 +11,6 @@ import (
 
 	bolt "go.etcd.io/bbolt"
 
-	"github.com/lawRathod/GoDES/core"
 	seamexp "github.com/lawRathod/GoDES/export/seam"
 	"github.com/lawRathod/GoDES/net/seam"
 	"github.com/lawRathod/GoDES/spotlight/runner"
@@ -19,11 +18,7 @@ import (
 
 func TestFdatasyncChargeParksAsIdle(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
-		reg, ok := seam.Install(sim, seam.Config{
+		reg, ok := seam.Install(seam.Config{
 			// 20 ms per fsync: the slow disk, on the call bbolt actually makes.
 			FileCost: runner.FixedFileCost{Fsync: 20},
 		})

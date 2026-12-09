@@ -12,10 +12,6 @@ import (
 // TestPartitionCannotSeparateAListenerPair is the certificate for a defect that makes a whole fault primitive inert on any listener-backed target.
 func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
 		// A group function that separates the two ends of a listener pair however it is written: role-based.
 		roleGroups := func(host string) int {
 			if len(host) >= 9 && host[:9] == "client-to" {
@@ -49,7 +45,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 
 		// End to end, so the claim is not about the policy in isolation: a dial through a registered listener
 		// with that partition armed delivers its message.
-		d := NewFakeDialerWithPolicy(sim, peerPol)
+		d := NewFakeDialerWithPolicy(peerPol)
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})

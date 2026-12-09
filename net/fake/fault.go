@@ -2,6 +2,7 @@ package fake
 
 import (
 	"math"
+	"sync"
 
 	"github.com/lawRathod/GoDES/core"
 )
@@ -36,17 +37,21 @@ type SimpleNetworkConfig struct {
 
 // SimpleNetworkPolicy implements NetworkPolicy with a fixed latency and probabilistic dropping.
 type SimpleNetworkPolicy struct {
-	sim      *core.Simulation
+	seed     uint64
 	latency  core.SimTime
 	jitter   core.SimTime
 	dropRate float64
+
+	// streams caches the named substreams, as the simulation's Substream did:
+	// a fresh RNG per draw would replay the same values.
+	mu      sync.Mutex
+	streams map[string]core.RNG
 }
 
 // NewSimpleNetworkPolicy creates a SimpleNetworkPolicy with the given config.
-func NewSimpleNetworkPolicy(sim *core.Simulation, cfg SimpleNetworkConfig) *SimpleNetworkPolicy {
-	if sim == nil {
-		panic("fake: nil simulation in NewSimpleNetworkPolicy")
-	}
+// seed is the run seed its draws derive from; the draws are the same ones the
+// old simulation-owned substreams produced.
+func NewSimpleNetworkPolicy(seed uint64, cfg SimpleNetworkConfig) *SimpleNetworkPolicy {
 	dropRate := cfg.DropRate
 	if dropRate < 0 {
 		dropRate = 0
@@ -55,18 +60,33 @@ func NewSimpleNetworkPolicy(sim *core.Simulation, cfg SimpleNetworkConfig) *Simp
 		dropRate = 1.0
 	}
 	return &SimpleNetworkPolicy{
-		sim:      sim,
+		seed:     seed,
 		latency:  cfg.Latency,
 		jitter:   cfg.LatencyJitter,
 		dropRate: dropRate,
 	}
 }
 
+// substream returns the named cached stream. Caller holds p.mu.
+func (p *SimpleNetworkPolicy) substream(name string) core.RNG {
+	if p.streams == nil {
+		p.streams = make(map[string]core.RNG)
+	}
+	if r, ok := p.streams[name]; ok {
+		return r
+	}
+	r := core.NewSubstreamRNG(p.seed, name)
+	p.streams[name] = r
+	return r
+}
+
 // PrewarmRNGs ensures substreams are created deterministically in order.
 func (p *SimpleNetworkPolicy) PrewarmRNGs() {
-	p.sim.Substream("fake.network-policy")
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.substream("fake.network-policy")
 	if p.jitter > 0 {
-		p.sim.Substream("fake.network-policy-latency")
+		p.substream("fake.network-policy-latency")
 	}
 }
 
@@ -75,9 +95,11 @@ func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) core.SimT
 	if p.jitter <= 0 {
 		return p.latency
 	}
-	rng := p.sim.Substream("fake.network-policy-latency")
+	p.mu.Lock()
+	rng := p.substream("fake.network-policy-latency")
 	u1 := rng.Float64()
 	u2 := rng.Float64()
+	p.mu.Unlock()
 	if u1 < 1e-12 {
 		u1 = 1e-12
 	}
@@ -97,5 +119,8 @@ func (p *SimpleNetworkPolicy) ShouldDrop(src, dst string, payload []byte) bool {
 	if p.dropRate >= 1.0 {
 		return true
 	}
-	return p.sim.Substream("fake.network-policy").Float64() < p.dropRate
+	p.mu.Lock()
+	v := p.substream("fake.network-policy").Float64()
+	p.mu.Unlock()
+	return v < p.dropRate
 }

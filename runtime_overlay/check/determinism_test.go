@@ -185,6 +185,46 @@ func TestCrossProcessDeterminism(t *testing.T) {
 			}
 		}
 	}
+	// Map iteration order is pinned too. TestContractMapHashCrossProcess
+	// proves the runtime hash key follows DSTSEED; this records the actual
+	// digests in both hash modes, so a change that moves every process the
+	// same way still fails.
+	mapModes := []struct {
+		name    string
+		godebug string
+		wantAES string // "" accepts whichever hash the host provides
+	}{
+		{"host", "asyncpreemptoff=1", ""},
+		{"fallback", "asyncpreemptoff=1,cpu.aes=off", "0"},
+	}
+	for _, mode := range mapModes {
+		perSeed := map[string][]string{}
+		for _, seed := range seeds {
+			for proc := 0; proc < 3; proc++ {
+				out := mustChild(t, "TestChildMapOrder", map[string]string{
+					"OVERLAY_CHILD_MAPORDER": "1",
+					"DSTSEED":                seed,
+					"GOMAXPROCS":             "1",
+					"GODEBUG":                mode.godebug,
+				}, 60*time.Second)
+				if aes := field(t, out, "AES"); mode.wantAES != "" && aes != mode.wantAES {
+					t.Fatalf("map mode %s seed %s process %d: AES=%s, want %s\n%s",
+						mode.name, seed, proc, aes, mode.wantAES, out)
+				}
+				perSeed[seed] = append(perSeed[seed], field(t, out, "MAPORDER"))
+			}
+		}
+		if err := compareProbe("maphash/"+mode.name, seeds, perSeed, true); err != nil {
+			t.Errorf("map mode %s: %v", mode.name, err)
+		}
+		for _, seed := range seeds {
+			key := "maphash/" + mode.name + "/" + seed
+			if got[key] != "" && got[key] != perSeed[seed][0] {
+				t.Fatalf("probe %s produced two digests in this run: %s and %s", key, got[key], perSeed[seed][0])
+			}
+			got[key] = perSeed[seed][0]
+		}
+	}
 	checkProbeGoldens(t, got)
 }
 

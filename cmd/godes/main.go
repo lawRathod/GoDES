@@ -20,8 +20,6 @@ usage:
   godes bench list [--json]
   godes bench run <bench|dir> [flags] [-- go-test-flags]
   godes bench check <bench|dir> [flags]
-  godes repro list [--json] [<experiment>]
-  godes repro <experiment> [-cells LIST] [-quick] [-seeds 1,2] [-dry-run] [-verbose]
   godes overlay gen [-goroot DIR]
   godes overlay verify
   godes profiles [flags]
@@ -78,8 +76,6 @@ func main() {
 	switch os.Args[1] {
 	case "bench":
 		err = benchCommand(os.Args[2:])
-	case "repro":
-		err = reproCommand(os.Args[2:])
 	case "overlay":
 		err = overlayCommand(os.Args[2:])
 	case "profiles":
