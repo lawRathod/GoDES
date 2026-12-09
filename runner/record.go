@@ -17,6 +17,7 @@ import (
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 )
 
 // armedOf names what a schedule armed, nil-safely: the quiet arm has no schedule at all, and a row must be
@@ -53,6 +54,10 @@ type Record struct {
 	// seam registered it. Index 0 is the unlabelled harness and is implicit;
 	// a run that declared no node leaves the field out.
 	Nodes []NodeRecord `json:"nodes,omitempty"`
+	// Syscalls is the raw-syscall report: every trap inside the bubble that
+	// the seam did not virtualise, counted by number. A run with no raw
+	// syscalls omits it.
+	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
 	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
 	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
 	HorizonMs int64          `json:"horizon_ms,omitempty"`
@@ -78,6 +83,14 @@ type Record struct {
 	Network *Network `json:"network,omitempty"`
 
 	RunDir string `json:"-"`
+	// RecordRoot is DST_RECORD as read outside the bubble. A row written from
+	// inside the bubble needs it because the host variable is not visible there.
+	RecordRoot string `json:"-"`
+	// noIdentity marks a row written from inside the bubble. The build identity
+	// is left empty rather than computed there: the env reads would see the
+	// node's environment, and computing it before the bubble changes the
+	// goroutine ids a bench's timer order depends on.
+	noIdentity bool
 }
 
 type Faults struct {
@@ -261,11 +274,19 @@ func (r *Record) stamp() {
 
 // emitRow writes one row as one pretty-printed JSON object at <runDir>/record.json.
 func emitRow(r Record) error {
-	root := recordRoot()
+	root := r.RecordRoot
 	if root == "" {
+		root = recordRoot()
+	}
+	// A failure row is written from inside the bubble, where DST_RECORD is not
+	// visible. Its RunDir was created before the bubble, so its existence --
+	// not a second environment read -- decides whether the row has a home.
+	if root == "" && r.RunDir == "" {
 		return nil
 	}
-	r.stamp()
+	if !r.noIdentity {
+		r.stamp()
+	}
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
@@ -318,14 +339,18 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Regime:       regime,
 		Exp:          o.exp(),
 		Nodes:        nodeRecords(),
+		Syscalls:     rtseam.SyscallSnapshot(),
 		RunDir:       o.RunDir,
-		Pinned:       PinNames(),
+		RecordRoot:   o.RecordRoot,
+		Pinned:       o.Pinned,
+		Toolchain:    runtime.Version(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
+		noIdentity:   true,
 	}
 	verdictsInto(&row, verdicts)
 	row.Envelope = envelope
-	if names := PinNames(); len(names) > 0 && !strings.Contains(row.Envelope, "pinned=") {
-		row.Envelope += " pinned=" + strings.Join(names, "+")
+	if len(o.Pinned) > 0 && !strings.Contains(row.Envelope, "pinned=") {
+		row.Envelope += " pinned=" + strings.Join(o.Pinned, "+")
 	}
 	if row.Envelope == "" {
 		row.Envelope = "describe:" + desc
@@ -387,13 +412,17 @@ func rowKey(r Record) string {
 // emitAbort is the budget path's writer.
 func emitAbort(o Options) {
 	if err := emitRow(Record{
-		Bench:   o.BenchName,
-		Seed:    o.BenchSeed,
-		Arm:     o.BenchArm,
-		Profile: o.BenchProfile,
-		Outcome: "budget-aborted",
-		Exp:     o.exp(),
-		RunDir:  o.RunDir,
+		Bench:      o.BenchName,
+		Seed:       o.BenchSeed,
+		Arm:        o.BenchArm,
+		Profile:    o.BenchProfile,
+		Outcome:    "budget-aborted",
+		Exp:        o.exp(),
+		RunDir:     o.RunDir,
+		RecordRoot: o.RecordRoot,
+		Nodes:      nodeRecords(),
+		Syscalls:   rtseam.SyscallSnapshot(),
+		Pinned:     o.Pinned,
 		// Which step it died in: the abort is written from OUTSIDE the bubble, where the bench's own
 		// snapshot cannot be read safely or correctly. See Record.Phase.
 		Phase: o.phaseName(),

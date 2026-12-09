@@ -1,0 +1,15 @@
+# syscall/syscall_linux_amd64.go
+#
+# Gettimeofday and Time reach the kernel through syscall/asm_linux_amd64.s
+# (and golang.org/x/sys/unix's assembly jumps to that same function), so they
+# never cross RawSyscall6. Each wrapper takes its bubble branch here.
+
+@@ after[goos=linux,goarch=amd64]	func Gettimeofday(tv *Timeval) (err error) {
+	if dstVirtualGettimeofday(tv) {
+		return nil
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Time(t *Time_t) (tt Time_t, err error) {
+	if tt, ok := dstVirtualTime(t); ok {
+		return tt, nil
+	}

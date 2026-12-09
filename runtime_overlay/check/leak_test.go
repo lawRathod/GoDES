@@ -121,6 +121,11 @@ func TestLeakScoreboard(t *testing.T) {
 	declaredNCPU := host.ncpu + 1
 	dstNodeIdentitySet(scoreboardNode, declaredHostname, "godes-scoreboard", "godes-scoreboard",
 		"/home/godes-scoreboard", "SIMST", 4000, 4000, int32(declaredNCPU), 7*3600)
+	// The syscall layer has its own identity row: uname's nodename and the
+	// uid/gid traps must agree with the identity os.Hostname and os/user report.
+	dstNodeDeclare(scoreboardNode, declaredHostname)
+	dstNodeValues(scoreboardNode, 0, 0, 0, 43210, 43210, 43210, 43210)
+	defer dstNodeValues(scoreboardNode, 0, 0, 0, 0, 0, 0, 0)
 
 	// Map order used to leak the process hash key: Go seeds hashkey and
 	// aeskeysched from bootstrapRand at startup. The overlay now derives both
@@ -137,6 +142,19 @@ func TestLeakScoreboard(t *testing.T) {
 
 	verdicts := map[string]string{}
 	details := map[string]string{}
+
+	// Node 0 is the unlabelled harness. Give it identities that cannot be
+	// mistaken for the host's: in particular the sandbox's uid is often 1000,
+	// which is also the default, and a verdict of "equals the host" would
+	// then call a virtualised uid a leak.
+	dstNodeValues(0, 43210, 0, 0, 43210, 43210, 43210, 43210)
+	defer dstNodeValues(0, 0, 0, 0, 0, 0, 0, 0)
+	const envKey = "DST_LEAK_ENV"
+	hostEnv := fmt.Sprintf("host-%d", os.Getpid())
+	if err := os.Setenv(envKey, hostEnv); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv(envKey)
 
 	synctest.Test(t, func(t *testing.T) {
 		// Raw clock: one virtual hour must not be visible to clock_gettime
@@ -190,6 +208,11 @@ func TestLeakScoreboard(t *testing.T) {
 			fmt.Sprintf("local=%s zone=%s offset=%d host=%s", time.Local.String(), zoneName, zoneOffset, host.local))
 		dstNodeSet(prevNode)
 
+		inEnv := os.Getenv(envKey)
+		envEntries := os.Environ()
+		verdicts["environ"], details["environ"] = verdict(inEnv != "" || len(envEntries) != 0,
+			fmt.Sprintf("host_visible=%v entries=%d", inEnv != "", len(envEntries)))
+
 		inFI, err := os.Stat(path)
 		if err != nil {
 			t.Fatalf("stat in bubble: %v", err)
@@ -206,7 +229,7 @@ func TestLeakScoreboard(t *testing.T) {
 
 	order := []string{
 		"raw_clock_gettime", "raw_getrandom", "uname", "getpid", "hostname",
-		"uid_gid", "num_cpu", "time_local", "file_mtime", "proc_self",
+		"uid_gid", "num_cpu", "time_local", "environ", "file_mtime", "proc_self",
 		"map_hash_seed",
 	}
 	var table strings.Builder

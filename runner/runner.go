@@ -40,8 +40,14 @@ type Options struct {
 	OnStall  func()
 	Schedule *faults.Schedule
 	Episode  RegimeWindow
-	Report   func() string
-	Script   func() *Director
+	// Pinned is the pin names read before the bubble. A failure row is written
+	// from inside the bubble, where the per-node environment cannot see DSTPIN.
+	Pinned []string
+	// RecordRoot is DST_RECORD read before the bubble. A failure row is written
+	// from inside it, where the node environment cannot see the host variable.
+	RecordRoot string
+	Report     func() string
+	Script     func() *Director
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -78,6 +84,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	t.Helper()
 
 	o.startedAt = time.Now()
+	if o.RecordRoot == "" {
+		o.RecordRoot = recordRoot()
+	}
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
 	}
@@ -99,6 +108,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		}
 	}()
 
+	// The syscall report is per arm, like the lock and I/O counters: a second
+	// arm must not inherit the first one's traps.
+	rtseam.SyscallReset()
 	if rtseam.SeamPresent() {
 		rtseam.SeamLockReset()
 		// The durability counter is per run too: a second arm must not inherit the first one's fsyncs,

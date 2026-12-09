@@ -1,11 +1,12 @@
-raw_clock_gettime leak
-raw_getrandom leak
-uname leak
-getpid leak
+raw_clock_gettime virtualised
+raw_getrandom virtualised
+uname virtualised
+getpid virtualised
 hostname virtualised
-uid_gid leak
+uid_gid virtualised
 num_cpu virtualised
 time_local virtualised
+environ virtualised
 file_mtime leak
 proc_self leak
 map_hash_seed virtualised

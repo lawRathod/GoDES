@@ -38,6 +38,7 @@ bench run flags:
   -arms                ask the bench to list the arms it would run (DSTARMS=1)
   -budget DUR          wall-clock budget for the cell (DSTBUDGET)
   -record DIR          write records under DIR (one per arm and seed)
+  -strict              fail the run on a raw syscall the seam does not virtualise
   -cover PKG           coverage arm; one profile under out/cov
   -h                   this help
 
@@ -256,6 +257,7 @@ func benchRun(args []string) error {
 		pins, pinfiles                      multiFlag
 		listPins                            bool
 		arms                                bool
+		strict                              bool
 	)
 	flags := args[1:]
 	var extra []string
@@ -322,6 +324,8 @@ func benchRun(args []string) error {
 			listPins = true
 		case "-arms":
 			arms = true
+		case "-strict":
+			strict = true
 		case "-h", "--help":
 			fmt.Print(usage)
 			return nil
@@ -405,7 +409,7 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, budget, recordPath, pins, resolvedPins, listPins, arms)
+	env := environment(root, spec, tags, overlay, seed, faults, budget, recordPath, pins, resolvedPins, listPins, arms, strict)
 
 	fmt.Printf("# %s: %s%s\n", name, tagsOrNone(tags), faultsSuffix(faults))
 	if target.path {
@@ -805,7 +809,7 @@ func overlayFor(root, tags string) (string, error) {
 }
 
 func environment(root string, spec benchSpec, tags, overlay, seed, faults, budget, record string,
-	pins, pinfiles []string, listPins, arms bool) []string {
+	pins, pinfiles []string, listPins, arms, strict bool) []string {
 	env := map[string]string{
 		"GOMAXPROCS":  "1",
 		"GODEBUG":     "asyncpreemptoff=1",
@@ -839,6 +843,9 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, budge
 	}
 	if budget != "" {
 		env["DSTBUDGET"] = budget
+	}
+	if strict {
+		env["DSTSTRICT"] = "1"
 	}
 	if record != "" {
 		if !filepath.IsAbs(record) {

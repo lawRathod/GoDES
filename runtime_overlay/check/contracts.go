@@ -378,6 +378,90 @@ var recipeInventory = []recipeContract{
 		Behaviour: "Fsync enters the durability site directly, so stores that bypass package os still see fsync faults.",
 		Tests:     []string{"TestContractFaultRawFsync"},
 	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:12",
+		Behaviour: "RawSyscall6 is the one raw-syscall funnel on linux/amd64: virtualised traps answer from the bubble clock and the node, unknown traps are counted by number, and every other path stays stock.",
+		Tests: []string{
+			"TestContractSyscallClockGettime",
+			"TestContractSyscallTime",
+			"TestContractSyscallGetrandom",
+			"TestContractSyscallUname",
+			"TestContractSyscallRawIdentity",
+			"TestContractSyscallUnknownReport",
+			"TestContractSyscallIdentityCrossProcess",
+			"TestContractSyscallStockOutsideBubble",
+		},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux_amd64.hook:7",
+		Behaviour: "Gettimeofday, which reaches the kernel through assembly on linux/amd64, returns the bubble clock instead of the host's.",
+		Tests:     []string{"TestContractSyscallGettimeofday"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux_amd64.hook:12",
+		Behaviour: "syscall.Time returns bubble seconds, matching the raw SYS_TIME path.",
+		Tests:     []string{"TestContractSyscallTime"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:8",
+		Behaviour: "Getpid, which uses the rawSyscallNoError assembly path, returns 1000+node index or the node's override.",
+		Tests:     []string{"TestContractSyscallGetpid", "TestContractSyscallIdentityCrossProcess", "TestContractSyscallStockOutsideBubble"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:13",
+		Behaviour: "Getppid returns the node's declared parent id, default 1000.",
+		Tests:     []string{"TestContractSyscallGetppid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:18",
+		Behaviour: "Gettid returns the node's declared thread id, default 1000.",
+		Tests:     []string{"TestContractSyscallGettid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:23",
+		Behaviour: "Getuid returns the node's declared uid, default 1000.",
+		Tests:     []string{"TestContractSyscallGetuid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:28",
+		Behaviour: "Geteuid returns the node's declared effective uid, default 1000.",
+		Tests:     []string{"TestContractSyscallGeteuid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:33",
+		Behaviour: "Getgid returns the node's declared gid, default 1000.",
+		Tests:     []string{"TestContractSyscallGetgid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:38",
+		Behaviour: "Getegid returns the node's declared effective gid, default 1000.",
+		Tests:     []string{"TestContractSyscallGetegid", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:11",
+		Behaviour: "Inside a bubble Getenv reads the calling goroutine's node environment and never the host's.",
+		Tests:     []string{"TestContractSyscallEnvIsolation", "TestContractSyscallIdentityCrossProcess", "TestContractSyscallStockOutsideBubble"},
+	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:16",
+		Behaviour: "Inside a bubble Setenv writes the calling goroutine's node environment, with the stock validation, and never calls runtimeSetenv on the host.",
+		Tests:     []string{"TestContractSyscallEnvIsolation"},
+	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:24",
+		Behaviour: "Inside a bubble Unsetenv removes a variable from the calling goroutine's node environment only.",
+		Tests:     []string{"TestContractSyscallEnvIsolation"},
+	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:29",
+		Behaviour: "Inside a bubble Environ returns the node's declared environment in sorted order, not the host's process environment.",
+		Tests:     []string{"TestContractSyscallEnvIsolation", "TestContractSyscallIdentityCrossProcess"},
+	},
+	{
+		Recipe:    "hooks/syscall/env_unix.hook:34",
+		Behaviour: "Inside a bubble Clearenv empties only the calling goroutine's node environment; the host environment and other nodes keep their variables.",
+		Tests:     []string{"TestContractSyscallEnvClear"},
+	},
 }
 
 // stockContractTests are compiled without the overlay (no dstseed tag). Every

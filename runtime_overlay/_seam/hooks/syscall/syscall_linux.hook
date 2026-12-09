@@ -1,0 +1,16 @@
+# syscall/syscall_linux.go
+#
+# The raw-syscall funnel. Syscall and Syscall6 both delegate to RawSyscall6
+# (after entersyscall), and RawSyscall does too, so one recipe covers all four
+# entry points. A virtualised trap returns before the kernel is entered; an
+# unknown one is counted and falls through to the stock trap.
+#
+# clock_gettime, gettimeofday and time answer with the bubble clock. uname,
+# getpid/getppid/gettid and the uid/gid family answer with the calling
+# goroutine's simulated node. getrandom fills from the node-seeded stream.
+
+@@ after[goos=linux,goarch=amd64]	func RawSyscall6(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err Errno) {
+	if dstR1, dstR2, dstErrno, ok := dstSyscallHook(trap, a1, a2); ok {
+		return dstR1, dstR2, Errno(dstErrno)
+	}
+

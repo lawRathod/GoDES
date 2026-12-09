@@ -97,7 +97,29 @@ var nodeTable = struct {
 // a scoped caller can restore it with SetNodeIndex. An empty name restores
 // node 0, the unlabelled harness.
 func SetNode(name string) (prev uint32) {
-	return SetNodeIndex(nodeIndex(name))
+	index := nodeIndex(name)
+	installNodeName(index, name)
+	return SetNodeIndex(index)
+}
+
+// NodeConfig is what a simulated node reports to raw syscalls and what its
+// goroutines see as their environment. Zero values keep the defaults: pid is
+// 1000+index, ppid/tid/uid/euid/gid/egid are 1000, uname's nodename is the
+// node's name, and the environment is empty.
+type NodeConfig struct {
+	PID, PPID, TID, UID, EUID, GID, EGID int
+	// Env is the node's whole environment, as "KEY=VALUE" entries. A runner
+	// that needs a variable inside the bubble declares it here; the host
+	// environment is never visible there.
+	Env []string
+}
+
+// ConfigureNode registers name (if it is new) and declares its identity and
+// environment. A configuration is part of the node, not the goroutine: it
+// applies to every goroutine that runs under the name. ConfigureNode("") sets
+// node 0, the unlabelled harness.
+func ConfigureNode(name string, cfg NodeConfig) {
+	installNodeConfig(nodeIndex(name), name, cfg)
 }
 
 // DeclareNode registers name with the identity the node reports and returns
@@ -114,6 +136,9 @@ func DeclareNode(name string, identity NodeIdentity) uint32 {
 	nodeTable.identities[index] = identity
 	nodeTable.mu.Unlock()
 	registerNodeIdentity(index, identity)
+	// uname's nodename and os.Hostname are the same fact; a declared identity
+	// keeps them in step when the hostname is overridden.
+	installNodeName(index, identity.Hostname)
 	return index
 }
 
@@ -163,6 +188,7 @@ func ResetNodes() {
 	nodeTable.identities = map[uint32]NodeIdentity{}
 	nodeTable.mu.Unlock()
 	resetNodeIdentities()
+	resetNodeSyscall()
 }
 
 // nodeIndex returns name's index, registering it at the end of the table with

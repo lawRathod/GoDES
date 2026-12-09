@@ -50,7 +50,7 @@ backwards: fix a violation rather than listing it.
 
 ## Run
 
-- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-record out]`.
+- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-record out] [-strict]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
 - Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
   list` is the table; it is the source of truth, not a copy in the docs.
@@ -77,6 +77,8 @@ backwards: fix a violation rather than listing it.
 ## Reading output
 
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
+- `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
+  `-strict` makes a non-empty list fail the run; without it the block is informational.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).
