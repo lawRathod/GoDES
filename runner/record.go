@@ -317,6 +317,7 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Details:      details,
 		Regime:       regime,
 		Exp:          o.exp(),
+		Nodes:        nodeRecords(),
 		RunDir:       o.RunDir,
 		Pinned:       PinNames(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
