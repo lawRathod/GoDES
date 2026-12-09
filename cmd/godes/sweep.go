@@ -793,7 +793,6 @@ func sweepCellSummary(rows []sweepRow) string {
 	if len(rows) == 0 {
 		return ""
 	}
-	var pass, fail, na int
 	var arms []string
 	seen := map[string]bool{}
 	for _, row := range rows {
@@ -802,34 +801,7 @@ func sweepCellSummary(rows []sweepRow) string {
 			arms = append(arms, row.Arm)
 		}
 	}
-	// Checks are counted from the encoded rows; the sweep only needs the
-	// headline, so re-read the files rather than decoding twice.
-	for _, row := range rows {
-		b, err := os.ReadFile(row.Path)
-		if err != nil {
-			continue
-		}
-		var doc struct {
-			Checks []struct {
-				State string `json:"state"`
-			} `json:"checks"`
-		}
-		if json.Unmarshal(b, &doc) != nil {
-			continue
-		}
-		for _, c := range doc.Checks {
-			switch c.State {
-			case "PASS":
-				pass++
-			case "FAIL":
-				fail++
-			default:
-				na++
-			}
-		}
-	}
-	return fmt.Sprintf("rows=%d arms=%s checks=pass:%d fail:%d na:%d",
-		len(rows), strings.Join(arms, ","), pass, fail, na)
+	return fmt.Sprintf("rows=%d arms=%s", len(rows), strings.Join(arms, ","))
 }
 
 func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pinFiles, pins []string, env map[string]string, budget string, timeout time.Duration, runRegex string) (int, string, string) {
