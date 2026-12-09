@@ -418,6 +418,9 @@ func dstSyscallHook(trap, a1, a2 uintptr) (r1, r2, errno uintptr, handled bool) 
 		if a2 == 0 {
 			return 0, 0, 0, true
 		}
+		if a1 == 0 {
+			return 0, 0, dstErrnoFault, true
+		}
 		buf := unsafe.Slice((*byte)(unsafe.Pointer(a1)), int(a2))
 		if !dstFillRandNode(buf) {
 			return 0, 0, 0, false

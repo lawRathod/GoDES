@@ -94,17 +94,17 @@ deletion.
 | `faulthooks/syscall/syscall_linux.hook:15` | Syscall6 counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall6 |
 | `faulthooks/syscall/zsyscall_linux_amd64.hook:11` | Fdatasync enters the durability site directly, so stores that bypass package os still see fsync faults. | TestContractFaultRawFsync |
 | `faulthooks/syscall/zsyscall_linux_amd64.hook:16` | Fsync enters the durability site directly, so stores that bypass package os still see fsync faults. | TestContractFaultRawFsync |
-| `hooks/syscall/syscall_linux.hook:12` | RawSyscall6 is the one raw-syscall funnel on linux/amd64: virtualised traps answer from the bubble clock and the node, unknown traps are counted by number, and every other path stays stock. | TestContractSyscallClockGettime<br>TestContractSyscallTime<br>TestContractSyscallGetrandom<br>TestContractSyscallUname<br>TestContractSyscallRawIdentity<br>TestContractSyscallUnknownReport<br>TestContractSyscallIdentityCrossProcess |
+| `hooks/syscall/syscall_linux.hook:12` | RawSyscall6 is the one raw-syscall funnel on linux/amd64: virtualised traps answer from the bubble clock and the node, unknown traps are counted by number, and every other path stays stock. | TestContractSyscallClockGettime<br>TestContractSyscallTime<br>TestContractSyscallGetrandom<br>TestContractSyscallUname<br>TestContractSyscallRawIdentity<br>TestContractSyscallUnknownReport<br>TestContractSyscallIdentityCrossProcess<br>TestContractSyscallStockOutsideBubble |
 | `hooks/syscall/syscall_linux_amd64.hook:7` | Gettimeofday, which reaches the kernel through assembly on linux/amd64, returns the bubble clock instead of the host's. | TestContractSyscallGettimeofday |
 | `hooks/syscall/syscall_linux_amd64.hook:12` | syscall.Time returns bubble seconds, matching the raw SYS_TIME path. | TestContractSyscallTime |
-| `hooks/syscall/zsyscall_linux_amd64.hook:8` | Getpid, which uses the rawSyscallNoError assembly path, returns 1000+node index or the node's override. | TestContractSyscallGetpid<br>TestContractSyscallIdentityCrossProcess |
+| `hooks/syscall/zsyscall_linux_amd64.hook:8` | Getpid, which uses the rawSyscallNoError assembly path, returns 1000+node index or the node's override. | TestContractSyscallGetpid<br>TestContractSyscallIdentityCrossProcess<br>TestContractSyscallStockOutsideBubble |
 | `hooks/syscall/zsyscall_linux_amd64.hook:13` | Getppid returns the node's declared parent id, default 1000. | TestContractSyscallGetppid<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/zsyscall_linux_amd64.hook:18` | Gettid returns the node's declared thread id, default 1000. | TestContractSyscallGettid<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/zsyscall_linux_amd64.hook:23` | Getuid returns the node's declared uid, default 1000. | TestContractSyscallGetuid<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/zsyscall_linux_amd64.hook:28` | Geteuid returns the node's declared effective uid, default 1000. | TestContractSyscallGeteuid<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/zsyscall_linux_amd64.hook:33` | Getgid returns the node's declared gid, default 1000. | TestContractSyscallGetgid<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/zsyscall_linux_amd64.hook:38` | Getegid returns the node's declared effective gid, default 1000. | TestContractSyscallGetegid<br>TestContractSyscallIdentityCrossProcess |
-| `hooks/syscall/env_unix.hook:11` | Inside a bubble Getenv reads the calling goroutine's node environment and never the host's. | TestContractSyscallEnvIsolation<br>TestContractSyscallIdentityCrossProcess |
+| `hooks/syscall/env_unix.hook:11` | Inside a bubble Getenv reads the calling goroutine's node environment and never the host's. | TestContractSyscallEnvIsolation<br>TestContractSyscallIdentityCrossProcess<br>TestContractSyscallStockOutsideBubble |
 | `hooks/syscall/env_unix.hook:16` | Inside a bubble Setenv writes the calling goroutine's node environment, with the stock validation, and never calls runtimeSetenv on the host. | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:24` | Inside a bubble Unsetenv removes a variable from the calling goroutine's node environment only. | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:29` | Inside a bubble Environ returns the node's declared environment in sorted order, not the host's process environment. | TestContractSyscallEnvIsolation<br>TestContractSyscallIdentityCrossProcess |
@@ -172,6 +172,7 @@ deletion.
 | `TestContractSyscallGetuid` | `hooks/syscall/zsyscall_linux_amd64.hook:23` |
 | `TestContractSyscallIdentityCrossProcess` | `hooks/syscall/env_unix.hook:11`<br>`hooks/syscall/env_unix.hook:29`<br>`hooks/syscall/syscall_linux.hook:12`<br>`hooks/syscall/zsyscall_linux_amd64.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:18`<br>`hooks/syscall/zsyscall_linux_amd64.hook:23`<br>`hooks/syscall/zsyscall_linux_amd64.hook:28`<br>`hooks/syscall/zsyscall_linux_amd64.hook:33`<br>`hooks/syscall/zsyscall_linux_amd64.hook:38`<br>`hooks/syscall/zsyscall_linux_amd64.hook:8` |
 | `TestContractSyscallRawIdentity` | `hooks/syscall/syscall_linux.hook:12` |
+| `TestContractSyscallStockOutsideBubble` | `hooks/syscall/env_unix.hook:11`<br>`hooks/syscall/syscall_linux.hook:12`<br>`hooks/syscall/zsyscall_linux_amd64.hook:8` |
 | `TestContractSyscallTime` | `hooks/syscall/syscall_linux.hook:12`<br>`hooks/syscall/syscall_linux_amd64.hook:12` |
 | `TestContractSyscallUname` | `hooks/syscall/syscall_linux.hook:12` |
 | `TestContractSyscallUnknownReport` | `hooks/syscall/syscall_linux.hook:12` |

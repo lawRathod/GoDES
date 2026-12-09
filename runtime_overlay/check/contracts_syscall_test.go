@@ -487,6 +487,39 @@ func setupSyscallNodesIdentity() {
 	dstNodeEnvSet(2, "ROLE", "beta")
 }
 
+// TestContractSyscallStockOutsideBubble proves the funnel is bubble-only: a
+// process that never enters a bubble still sees the host's clock, pid and
+// environment. A missing bubble guard would answer with the 2000 epoch, 1000
+// or an empty environment here.
+func TestContractSyscallStockOutsideBubble(t *testing.T) {
+	declareContract(t, recipeSyscallFunnel, recipeGetpid, recipeEnvGetenv)
+
+	hostPid, err := procPid()
+	if err != nil {
+		t.Fatalf("host pid: %v", err)
+	}
+	if got := syscall.Getpid(); got != hostPid {
+		t.Fatalf("outside a bubble Getpid = %d, want the host's %d", got, hostPid)
+	}
+	var ts syscall.Timespec
+	if _, _, errno := syscall.Syscall(syscall.SYS_CLOCK_GETTIME, 0, uintptr(unsafe.Pointer(&ts)), 0); errno != 0 {
+		t.Fatalf("clock_gettime outside a bubble: %v", errno)
+	}
+	hostNow := time.Now()
+	if delta := time.Unix(ts.Sec, ts.Nsec).Sub(hostNow); delta < -time.Second || delta > time.Second {
+		t.Fatalf("outside a bubble clock_gettime = %v, host time = %v: the funnel answered outside a bubble",
+			time.Unix(ts.Sec, ts.Nsec), hostNow)
+	}
+	const hostKey = "DST_STOCK_ENV"
+	if err := os.Setenv(hostKey, "host"); err != nil {
+		t.Fatal(err)
+	}
+	defer os.Unsetenv(hostKey)
+	if got := os.Getenv(hostKey); got != "host" {
+		t.Fatalf("outside a bubble Getenv = %q, want the host value", got)
+	}
+}
+
 // TestContractSyscallUnknownReport proves an unvirtualised trap lands in the
 // record the runner writes, by running a real probe bench and reading its
 // record.json. The probe calls getcwd, which the seam deliberately does not

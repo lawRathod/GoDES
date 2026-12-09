@@ -389,6 +389,7 @@ var recipeInventory = []recipeContract{
 			"TestContractSyscallRawIdentity",
 			"TestContractSyscallUnknownReport",
 			"TestContractSyscallIdentityCrossProcess",
+			"TestContractSyscallStockOutsideBubble",
 		},
 	},
 	{
@@ -404,7 +405,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:8",
 		Behaviour: "Getpid, which uses the rawSyscallNoError assembly path, returns 1000+node index or the node's override.",
-		Tests:     []string{"TestContractSyscallGetpid", "TestContractSyscallIdentityCrossProcess"},
+		Tests:     []string{"TestContractSyscallGetpid", "TestContractSyscallIdentityCrossProcess", "TestContractSyscallStockOutsideBubble"},
 	},
 	{
 		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:13",
@@ -439,7 +440,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/syscall/env_unix.hook:11",
 		Behaviour: "Inside a bubble Getenv reads the calling goroutine's node environment and never the host's.",
-		Tests:     []string{"TestContractSyscallEnvIsolation", "TestContractSyscallIdentityCrossProcess"},
+		Tests:     []string{"TestContractSyscallEnvIsolation", "TestContractSyscallIdentityCrossProcess", "TestContractSyscallStockOutsideBubble"},
 	},
 	{
 		Recipe:    "hooks/syscall/env_unix.hook:16",
