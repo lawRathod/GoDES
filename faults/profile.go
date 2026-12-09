@@ -3,8 +3,7 @@ package faults
 import (
 	"strconv"
 	"strings"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 const (
@@ -59,19 +58,19 @@ func Profile(name string) ([]Fault, bool) {
 		}
 		linkFaults := []Fault{}
 		if link > 0 {
-			linkFaults = append(linkFaults, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: seed.SimTime(link), Anchor: "drive"})
+			linkFaults = append(linkFaults, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: time.Duration(link) * time.Millisecond, Anchor: "drive"})
 		}
 		repeat := uint64(dups) + 1
 		if dups == 0 {
 			// 0 duplicates is the identity: no Duplicate is declared at all, so the cell is a control
 			// with a fully armed schedule -- which is what makes "0 duplicates" comparable to the rest.
 			return append([]Fault{
-				{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: seed.SimTime(offset), Key: "timeout-now"},
+				{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: time.Duration(offset) * time.Millisecond, Key: "timeout-now"},
 			}, linkFaults...), true
 		}
 		return append([]Fault{
 			{Site: SiteMessage, Kind: Duplicate, Rate: 1000, Repeat: repeat, Key: "timeout-now"},
-			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: seed.SimTime(offset), Key: "timeout-now"},
+			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: time.Duration(offset) * time.Millisecond, Key: "timeout-now"},
 		}, linkFaults...), true
 	}
 
@@ -86,8 +85,8 @@ func Profile(name string) ([]Fault, bool) {
 		if err1 != nil || err2 != nil || err3 != nil || dose < 0 || start < 0 || end <= start {
 			return nil, false
 		}
-		return []Fault{{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: seed.SimTime(dose),
-			Start: seed.SimTime(start), End: seed.SimTime(end)}}, true
+		return []Fault{{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: time.Duration(dose) * time.Millisecond,
+			Start: time.Duration(start) * time.Millisecond, End: time.Duration(end) * time.Millisecond}}, true
 	}
 
 	switch name {
@@ -97,56 +96,56 @@ func Profile(name string) ([]Fault, bool) {
 		return []Fault{
 			{Site: SiteWrite, Kind: Drop, Rate: 20},
 			// 5ms added each way: enough to expose a timeout that was tuned too tightly.
-			{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5},
+			{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5 * time.Millisecond},
 			// Timeouts squeeze by 20% while the dependencies are slow.
 			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 800},
 			// One clock leap per run window, which herds every timer that was waiting on it.
-			{Site: SiteClock, Kind: Delay, Rate: 1000, Scale: 1500, Start: 2000, End: 4000},
+			{Site: SiteClock, Kind: Delay, Rate: 1000, Scale: 1500, Start: 2000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
 	case ProfileRepeater:
 		return []Fault{
-			{Site: SiteWrite, Kind: Duplicate, Rate: 300, Start: 5000, End: 15000},
+			{Site: SiteWrite, Kind: Duplicate, Rate: 300, Start: 5000 * time.Millisecond, End: 15000 * time.Millisecond},
 		}, true
 	case ProfileStalledDisk:
 		return []Fault{
-			{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: 800, Start: 500, End: 20000},
+			{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: 800 * time.Millisecond, Start: 500 * time.Millisecond, End: 20000 * time.Millisecond},
 		}, true
 	case ProfileSlowDisk:
 		return []Fault{
-			{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: 200, Start: 500, End: 2500},
+			{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: 200 * time.Millisecond, Start: 500 * time.Millisecond, End: 2500 * time.Millisecond},
 		}, true
 	case ProfileSlowLink:
 		return []Fault{
-			{Site: SiteWrite, Kind: Delay, Rate: 200, Offset: 500, Start: 1000, End: 4000},
+			{Site: SiteWrite, Kind: Delay, Rate: 200, Offset: 500 * time.Millisecond, Start: 1000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
 	case ProfileTurbulent:
 		base, _ := Profile(ProfileDegraded)
 		return append(base, Fault{
 			// The partition, exactly as `adversarial` declares it.
-			Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 1000, End: 3000,
+			Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 1000 * time.Millisecond, End: 3000 * time.Millisecond,
 		}), true
 	case ProfileLoadedHost:
 		return []Fault{
-			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 5000, Start: 3000, End: 11000},
+			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 5000, Start: 3000 * time.Millisecond, End: 11000 * time.Millisecond},
 		}, true
 	case ProfileLateLoss:
 		return []Fault{
 			{Site: SiteWrite, Kind: Drop, Rate: 20, Anchor: "drive"},
-			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 800, Start: 5000},
+			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 800, Start: 5000 * time.Millisecond},
 		}, true
 	case ProfileLatePartition:
 		return []Fault{
-			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 0, End: 4000, Anchor: "drive"},
+			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 0, End: 4000 * time.Millisecond, Anchor: "drive"},
 		}, true
 	case ProfilePartition:
 		return []Fault{
-			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 5000, End: 9000},
+			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 5000 * time.Millisecond, End: 9000 * time.Millisecond},
 		}, true
 	case ProfileHostStress:
 		return []Fault{
 			// Every armed deadline arrives 20% early: timeouts fire sooner than the workload expects.
 			{Site: SiteTimer, Kind: Delay, Rate: 1000, Scale: 800},
-			{Site: SiteClock, Kind: Delay, Rate: 1000, Scale: 1500, Start: 2000, End: 4000},
+			{Site: SiteClock, Kind: Delay, Rate: 1000, Scale: 1500, Start: 2000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
 	case ProfileEarlyLoss:
 		return []Fault{
@@ -157,45 +156,45 @@ func Profile(name string) ([]Fault, bool) {
 		base, _ := Profile(ProfileDegraded)
 		extra := []Fault{
 			// A partition with a heal edge: the link is gone from 1s to 3s, then back.
-			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 1000, End: 3000},
-			{Site: SiteSched, Kind: Drop, Key: "runq", Rate: 5, Start: 3000, End: 5000},
+			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 1000 * time.Millisecond, End: 3000 * time.Millisecond},
+			{Site: SiteSched, Kind: Drop, Key: "runq", Rate: 5, Start: 3000 * time.Millisecond, End: 5000 * time.Millisecond},
 			// Independent jitter sources become one, so backoff stops spreading retries out.
-			{Site: SiteRand, Kind: Collapse, Rate: 1000, Start: 1000, End: 3000},
+			{Site: SiteRand, Kind: Collapse, Rate: 1000, Start: 1000 * time.Millisecond, End: 3000 * time.Millisecond},
 			// Lost wakeups during the same window: waits that never complete.
-			{Site: SiteSched, Kind: Drop, Key: "sem", Rate: 50, Start: 1000, End: 3000},
+			{Site: SiteSched, Kind: Drop, Key: "sem", Rate: 50, Start: 1000 * time.Millisecond, End: 3000 * time.Millisecond},
 		}
 		return append(base, extra...), true
 	case ProfileHerd:
 		return []Fault{
-			{Site: SiteClock, Kind: Skew, Rate: 1000, Offset: 250, Start: 1000, End: 2000},
-			{Site: SiteRand, Kind: Collapse, Rate: 1000, Start: 1000, End: 3000},
+			{Site: SiteClock, Kind: Skew, Rate: 1000, Offset: 250 * time.Millisecond, Start: 1000 * time.Millisecond, End: 2000 * time.Millisecond},
+			{Site: SiteRand, Kind: Collapse, Rate: 1000, Start: 1000 * time.Millisecond, End: 3000 * time.Millisecond},
 		}, true
 	case ProfileFlakyDisk:
 		return []Fault{
-			{Site: SiteIO, Kind: Fail, Key: "read", Rate: 100, Start: 1000, End: 4000},
+			{Site: SiteIO, Kind: Fail, Key: "read", Rate: 100, Start: 1000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
 	case ProfilePeerDown:
 		return []Fault{
 			// The link dies once the world is up, so the client has a reason to dial again.
-			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 500, End: 1500, Anchor: "drive"},
+			{Site: SiteWrite, Kind: Drop, Rate: 1000, Start: 500 * time.Millisecond, End: 1500 * time.Millisecond, Anchor: "drive"},
 			// Every reconnect attempt is refused until drive+3000: the peer is not there. Refused rather
 			// than dropped on purpose -- this arm exercises the client's connect-error path.
-			{Site: SiteDial, Kind: Fail, Rate: 1000, Start: 0, End: 3000, Anchor: "drive"},
+			{Site: SiteDial, Kind: Fail, Rate: 1000, Start: 0, End: 3000 * time.Millisecond, Anchor: "drive"},
 		}, true
 	case ProfileReplayedTransfer:
 		return []Fault{
 			// Replay the RPC exactly once per call, and deliver the copy 100ms later, after the
 			// target has had time to win the election the first call started.
 			{Site: SiteMessage, Kind: Duplicate, Rate: 1000, Repeat: 2, Key: "timeout-now"},
-			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: 100, Key: "timeout-now"},
+			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: 100 * time.Millisecond, Key: "timeout-now"},
 		}, true
 	case ProfileSlowTransfer:
 		return []Fault{
-			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: 400, Key: "timeout-now"},
+			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: 400 * time.Millisecond, Key: "timeout-now"},
 		}, true
 	case ProfileHiccup:
 		return []Fault{
-			{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40, Start: 1000, End: 4000},
+			{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond, Start: 1000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
 	default:
 		return nil, false

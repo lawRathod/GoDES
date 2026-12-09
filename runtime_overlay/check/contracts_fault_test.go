@@ -63,7 +63,7 @@ func TestContractFaultClockScale(t *testing.T) {
 func TestContractFaultSkew(t *testing.T) {
 	declareContract(t, "faulthooks/runtime/synctest.hook:16")
 	installSchedule(t, magnitudeSchedule(t, faults.Fault{
-		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: seed.SimTime(1000),
+		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 1000 * time.Millisecond,
 	}))
 
 	var elapsed time.Duration

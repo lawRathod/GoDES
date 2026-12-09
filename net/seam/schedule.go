@@ -5,10 +5,10 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/net/fake"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 type schedulePolicy struct {
@@ -16,7 +16,7 @@ type schedulePolicy struct {
 	// dial is the same schedule seen at the dial site: a refusal is declared there, and the sampler is a
 	// (schedule, site) pair, so the two views are two cheap structs over one schedule.
 	dial faults.Sampler
-	now  func() seed.SimTime
+	now  func() time.Duration
 	// nominal is the latency the schedule scales. Nil when the bench declared no base latency,
 	// in which case only Delay's offset contributes.
 	nominal fake.NetworkPolicy
@@ -84,7 +84,7 @@ func newSchedulePolicy(cfg Config) *schedulePolicy {
 	}
 }
 
-func (p *schedulePolicy) Latency(src, dst string, payload []byte) seed.SimTime {
+func (p *schedulePolicy) Latency(src, dst string, payload []byte) time.Duration {
 	if p == nil {
 		return 0
 	}
@@ -92,10 +92,10 @@ func (p *schedulePolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	if !ok {
 		return 0
 	}
-	out := m.Offset.Add(m.Jitter.Int64())
+	out := m.Offset + m.Jitter
 	if m.Scale != 0 && m.Scale != 1000 && p.nominal != nil {
 		nominal := p.nominal.Latency(src, dst, payload)
-		out = out.Add(nominal.Int64() * int64(m.Scale) / 1000)
+		out += nominal * time.Duration(m.Scale) / 1000
 	}
 	return out
 }

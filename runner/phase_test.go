@@ -3,9 +3,9 @@ package runner
 import (
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestPhasesOfIsSortedByInstantThenName(t *testing.T) {
@@ -28,7 +28,7 @@ func TestPhasesOfIsSortedByInstantThenName(t *testing.T) {
 func TestPhasesOfDerivesTheFaultWindowsFromTheSchedule(t *testing.T) {
 	sched, err := faults.New(1, 0, faults.Fault{
 		Site: "transport.write", Kind: "delay", Rate: 1000,
-		Start: seed.SimTime(1000), End: seed.SimTime(2500),
+		Start: 1000 * time.Millisecond, End: 2500 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("arming the fault: %v", err)
@@ -74,7 +74,7 @@ func TestPhasesOfNoScheduleNoDeclarationsIsNothing(t *testing.T) {
 func TestPhasesOfKeepsTheBenchPhaseBesideTheFaults(t *testing.T) {
 	sched, err := faults.New(1, 0, faults.Fault{
 		Site: "message.rpc", Kind: "duplicate", Rate: 1000,
-		Start: seed.SimTime(500), End: seed.SimTime(1500),
+		Start: 500 * time.Millisecond, End: 1500 * time.Millisecond,
 	})
 	if err != nil {
 		t.Fatalf("arming the fault: %v", err)

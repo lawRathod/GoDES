@@ -4,6 +4,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestProfilesAreValid: a profile is data like any other declaration, so every entry must pass the same fail-closed validation.
@@ -166,7 +167,7 @@ func TestReplayedTransferProfile(t *testing.T) {
 	if !ok {
 		t.Fatal("Magnitude at SiteMessage/timeout-now did not fire")
 	}
-	if got := m.Offset.Int64(); got != 100 {
+	if got := m.Offset.Milliseconds(); got != 100 {
 		t.Errorf("replay offset = %dms, want 100", got)
 	}
 	cov := sched.Coverage()
@@ -182,7 +183,7 @@ func TestIODelayFamily(t *testing.T) {
 	}
 	f := fs[0]
 	if f.Site != SiteIO || f.Kind != Delay || f.Key != "fsync" || f.Rate != 1000 ||
-		f.Offset != 100 || f.Start != 2000 || f.End != 3000 {
+		f.Offset != 100*time.Millisecond || f.Start != 2000*time.Millisecond || f.End != 3000*time.Millisecond {
 		t.Fatalf("fault = %+v; want io/delay fsync rate1000 offset100 [2000,3000)", f)
 	}
 	for _, bad := range []string{"iodelay:100:2000", "iodelay::-1:2000:3000", "iodelay:100:3000:2000", "iodelay:100:2000:3000:1"} {

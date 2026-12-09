@@ -2,16 +2,15 @@ package fake
 
 import (
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // TestCompositePolicy: a bench combines a latency model with a partition or a drop rate,
 // and the combination must not lose either half -- the delay is the sum, the drop is any.
 func TestCompositePolicy(t *testing.T) {
-	latency := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 5})
-	partition := NewPartitionPolicy(func() seed.SimTime { return 0 }, PartitionConfig{
-		StartMs: 10, EndMs: 20,
+	latency := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 5 * time.Millisecond})
+	partition := NewPartitionPolicy(func() time.Duration { return 0 }, PartitionConfig{
+		Start: 10 * time.Millisecond, End: 20 * time.Millisecond,
 		GroupFn: func(host string) int {
 			if host == "a" {
 				return 0
@@ -21,14 +20,14 @@ func TestCompositePolicy(t *testing.T) {
 	})
 	p := NewCompositePolicy(latency, partition, nil /* ignored */)
 
-	if got := p.Latency("a", "b", nil); got != 5 {
+	if got := p.Latency("a", "b", nil); got != 5*time.Millisecond {
 		t.Fatalf("latency: want the members' sum (5 from the latency member), got %v", got)
 	}
 	if p.ShouldDrop("a", "b", nil) {
 		t.Fatal("dropped outside the partition window (the partition member is off, the latency member never drops)")
 	}
-	alwaysDrop := NewPartitionPolicy(func() seed.SimTime { return 15 }, PartitionConfig{
-		StartMs: 10, EndMs: 20,
+	alwaysDrop := NewPartitionPolicy(func() time.Duration { return 15 * time.Millisecond }, PartitionConfig{
+		Start: 10 * time.Millisecond, End: 20 * time.Millisecond,
 		GroupFn: func(host string) int {
 			if host == "a" {
 				return 0
@@ -40,7 +39,7 @@ func TestCompositePolicy(t *testing.T) {
 	if !p2.ShouldDrop("a", "b", nil) {
 		t.Fatal("inside the partition window the composite did not drop")
 	}
-	if got := p2.Latency("a", "b", nil); got != 5 {
+	if got := p2.Latency("a", "b", nil); got != 5*time.Millisecond {
 		t.Fatalf("a drop member must not change the latency sum, got %v", got)
 	}
 }
@@ -48,6 +47,6 @@ func TestCompositePolicy(t *testing.T) {
 // TestCompositePolicyPrewarmsMembers pins the determinism requirement: composing policies
 // must not defer a member's substream creation to first use (wall-clock order).
 func TestCompositePolicyPrewarmsMembers(t *testing.T) {
-	m := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 1, LatencyJitter: 1})
+	m := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 1 * time.Millisecond, LatencyJitter: 1})
 	NewCompositePolicy(m).PrewarmRNGs() // must not panic, and must reach the member
 }

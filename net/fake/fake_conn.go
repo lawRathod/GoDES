@@ -8,8 +8,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 type deadlineError struct{}
@@ -18,12 +16,12 @@ func (deadlineError) Error() string   { return "fake: i/o deadline exceeded" }
 func (deadlineError) Timeout() bool   { return true }
 func (deadlineError) Temporary() bool { return false }
 
-// ErrDeadlineExceeded is returned when a SimTime deadline is exceeded.
+// ErrDeadlineExceeded is returned when a deadline is exceeded.
 var ErrDeadlineExceeded error = deadlineError{}
 
 // FakeConn implements net.Conn for the deterministic transport layer.
 type FakeConn struct {
-	deliver func(delay seed.SimTime, fn func())
+	deliver func(delay time.Duration, fn func())
 
 	deliverMu    sync.Mutex
 	deliverQueue []func()
@@ -41,7 +39,7 @@ type FakeConn struct {
 	writeCh       chan struct{}
 	inflightBytes int64
 	peer          *FakeConn
-	latency       seed.SimTime
+	latency       time.Duration
 	policy        NetworkPolicy // nil means direct delivery (no fault injection)
 	closed        bool
 
@@ -68,7 +66,7 @@ type streamSlot struct {
 
 // NewFakeConnPair creates two connected FakeConns.  Data written to one
 // becomes readable on the other after latency ticks of simulation time.
-func NewFakeConnPair(localA, localB string, latency seed.SimTime) (*FakeConn, *FakeConn) {
+func NewFakeConnPair(localA, localB string, latency time.Duration) (*FakeConn, *FakeConn) {
 	a := &FakeConn{
 		deliver:    bubbleDeliver,
 		localAddr:  NewFakeAddr(localA),
@@ -230,7 +228,7 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 }
 
 // deliverInOrder hands one message to this connection's delivery primitive and guarantees the peer sees writes in the order they were written.
-func (c *FakeConn) deliverInOrder(lat seed.SimTime, fn func()) {
+func (c *FakeConn) deliverInOrder(lat time.Duration, fn func()) {
 	c.streamMu.Lock()
 	if lat <= 0 && len(c.pending) == 0 {
 		c.streamMu.Unlock()
@@ -278,7 +276,7 @@ func (c *FakeConn) deliverMaybeDuplicate(data []byte, src, dst string) {
 }
 
 // notifyLatency reports the latency a message's delivery carries, to an observer that asked for it.
-func (c *FakeConn) notifyLatency(src, dst string, delay seed.SimTime) {
+func (c *FakeConn) notifyLatency(src, dst string, delay time.Duration) {
 	o, ok := c.observer.(LatencyObserver)
 	if !ok {
 		return
@@ -286,7 +284,7 @@ func (c *FakeConn) notifyLatency(src, dst string, delay seed.SimTime) {
 	o.OnLatency(LatencyObs{
 		Conn:    src,
 		Peer:    dst,
-		DelayMs: delay.Int64(),
+		DelayMs: delay.Milliseconds(),
 		TsMs:    0,
 	})
 }

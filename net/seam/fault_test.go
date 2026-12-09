@@ -20,10 +20,10 @@ func TestDeclaredFaultWindow(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
 		reg, ok := Install(Config{
-			Latency: 1,
+			Latency: time.Millisecond,
 			Faults: []Fault{
 				// Everything written between 50 ms and 150 ms is dropped.
-				{Kind: "drop", FromMs: 50, UntilMs: 150, DropRate: 1.0},
+				{Kind: "drop", From: 50 * time.Millisecond, Until: 150 * time.Millisecond, DropRate: 1.0},
 			},
 		})
 		if !ok {
@@ -153,8 +153,8 @@ func TestScheduleDeclaredFaultBites(t *testing.T) {
 		routed = true
 
 		sched, err := faults.New(7, 0,
-			faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Offset: 30},
-			faults.Fault{Site: faults.SiteWrite, Kind: faults.Drop, Rate: 1000, Start: 100},
+			faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Offset: 30 * time.Millisecond},
+			faults.Fault{Site: faults.SiteWrite, Kind: faults.Drop, Rate: 1000, Start: 100 * time.Millisecond},
 		)
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
@@ -305,7 +305,7 @@ func TestDialRefusalWindow(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
 		sched, err := faults.New(13, 0, faults.Fault{
-			Site: faults.SiteDial, Kind: faults.Fail, Rate: 1000, Start: 50, End: 150,
+			Site: faults.SiteDial, Kind: faults.Fail, Rate: 1000, Start: 50 * time.Millisecond, End: 150 * time.Millisecond,
 		})
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
@@ -379,17 +379,17 @@ func TestScheduleLatencyJittersPerMessage(t *testing.T) {
 		}
 		return newSchedulePolicy(Config{Schedule: sched})
 	}
-	jittered := mk(faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Jitter: 40})
+	jittered := mk(faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Jitter: 40 * time.Millisecond})
 	seen := map[int64]bool{}
 	for i := 0; i < 50; i++ {
-		seen[jittered.Latency("client", "server-sim:x", []byte("m")).Int64()] = true
+		seen[jittered.Latency("client", "server-sim:x", []byte("m")).Milliseconds()] = true
 	}
 	if len(seen) < 3 {
 		t.Fatalf("50 messages carried %d distinct latencies: the jitter never reached the link", len(seen))
 	}
-	flat := mk(faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Offset: 7})
+	flat := mk(faults.Fault{Site: faults.SiteWrite, Kind: faults.Delay, Rate: 1000, Offset: 7 * time.Millisecond})
 	for i := 0; i < 50; i++ {
-		if got := flat.Latency("client", "server-sim:x", []byte("m")).Int64(); got != 7 {
+		if got := flat.Latency("client", "server-sim:x", []byte("m")).Milliseconds(); got != 7 {
 			t.Fatalf("message %d: an offset-only delay returned %d, want the constant 7", i, got)
 		}
 	}

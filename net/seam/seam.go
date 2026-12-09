@@ -14,7 +14,6 @@ import (
 	"github.com/lawRathod/GoDES/faults"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/fake"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // ephemeralBase is where the simulated port allocator starts.
@@ -42,8 +41,8 @@ type Registry struct {
 	fio fileCostState
 }
 
-// New builds a registry with a constant one-way delay in milliseconds.
-func New(latency seed.SimTime) *Registry {
+// New builds a registry with a constant one-way delay.
+func New(latency time.Duration) *Registry {
 	return &Registry{
 		dialer: fake.NewFakeDialer(latency),
 		hosts:  map[string]struct{}{},
@@ -85,7 +84,7 @@ func (r *Registry) initMaps() {
 }
 
 // SetDelivery installs the primitive that realizes a message's delay.
-func (r *Registry) SetDelivery(fn func(delay seed.SimTime, deliver func())) {
+func (r *Registry) SetDelivery(fn func(delay time.Duration, deliver func())) {
 	r.dialer.SetBubbleDelivery(fn)
 }
 
@@ -290,8 +289,8 @@ func (r *Registry) Bypasses() []string {
 // Config is what a bench declares about the network it wants: how long a message takes,
 // what happens to it, who watches it, and which endpoints must stay real.
 type Config struct {
-	// Latency is the base one-way delay in milliseconds, used when Policy is nil.
-	Latency seed.SimTime
+	// Latency is the base one-way delay, used when Policy is nil.
+	Latency time.Duration
 	// Policy replaces the constant latency with something richer — jitter, drops,
 	// partitions. fake.NewCompositePolicy combines several.
 	Policy fake.NetworkPolicy
@@ -302,18 +301,18 @@ type Config struct {
 	Real       []string
 	Schedule   *faults.Schedule
 	Faults     []Fault
-	Clock      func() seed.SimTime
+	Clock      func() time.Duration
 	FileCost   FileCost
 	StreamDrop bool
-	Deliver    func(delay seed.SimTime, deliver func())
+	Deliver    func(delay time.Duration, deliver func())
 	// Seed is the run seed for the draws a transport policy makes. It only
 	// matters for the legacy Faults list; the fault Schedule draws by hash.
 	Seed uint64
 }
 
 // bubbleDeliver is the default delivery: the program's own clock.
-func bubbleDeliver(delay seed.SimTime, deliver func()) {
-	time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
+func bubbleDeliver(delay time.Duration, deliver func()) {
+	time.AfterFunc(delay, deliver)
 }
 
 func Install(cfg Config) (*Registry, bool) {
@@ -377,11 +376,11 @@ func (r *Registry) AllowReal(addrs ...string) {
 type Fault struct {
 	// Kind is "delay", "jitter", "drop" or "partition".
 	Kind string
-	// FromMs and UntilMs bound the window in the run's clock (virtual in a bubble).
-	// UntilMs == 0 means open-ended from FromMs.
-	FromMs, UntilMs seed.SimTime
-	// DelayMs is the added one-way delay for "delay"; JitterMs adds spread for "jitter".
-	DelayMs, JitterMs seed.SimTime
+	// From and Until bound the window in the run's clock (virtual in a bubble).
+	// Until == 0 means open-ended from From.
+	From, Until time.Duration
+	// Delay is the added one-way delay for "delay"; Jitter adds spread for "jitter".
+	Delay, Jitter time.Duration
 	// DropRate is the drop probability for "drop" (and the base for "jitter"). For
 	// "partition" the policy severs hosts whose groups differ.
 	DropRate         float64
@@ -390,36 +389,36 @@ type Fault struct {
 }
 
 // policy builds the policy the dialer will use: the base latency, plus one windowed policy per declared fault.
-func (f Fault) policy(seed uint64, clock func() seed.SimTime) fake.NetworkPolicy {
+func (f Fault) policy(seed uint64, clock func() time.Duration) fake.NetworkPolicy {
 	var inner fake.NetworkPolicy
 	switch f.Kind {
 	case "delay":
 		if f.FromHost != "" || f.ToHost != "" {
 			inner = &linkDelayPolicy{
-				from: f.FromHost, to: f.ToHost, delay: f.DelayMs,
+				from: f.FromHost, to: f.ToHost, delay: f.Delay,
 			}
 		} else {
-			inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{Latency: f.DelayMs})
+			inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{Latency: f.Delay})
 		}
 	case "jitter":
 		inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{
-			Latency: f.DelayMs, LatencyJitter: f.JitterMs, DropRate: f.DropRate})
+			Latency: f.Delay, LatencyJitter: f.Jitter, DropRate: f.DropRate})
 	case "drop":
 		inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{DropRate: f.DropRate})
 	case "partition":
 		inner = fake.NewPartitionPolicy(clock, fake.PartitionConfig{
-			StartMs: f.FromMs.Int64(), EndMs: f.UntilMs.Int64(), GroupFn: f.GroupFn})
+			Start: f.From, End: f.Until, GroupFn: f.GroupFn})
 		return inner // a partition policy owns its own window
 	default:
 		panic(fmt.Sprintf("seam: unknown fault kind %q", f.Kind))
 	}
-	return fake.NewWindowPolicy(clock, f.FromMs, f.UntilMs, inner)
+	return fake.NewWindowPolicy(clock, f.From, f.Until, inner)
 }
 
 // linkDelayPolicy adds latency to ONE direction of ONE link and nothing else.
 type linkDelayPolicy struct {
 	from, to string
-	delay    seed.SimTime
+	delay    time.Duration
 }
 
 func (p *linkDelayPolicy) matches(src, dst string) bool {
@@ -432,7 +431,7 @@ func (p *linkDelayPolicy) matches(src, dst string) bool {
 	return true
 }
 
-func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) seed.SimTime {
+func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) time.Duration {
 	if p.matches(src, dst) {
 		return p.delay
 	}
@@ -442,10 +441,10 @@ func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) seed.SimTime {
 func (p *linkDelayPolicy) ShouldDrop(string, string, []byte) bool { return false }
 
 // policyFor composes the base latency with every declared fault window.
-func defaultClock() func() seed.SimTime {
+func defaultClock() func() time.Duration {
 	installed := time.Now()
-	return func() seed.SimTime {
-		return seed.SimTime(time.Since(installed).Milliseconds())
+	return func() time.Duration {
+		return max(time.Since(installed), 0)
 	}
 }
 

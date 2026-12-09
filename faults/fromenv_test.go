@@ -3,8 +3,7 @@ package faults
 import (
 	"errors"
 	"testing"
-
-	"github.com/lawRathod/GoDES/seed"
+	"time"
 )
 
 // env builds a getenv from a map, so a test declares an environment explicitly and the package
@@ -28,12 +27,12 @@ func TestFromEnvVocabulary(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Fault{
-		{Site: SiteClock, Kind: Delay, Start: 100, End: 200, Scale: 2000, Rate: 1000},
+		{Site: SiteClock, Kind: Delay, Start: 100 * time.Millisecond, End: 200 * time.Millisecond, Scale: 2000, Rate: 1000},
 		{Site: SiteTimer, Kind: Delay, Scale: 500, Rate: 1000},
-		{Site: SiteTimer, Kind: Drop, Start: 10, End: 20, Rate: 250},
-		{Site: SiteSched, Kind: Drop, Key: "runq", Start: 30, End: 40, Rate: 100},
-		{Site: SiteSched, Kind: Drop, Key: "sem", Start: 50, End: 60, Rate: 750},
-		{Site: SiteRand, Kind: Collapse, Start: 70, End: 80, Rate: 1000},
+		{Site: SiteTimer, Kind: Drop, Start: 10 * time.Millisecond, End: 20 * time.Millisecond, Rate: 250},
+		{Site: SiteSched, Kind: Drop, Key: "runq", Start: 30 * time.Millisecond, End: 40 * time.Millisecond, Rate: 100},
+		{Site: SiteSched, Kind: Drop, Key: "sem", Start: 50 * time.Millisecond, End: 60 * time.Millisecond, Rate: 750},
+		{Site: SiteRand, Kind: Collapse, Start: 70 * time.Millisecond, End: 80 * time.Millisecond, Rate: 1000},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("want %d faults, got %d: %+v", len(want), len(got), got)
@@ -116,7 +115,6 @@ func TestEnvAndGoDeclarationsAgree(t *testing.T) {
 	if len(a) == 0 {
 		t.Fatal("no decisions taken")
 	}
-	_ = seed.SimTime(0)
 }
 
 func mustFaults(t *testing.T, m map[string]string) []Fault {

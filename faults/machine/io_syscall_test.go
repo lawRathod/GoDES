@@ -7,6 +7,7 @@ import (
 	"syscall"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
@@ -20,7 +21,7 @@ func TestSyscallAndFDPathsBothReachTheAction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
-	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(seed.SimTime) {}})
+	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(time.Duration) {}})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}

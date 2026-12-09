@@ -97,7 +97,7 @@ type Bench[S any] struct {
 	Deadlines  func(s S) map[string]int
 	Envelope   func(s S) string
 	Script     func(s S) ([]Step, error)
-	Horizon    seed.SimTime
+	Horizon    time.Duration
 	Settle     time.Duration
 }
 
@@ -333,7 +333,7 @@ func scaleMagnitudes(fs []faults.Fault, d float64) ([]faults.Fault, error) {
 			out[i].Scale, scaled = next, scaled+1
 		}
 		if out[i].Offset != 0 {
-			next := seed.SimTime(math.Round(float64(out[i].Offset.Int64()) * d))
+			next := time.Duration(math.Round(float64(out[i].Offset/time.Millisecond)*d)) * time.Millisecond
 			if next == 0 {
 				return nil, fmt.Errorf("DSTDOSE=%.3g rounds the offset of fault %d to zero", d, i)
 			}
@@ -409,7 +409,7 @@ func applyOverrides(fs []faults.Fault) ([]faults.Fault, error) {
 		applied := 0
 		for i := range fs {
 			if fs[i].Start != 0 || fs[i].End != 0 {
-				fs[i].Start, fs[i].End = seed.SimTime(start), seed.SimTime(end)
+				fs[i].Start, fs[i].End = time.Duration(start)*time.Millisecond, time.Duration(end)*time.Millisecond
 				applied++
 			}
 		}
@@ -465,8 +465,8 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			Schedule:   sched,
 			StreamDrop: b.StreamDrop,
 			Seed:       uint64(runSeed),
-			Clock: func() seed.SimTime {
-				return seed.SimTime(time.Since(runStart).Milliseconds())
+			Clock: func() time.Duration {
+				return max(time.Since(runStart), 0)
 			},
 		})
 		if !ok {
@@ -567,7 +567,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			opts.setPhase("drive")
 			driveMarkMs = time.Since(runStart).Milliseconds()
 			if sched != nil {
-				sched.Mark("drive", seed.SimTime(driveMarkMs))
+				sched.Mark("drive", time.Duration(driveMarkMs)*time.Millisecond)
 			}
 			if err := b.Drive(bt, sys); err != nil {
 				runErr = fmt.Errorf("drive: %w", err)
@@ -872,7 +872,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		Wedge:         wedge,
 		Regime:        regime,
 		WallMs:        wall.Milliseconds(),
-		HorizonMs:     int64(b.Horizon.Int64()),
+		HorizonMs:     b.Horizon.Milliseconds(),
 
 		Pinned: PinNames(),
 	}

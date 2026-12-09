@@ -45,13 +45,13 @@ func TestHTTPInBubble(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		bubbleStart := time.Now() // virtual
-		now := func() seed.SimTime {
-			return seed.SimTime(time.Since(bubbleStart).Milliseconds())
+		now := func() time.Duration {
+			return time.Since(bubbleStart)
 		}
 		pol := &jitterPolicy{
 			partition: fake.NewPartitionPolicy(now, fake.PartitionConfig{
-				StartMs: httpWindowStart,
-				EndMs:   httpWindowEnd,
+				Start: httpWindowStart * time.Millisecond,
+				End:   httpWindowEnd * time.Millisecond,
 				GroupFn: func(host string) int {
 					if strings.HasPrefix(host, "client-") {
 						return 0
@@ -60,12 +60,12 @@ func TestHTTPInBubble(t *testing.T) {
 				},
 			}),
 			rng:    seed.NewSubstreamRNG(42, "netseam.http.jitter"),
-			base:   httpLatencyMs,
-			jitter: httpJitterMs,
+			base:   httpLatencyMs * time.Millisecond,
+			jitter: httpJitterMs * time.Millisecond,
 		}
 		reg := NewWithPolicy(pol)
-		reg.SetDelivery(func(delay seed.SimTime, deliver func()) {
-			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
+		reg.SetDelivery(func(delay time.Duration, deliver func()) {
+			time.AfterFunc(delay, deliver)
 		})
 		reg.DeclareHost("127.0.0.1")
 		if !reg.Install() {
@@ -185,18 +185,18 @@ type jitterPolicy struct {
 	partition *fake.PartitionPolicy
 	mu        sync.Mutex
 	rng       seed.RNG
-	base      seed.SimTime
-	jitter    seed.SimTime
+	base      time.Duration
+	jitter    time.Duration
 }
 
-func (p *jitterPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
+func (p *jitterPolicy) Latency(src, dst string, payload []byte) time.Duration {
 	if p.jitter <= 0 {
 		return p.base
 	}
 	p.mu.Lock()
-	n := p.rng.Int64N(int64(p.jitter) + 1)
+	n := p.rng.Int64N(int64(p.jitter/time.Millisecond) + 1)
 	p.mu.Unlock()
-	return p.base + seed.SimTime(n)
+	return p.base + time.Duration(n)*time.Millisecond
 }
 
 func (p *jitterPolicy) ShouldDrop(src, dst string, payload []byte) bool {

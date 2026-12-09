@@ -5,16 +5,14 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestBubblePumpIsSpawnedOncePerConnAndKeepsFIFO(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		before := pumpSpawns.Load()
 		d := NewFakeDialer(0)
-		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
-			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
+		d.SetBubbleDelivery(func(delay time.Duration, fn func()) {
+			time.AfterFunc(delay, fn)
 		})
 		l := d.RegisterListener("127.0.0.1:7100")
 		accepted := make(chan *FakeConn, 1)
@@ -76,8 +74,8 @@ func TestBubblePumpIsSpawnedOncePerConnAndKeepsFIFO(t *testing.T) {
 func TestBubbleZeroLatencyRoundTripsCostNoVirtualTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := NewFakeDialer(0)
-		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
-			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
+		d.SetBubbleDelivery(func(delay time.Duration, fn func()) {
+			time.AfterFunc(delay, fn)
 		})
 		l := d.RegisterListener("127.0.0.1:7101")
 		accepted := make(chan *FakeConn, 1)

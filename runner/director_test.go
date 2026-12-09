@@ -6,8 +6,6 @@ import (
 	"testing"
 	"testing/synctest"
 	"time"
-
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // recorder collects step instants.
@@ -51,7 +49,7 @@ func walk(t *testing.T, steps []Step) []int64 {
 	synctest.Test(t, func(*testing.T) {
 		from = time.Now()
 		d.Start()
-		time.Sleep(time.Duration(last.Int64()+1) * time.Millisecond)
+		time.Sleep(last + time.Millisecond)
 		d.Stop()
 	})
 	return rec.got()
@@ -60,10 +58,10 @@ func walk(t *testing.T, steps []Step) []int64 {
 func TestDirectorWalksScriptOnVirtualTime(t *testing.T) {
 	steps := []Step{
 		{At: 0},
-		{At: 5},
-		{At: 5},
-		{At: 12},
-		{At: 40},
+		{At: 5 * time.Millisecond},
+		{At: 5 * time.Millisecond},
+		{At: 12 * time.Millisecond},
+		{At: 40 * time.Millisecond},
 	}
 	want := []int64{0, 5, 5, 12, 40}
 
@@ -91,7 +89,7 @@ func TestDirectorWalksScriptOnVirtualTime(t *testing.T) {
 
 func TestDirectorStepAtStartRunsBeforeStartReturns(t *testing.T) {
 	ran := false
-	d, err := NewDirector([]Step{{At: 0, Do: func() { ran = true }}, {At: 5}})
+	d, err := NewDirector([]Step{{At: 0, Do: func() { ran = true }}, {At: 5 * time.Millisecond}})
 	if err != nil {
 		t.Fatalf("NewDirector: %v", err)
 	}
@@ -108,7 +106,7 @@ func TestDirectorStepAtStartRunsBeforeStartReturns(t *testing.T) {
 // instant never fires once Stop has run, and Stop is idempotent.
 func TestDirectorStopDropsThePendingStep(t *testing.T) {
 	fired := false
-	d, err := NewDirector([]Step{{At: 50, Do: func() { fired = true }}})
+	d, err := NewDirector([]Step{{At: 50 * time.Millisecond, Do: func() { fired = true }}})
 	if err != nil {
 		t.Fatalf("NewDirector: %v", err)
 	}
@@ -126,7 +124,7 @@ func TestDirectorStopDropsThePendingStep(t *testing.T) {
 // TestDirectorRejectsOutOfOrderScript covers the authoring error: a plan that
 // cannot be executed is refused, and the error names the offending step.
 func TestDirectorRejectsOutOfOrderScript(t *testing.T) {
-	_, err := NewDirector([]Step{{At: 10}, {At: 4}})
+	_, err := NewDirector([]Step{{At: 10 * time.Millisecond}, {At: 4 * time.Millisecond}})
 	if err == nil {
 		t.Fatal("out-of-order script accepted")
 	}
@@ -148,7 +146,7 @@ func TestDirectorEmptyScriptIsInert(t *testing.T) {
 	synctest.Test(t, func(*testing.T) { d.Start(); d.Stop() })
 
 	ran := false
-	d, err = NewDirector([]Step{{At: 1}, {At: 2, Do: func() { ran = true }}})
+	d, err = NewDirector([]Step{{At: time.Millisecond}, {At: 2 * time.Millisecond, Do: func() { ran = true }}})
 	if err != nil {
 		t.Fatalf("NewDirector: %v", err)
 	}
@@ -162,25 +160,12 @@ func TestDirectorEmptyScriptIsInert(t *testing.T) {
 	}
 }
 
-func TestDirectorDeltaIsSaturating(t *testing.T) {
-	huge := seed.SimTime(1<<62 + 7)
-	if delta := huge.Sub(0); delta != huge {
-		t.Fatalf("Sub(0) = %d, want %d (saturating)", delta, huge)
-	}
-	if delta := seed.SimTime(0).Sub(huge.Int64()); delta != 0 {
-		t.Fatalf("Sub(huge) = %d, want 0 (saturated, not wrapped)", delta)
-	}
-	if delta := seed.SimTime(5).Sub(5); delta != 0 {
-		t.Fatalf("Sub(5) at 5 = %d, want 0 (equal instants arm nothing)", delta)
-	}
-}
-
 func TestDriveRunsScriptWhileTheRunBodySleeps(t *testing.T) {
 	rec := &recorder{}
 	script, err := NewDirector([]Step{
-		{At: 1, Do: func() { rec.add(1) }},
-		{At: 2, Do: func() { rec.add(2) }},
-		{At: 3, Do: func() { rec.add(3) }},
+		{At: time.Millisecond, Do: func() { rec.add(1) }},
+		{At: 2 * time.Millisecond, Do: func() { rec.add(2) }},
+		{At: 3 * time.Millisecond, Do: func() { rec.add(3) }},
 	})
 	if err != nil {
 		t.Fatalf("NewDirector: %v", err)
@@ -210,7 +195,7 @@ func TestDriveRunsScriptWhileTheRunBodySleeps(t *testing.T) {
 
 func TestDriveHaltsDirectorSoAHealthyRunIsNotReportedWedged(t *testing.T) {
 	late := false
-	script, err := NewDirector([]Step{{At: 60000, Do: func() { late = true }}})
+	script, err := NewDirector([]Step{{At: 60000 * time.Millisecond, Do: func() { late = true }}})
 	if err != nil {
 		t.Fatalf("NewDirector: %v", err)
 	}

@@ -3,10 +3,10 @@ package machine
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/lawRathod/GoDES/faults"
 	seam "github.com/lawRathod/GoDES/internal/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // Slot-kind indices: the patched runtime's dstFaultKind* constants.
@@ -88,14 +88,14 @@ func slotMagnitude(f faults.Fault) uint64 {
 	}
 	if f.Kind == faults.Skew {
 		// Milliseconds, not a permille. The runtime converts it with its own ms->ns constant.
-		return uint64(f.Offset.Int64())
+		return uint64(f.Offset.Milliseconds())
 	}
 	return f.Rate
 }
 
 // Options are what the machine plane needs from its caller beyond the schedule.
 type Options struct {
-	Sleep func(seed.SimTime)
+	Sleep func(time.Duration)
 }
 
 func Install(s *faults.Schedule) (bool, error) { return InstallWith(s, Options{}) }
@@ -132,8 +132,8 @@ func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 		}
 		slots[n] = slot{
 			Kind:     kind,
-			StartMs:  uint64(f.Start.Int64()),
-			EndMs:    uint64(f.End.Int64()),
+			StartMs:  uint64(f.Start.Milliseconds()),
+			EndMs:    uint64(f.End.Milliseconds()),
 			Scale:    slotMagnitude(f),
 			NameHash: faults.CoinName(f.Site, f.Kind, f.Key),
 		}
