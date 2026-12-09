@@ -57,6 +57,10 @@ deletion.
 | `hooks/runtime/proc.hook:46` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:108` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
 | `hooks/runtime/proc.hook:52` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
+| `hooks/os/sys.hook:6` | os.Hostname returns the calling goroutine's declared node hostname instead of the host's /proc/sys/kernel/hostname (or the platform's uname fallback). | TestContractNodeHostname<br>TestContractNodeIdentityAcrossProcesses |
+| `hooks/os/user/lookup.hook:7` | os/user.Current, and LookupId of the current uid, return the node's fixed user; the common wrapper sits above both the cgo and pure-Go lookups. | TestContractNodeUser<br>TestContractNodeIdentityAcrossProcesses |
+| `hooks/runtime/debug.hook:6` | runtime.NumCPU returns the node's declared CPU count instead of the host's startup count, without changing the default GOMAXPROCS. | TestContractNodeNumCPU<br>TestContractNodeIdentityAcrossProcesses |
+| `hooks/time/zoneinfo.hook:7` | time.Local resolves to the node's fixed zone inside a bubble, so a host TZ or /etc/localtime is ignored. | TestContractNodeTimeLocal<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/runtime/proc.hook:54` | sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active. | TestContractSysmonOff |
 | `hooks/runtime/proc.hook:69` | runqput uses no runnext slot by default (FIFO order) and a seeded coin when DSTSCHED_FIFO=0. | TestContractRunQueueFIFO |
 | `hooks/runtime/proc.hook:75` | runqputslow's batch shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
@@ -127,9 +131,14 @@ deletion.
 | `TestContractNetDialRoutes` | `hooks/net/dial.hook:19` |
 | `TestContractNetListenRoutes` | `hooks/net/dial.hook:23` |
 | `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
+| `TestContractNodeHostname` | `hooks/os/sys.hook:6` |
+| `TestContractNodeIdentityAcrossProcesses` | `hooks/os/sys.hook:6`<br>`hooks/os/user/lookup.hook:7`<br>`hooks/runtime/debug.hook:6`<br>`hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeInheritance` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeNumCPU` | `hooks/runtime/debug.hook:6` |
 | `TestContractNodeSiblings` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeTimeLocal` | `hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeUser` | `hooks/os/user/lookup.hook:7` |
 | `TestContractRunQueueFIFO` | `hooks/runtime/proc.hook:69` |
 | `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:75`<br>`hooks/runtime/proc.hook:81`<br>`hooks/runtime/proc.hook:87`<br>`hooks/runtime/proc.hook:93` |
 | `TestContractSeedEnv` | `hooks/runtime/proc.hook:18` |

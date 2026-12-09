@@ -33,6 +33,11 @@ type hostFacts struct {
 // syscall does not export the number for amd64.
 const sysGetrandom = 318
 
+// scoreboardNode is the declared node the identity rows probe. It is outside
+// the 1..2 range the contracts use, so a contract's identity cannot satisfy a
+// scoreboard row by accident.
+const scoreboardNode uint32 = 200
+
 func readRawClock() (syscall.Timespec, error) {
 	var ts syscall.Timespec
 	_, _, errno := syscall.Syscall(syscall.SYS_CLOCK_GETTIME, uintptr(1 /* CLOCK_MONOTONIC */), uintptr(unsafe.Pointer(&ts)), 0)
@@ -71,7 +76,10 @@ func procPid() (int, error) {
 //
 // The verdict is behavioural, not a value: a source is "leak" when the inside
 // observation equals the host observation (or raw clock time does not follow a
-// virtual hour), and "virtualised" when it differs.
+// virtual hour), and "virtualised" when it differs. The identity rows declare a
+// node whose hostname, CPU count and zone cannot be host values, so equality
+// with the declaration is proof the hook ran rather than a coincidence on a
+// host that happens to report the same default.
 func TestLeakScoreboard(t *testing.T) {
 	dir := t.TempDir()
 	path := dir + "/mtime.txt"
@@ -104,6 +112,15 @@ func TestLeakScoreboard(t *testing.T) {
 		mtime:    fi.ModTime(),
 		uname:    uname,
 	}
+
+	// Declare a node whose identity cannot be a host value: the hostname
+	// carries this process's pid, the CPU count is one more than the host's, and
+	// the zone is a fixed +7h offset. A row is virtualised only when the value
+	// inside the bubble is exactly this declaration.
+	declaredHostname := fmt.Sprintf("godes-scoreboard-%d", host.pid)
+	declaredNCPU := host.ncpu + 1
+	dstNodeIdentitySet(scoreboardNode, declaredHostname, "godes-scoreboard", "godes-scoreboard",
+		"/home/godes-scoreboard", "SIMST", 4000, 4000, int32(declaredNCPU), 7*3600)
 
 	// Map order used to leak the process hash key: Go seeds hashkey and
 	// aeskeysched from bootstrapRand at startup. The overlay now derives both
@@ -157,15 +174,21 @@ func TestLeakScoreboard(t *testing.T) {
 		verdicts["uname"], details["uname"] = verdict(inUname == host.uname, "release="+cstrI8(inUname.Release[:]))
 
 		verdicts["getpid"], details["getpid"] = verdict(os.Getpid() == host.pid, fmt.Sprintf("pid=%d", os.Getpid()))
+		prevNode := dstNodeSet(scoreboardNode)
 		name, err := os.Hostname()
 		if err != nil {
 			t.Fatalf("hostname in bubble: %v", err)
 		}
-		verdicts["hostname"], details["hostname"] = verdict(name == host.hostname, "hostname="+name)
+		verdicts["hostname"], details["hostname"] = verdict(name != declaredHostname,
+			fmt.Sprintf("hostname=%s host=%s", name, host.hostname))
 		verdicts["uid_gid"], details["uid_gid"] = verdict(os.Getuid() == host.uid && os.Getgid() == host.gid,
 			fmt.Sprintf("uid=%d gid=%d", os.Getuid(), os.Getgid()))
-		verdicts["num_cpu"], details["num_cpu"] = verdict(runtime.NumCPU() == host.ncpu, fmt.Sprintf("ncpu=%d", runtime.NumCPU()))
-		verdicts["time_local"], details["time_local"] = verdict(time.Local.String() == host.local, "local="+time.Local.String())
+		verdicts["num_cpu"], details["num_cpu"] = verdict(runtime.NumCPU() != declaredNCPU,
+			fmt.Sprintf("ncpu=%d host=%d", runtime.NumCPU(), host.ncpu))
+		zoneName, zoneOffset := time.Now().In(time.Local).Zone()
+		verdicts["time_local"], details["time_local"] = verdict(time.Local.String() != "SIMST" || zoneOffset != 7*3600,
+			fmt.Sprintf("local=%s zone=%s offset=%d host=%s", time.Local.String(), zoneName, zoneOffset, host.local))
+		dstNodeSet(prevNode)
 
 		inFI, err := os.Stat(path)
 		if err != nil {
