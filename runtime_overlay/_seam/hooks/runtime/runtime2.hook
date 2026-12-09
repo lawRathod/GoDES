@@ -19,7 +19,12 @@
 	// path, so it denotes the same goroutine in every run. 0 = unstamped, which
 	// means "use the stock runtime source". The rest are per-site decision
 	// counters; a draw's address is (dstSeed, site, counter).
-	dstSeed   uint64
+	dstSeed uint64
+	// dstNode is this goroutine's simulated node index: 0 is the unlabelled
+	// harness, and 1.. are the nodes the seam registered by name. It is
+	// inherited by every child in newproc1. It is identity only: no draw,
+	// scheduling or fault decision reads it, and it never feeds dstSeed.
+	dstNode   uint32
 	dstRunq   uint32
 	dstSelect uint32
 	dstMap    uint32

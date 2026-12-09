@@ -49,6 +49,15 @@ const (
 	// DefaultNamespace is the namespace the server pre-creates before anything dials.
 	DefaultNamespace = "default"
 	maxRuns          = 4096
+
+	// serverNode labels the goroutines the Temporal server's services start.
+	// All of the services run in one process and are started by one call, so
+	// they share a node: splitting them would change the process topology,
+	// which is a scheduling change, not an identity one.
+	serverNode = "temporal-server"
+	// workerNode labels the SDK worker, the client-side process that polls the
+	// server. It is a different simulated host, so it is a different node.
+	workerNode = "temporal-worker"
 )
 
 // runSeq numbers runs in this process, so each has its own ledger token.
@@ -281,8 +290,10 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 		base.Persistence.DataStores[sqliteplugin.PluginName].SQL, ns); err != nil {
 		return nil, fmt.Errorf("temporal: create namespace: %w", err)
 	}
-	if err := srv.Start(); err != nil {
-		return nil, fmt.Errorf("temporal: start server: %w", err)
+	var startErr error
+	runner.WithNode(serverNode, func() { startErr = srv.Start() })
+	if startErr != nil {
+		return nil, fmt.Errorf("temporal: start server: %w", startErr)
 	}
 
 	c, err := sdkclient.NewLazyClient(sdkclient.Options{
@@ -388,9 +399,11 @@ func (s *System) startWorker() error {
 	}
 	w := sdkworker.New(wc, taskQueue, wopts)
 	s.behaviour.Register(w)
-	if err := w.Start(); err != nil {
+	var startErr error
+	runner.WithNode(workerNode, func() { startErr = w.Start() })
+	if startErr != nil {
 		wc.Close()
-		return fmt.Errorf("temporal: start worker: %w", err)
+		return fmt.Errorf("temporal: start worker: %w", startErr)
 	}
 	s.workerMu.Lock()
 	s.wclient, s.worker = wc, w
@@ -542,8 +555,10 @@ func (s *System) runServerRestart(ctx context.Context) {
 		s.serverRec.Err = "build: " + shortText(err.Error())
 		return
 	}
-	if err := next.Start(); err != nil {
-		s.serverRec.Err = "start: " + shortText(err.Error())
+	var startErr error
+	runner.WithNode(serverNode, func() { startErr = next.Start() })
+	if startErr != nil {
+		s.serverRec.Err = "start: " + shortText(startErr.Error())
 		return
 	}
 	s.serverMu.Lock()

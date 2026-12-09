@@ -20,6 +20,7 @@ import (
 	"github.com/lawRathod/GoDES/faults/machine"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/seam"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 func TestClusterExperiment(t *testing.T) {
@@ -52,9 +53,11 @@ func (m *clusterMember) selfLeads() (uint64, bool) {
 
 func (m *clusterMember) restart(t *testing.T) {
 	t.Helper()
-	node, err := embed.StartEtcd(m.cfg)
-	if err != nil {
-		t.Fatalf("etcd: restart %s: %v", m.name, err)
+	var node *embed.Etcd
+	var startErr error
+	runner.WithNode(m.name, func() { node, startErr = embed.StartEtcd(m.cfg) })
+	if startErr != nil {
+		t.Fatalf("etcd: restart %s: %v", m.name, startErr)
 	}
 	m.e = node
 	select {
@@ -160,9 +163,11 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 		if memberQuota > 0 {
 			cfg.QuotaBackendBytes = memberQuota
 		}
-		node, err := embed.StartEtcd(cfg)
-		if err != nil {
-			t.Fatalf("etcd: StartEtcd %s: %v", m.name, err)
+		var node *embed.Etcd
+		var startErr error
+		runner.WithNode(m.name, func() { node, startErr = embed.StartEtcd(cfg) })
+		if startErr != nil {
+			t.Fatalf("etcd: StartEtcd %s: %v", m.name, startErr)
 		}
 		m.e = node
 		m.cfg = cfg

@@ -55,6 +55,7 @@ deletion.
 | `hooks/runtime/proc.hook:42` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:44` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
 | `hooks/runtime/proc.hook:46` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:108` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
 | `hooks/runtime/proc.hook:52` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
 | `hooks/runtime/proc.hook:54` | sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active. | TestContractSysmonOff |
 | `hooks/runtime/proc.hook:69` | runqput uses no runnext slot by default (FIFO order) and a seeded coin when DSTSCHED_FIFO=0. | TestContractRunQueueFIFO |
@@ -69,8 +70,8 @@ deletion.
 | `hooks/runtime/rand.hook:36` | runtime.cheaprand draws from the seeded stream. | TestContractCheapRandSeed |
 | `hooks/runtime/rand.hook:40` | runtime.cheaprandu64 draws from the seeded stream (go1.27 shape). | TestContractCheapRandSeed |
 | `hooks/runtime/rand.hook:44` | runtime.cheaprand64 draws from the seeded stream (go<1.27 shape). | allowlisted: version-guarded off on go1.27.x; the go1.27 recipe at line 40 carries the same intent on this toolchain |
-| `hooks/runtime/runtime2.hook:14` | Adds the per-g seed, per-site decision counters, identity slot and switch-delay counter to the g struct. | build-only |
-| `hooks/runtime/runtime2.hook:38` | Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock. | TestContractMutexWaitIdle |
+| `hooks/runtime/runtime2.hook:14` | Adds the per-g seed, simulated node index, per-site decision counters, identity slot and switch-delay counter to the g struct. | build-only |
+| `hooks/runtime/runtime2.hook:43` | Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock. | TestContractMutexWaitIdle |
 | `hooks/runtime/select.hook:19` | select's case choice draws from the seeded stream. | TestContractSelectSeed |
 | `hooks/runtime/select.hook:21` | A select case's channel is adopted into the current bubble before idleness is computed. | TestContractSelectAdoption |
 | `hooks/runtime/time.hook:14` | The timer heap's tie-break order draws from the seeded stream. | TestContractTimerOrder |
@@ -121,11 +122,14 @@ deletion.
 | `TestContractMapSeed` | `hooks/runtime/rand.hook:32` |
 | `TestContractMathRandSeed` | `hooks/math/rand/rand.hook:20`<br>`hooks/runtime/rand.hook:28` |
 | `TestContractMutexProfileOff` | `hooks/runtime/lock_spinbit.hook:14` |
-| `TestContractMutexWaitIdle` | `hooks/runtime/runtime2.hook:38` |
+| `TestContractMutexWaitIdle` | `hooks/runtime/runtime2.hook:43` |
 | `TestContractNetDialConcurrent` | `hooks/net/dial.hook:19` |
 | `TestContractNetDialRoutes` | `hooks/net/dial.hook:19` |
 | `TestContractNetListenRoutes` | `hooks/net/dial.hook:23` |
 | `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
+| `TestContractNodeInheritance` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeSiblings` | `hooks/runtime/proc.hook:108` |
+| `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:108` |
 | `TestContractRunQueueFIFO` | `hooks/runtime/proc.hook:69` |
 | `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:75`<br>`hooks/runtime/proc.hook:81`<br>`hooks/runtime/proc.hook:87`<br>`hooks/runtime/proc.hook:93` |
 | `TestContractSeedEnv` | `hooks/runtime/proc.hook:18` |

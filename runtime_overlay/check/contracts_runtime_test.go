@@ -385,7 +385,7 @@ func TestContractClockEscapes(t *testing.T) {
 // TestContractMutexWaitIdle proves mutex and RWMutex waits are bubble-idle: a
 // holder's virtual sleep expires while another goroutine waits for the lock.
 func TestContractMutexWaitIdle(t *testing.T) {
-	declareContract(t, "hooks/runtime/runtime2.hook:38")
+	declareContract(t, "hooks/runtime/runtime2.hook:43")
 
 	t.Run("mutex", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

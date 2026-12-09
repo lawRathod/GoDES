@@ -105,3 +105,5 @@
 	dstMapHashBegin()
 	maps.AlgInit()
 	dstMapHashEnd()
+@@ after		gcController.addScannableStack(pp, int64(newg.stack.hi-newg.stack.lo))
+	newg.dstNode = callergp.dstNode

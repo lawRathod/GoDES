@@ -49,6 +49,10 @@ type Record struct {
 
 	World    any    `json:"world,omitempty"`
 	Describe string `json:"describe,omitempty"`
+	// Nodes is the run's simulated-node table in index order, exactly as the
+	// seam registered it. Index 0 is the unlabelled harness and is implicit;
+	// a run that declared no node leaves the field out.
+	Nodes []NodeRecord `json:"nodes,omitempty"`
 	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
 	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
 	HorizonMs int64          `json:"horizon_ms,omitempty"`
@@ -103,6 +107,13 @@ type CheckRecord struct {
 	Name   string `json:"name"`
 	State  string `json:"state"` // PASS | FAIL | NA
 	Detail string `json:"detail,omitempty"`
+}
+
+// NodeRecord is one simulated node: the name a bench declared and the index the
+// runtime stamped on the goroutines that node started.
+type NodeRecord struct {
+	Name  string `json:"name"`
+	Index uint32 `json:"index"`
 }
 
 // MachinePlane is the machine plane's section: the dose counters every plane reports, plus the file charge's own account when the bench declared a cost model.
@@ -306,6 +317,7 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Details:      details,
 		Regime:       regime,
 		Exp:          o.exp(),
+		Nodes:        nodeRecords(),
 		RunDir:       o.RunDir,
 		Pinned:       PinNames(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",

@@ -71,6 +71,13 @@ func seamIdentLive() uint64 { return 0 }
 
 func seamIdentOverflow() uint64 { return 0 }
 
+// The node identity, stock form: there is no simulated node, so every
+// goroutine stays unlabelled. SetNode still registers the name in the table
+// (the record can say what the bench declared), but no goroutine carries it.
+func currentNode() uint32 { return 0 }
+
+func setNode(index uint32) uint32 { return 0 }
+
 func seamEscapeReset() {}
 
 func seamEscapeEnable(on uint32) {}

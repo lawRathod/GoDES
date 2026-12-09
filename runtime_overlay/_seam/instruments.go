@@ -155,6 +155,34 @@ func dstIdentBlock(gp *g, pc uintptr) {
 	}
 }
 
+// dstNodeGet is the calling goroutine's simulated node index. 0 means
+// unlabelled: the harness, or a goroutine that was never inside a node.
+//
+//go:linkname dstNodeGet
+//go:nosplit
+func dstNodeGet() uint32 {
+	if g := getg(); g != nil {
+		return g.dstNode
+	}
+	return 0
+}
+
+// dstNodeSet makes index the calling goroutine's node and returns the previous
+// one. newproc1 copies it to every child, so a node scope covers the whole
+// spawn tree it starts.
+//
+//go:linkname dstNodeSet
+//go:nosplit
+func dstNodeSet(index uint32) uint32 {
+	g := getg()
+	if g == nil {
+		return 0
+	}
+	prev := g.dstNode
+	g.dstNode = index
+	return prev
+}
+
 const dstEscCap = 256
 
 type dstEscEntry struct {
