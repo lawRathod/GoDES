@@ -32,7 +32,6 @@ module-require github.com/GoogleCloudPlatform/opentelemetry-operations-go/intern
 module-require github.com/Masterminds/goutils
 module-require github.com/Masterminds/semver/v3
 module-require github.com/Masterminds/sprig/v3
-module-require github.com/andybalholm/brotli
 module-require github.com/apache/thrift
 module-require github.com/aws/aws-sdk-go-v2
 module-require github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream
@@ -116,7 +115,6 @@ module-require github.com/jackc/puddle/v2
 module-require github.com/jmoiron/sqlx
 module-require github.com/josharian/intern
 module-require github.com/json-iterator/go
-module-require github.com/klauspost/compress
 module-require github.com/lib/pq
 module-require github.com/mailru/easyjson
 module-require github.com/mattn/go-isatty
@@ -131,10 +129,6 @@ module-require github.com/nexus-rpc/nexus-proto-annotations
 module-require github.com/nexus-rpc/sdk-go
 module-require github.com/olivere/elastic/v7
 module-require github.com/opentracing/opentracing-go
-module-require github.com/parquet-go/bitpack
-module-require github.com/parquet-go/jsonlite
-module-require github.com/parquet-go/parquet-go
-module-require github.com/pierrec/lz4/v4
 module-require github.com/pkg/errors
 module-require github.com/planetscale/vtprotobuf
 module-require github.com/prometheus/client_golang
@@ -158,7 +152,6 @@ module-require github.com/temporalio/sqlparser
 module-require github.com/temporalio/tchannel-go
 module-require github.com/tidwall/btree
 module-require github.com/twmb/murmur3
-module-require github.com/twpayne/go-geom
 module-require github.com/uber-common/bark
 module-require github.com/uber-go/tally/v4
 module-require github.com/x448/float16
@@ -227,36 +220,3 @@ module-require sigs.k8s.io/yaml
 linkname github.com/lawRathod/GoDES/export/seam
 linkname github.com/lawRathod/GoDES/faults/machine
 linkname github.com/lawRathod/GoDES/net/seam
-
-# The DES engine is still constructed by model tests, transport tests and examples/retry-storm until 1B deletes it.
-simulation core/component/component_test.go
-simulation core/process/process_test.go
-simulation core/resource/resource_test.go
-simulation core/simclock/sim_test.go
-simulation core/simclock/timer_test.go
-simulation core/simulation_example_test.go
-simulation core/task/task_test.go
-simulation examples/retry-storm/main.go
-simulation net/fake/backpressure_test.go
-simulation net/fake/composite_test.go
-simulation net/fake/fake_conn_test.go
-simulation net/fake/fake_dialer_test.go
-simulation net/fake/fake_listener_test.go
-simulation net/fake/fault_test.go
-simulation net/fake/observer_test.go
-simulation net/fake/partition_listener_test.go
-simulation net/fake/partition_test.go
-simulation net/fake/pump_test.go
-simulation net/fake/window_test.go
-simulation net/fakegrpc/grpc_full_rpc_test.go
-simulation net/fakegrpc/integration_test.go
-simulation net/seam/addr_test.go
-simulation net/seam/bubble_test.go
-simulation net/seam/fault_test.go
-simulation net/seam/filecost_test.go
-simulation net/seam/http_test.go
-simulation net/seam/linkdelay_test.go
-simulation spotlight/etcd/boundary_test.go
-simulation spotlight/etcd/cluster_quorum_write_test.go
-simulation spotlight/etcd/cluster_test.go
-simulation spotlight/etcd/disk_charge_test.go

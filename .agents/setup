@@ -122,7 +122,7 @@ done_step
 # Mirrors MODULES in the Makefile (the CI build/test set). Root first: it owns
 # the Temporal server graph and is the largest download by far.
 step "Go module dependencies"
-for dir in . core faults seed simtest export/seam net/fake net/seam net/fakenats \
+for dir in . core faults seed export/seam net/fake net/seam \
   spotlight/runner spotlight/etcd \
   runtime_overlay/check runtime_overlay/audit; do
   printf '    %s\n' "$dir"
@@ -139,15 +139,14 @@ make overlay
 done_step
 
 # --- Python tools -----------------------------------------------------------
-# The Makefile addresses .venv/bin/python for the Streamlit dashboard and the
-# MkDocs site. uv ships with the orb base; skip rather than fail if it is gone.
+# The Makefile addresses .venv/bin/python for the MkDocs site. uv ships with
+# the orb base; skip rather than fail if it is gone.
 step "Python tools (.venv)"
 if command -v uv >/dev/null 2>&1; then
   uv venv --allow-existing .venv
-  uv pip install --python .venv/bin/python \
-    -r dashboard/requirements.txt -r docs/requirements.txt
+  uv pip install --python .venv/bin/python -r docs/requirements.txt
 else
-  echo "    uv is not installed; skipping the dashboard/docs environment" >&2
+  echo "    uv is not installed; skipping the docs environment" >&2
 fi
 done_step
 
@@ -190,8 +189,8 @@ $marker
   generated patch. Never point GOROOT at godst's patched tree.
 - Go module caches and the generated overlay in \`runtime_overlay/patch/\` are already
   populated by \`.agents/setup\`, so \`make overlay\` is fast and keeps the tree clean.
-- \`.venv\` at the repository root holds the dashboard and docs requirements; use it via
-  \`uv run --python .venv/bin/python ...\`, \`make docs\`, or \`make dashboard\`.
+- \`.venv\` at the repository root holds the docs requirements; use it via
+  \`uv run --python .venv/bin/python ...\` or \`make docs\`.
 - \`golangci-lint\` ${lint_version} is on PATH, matching the version CI installs.
 $end_marker
 EOF

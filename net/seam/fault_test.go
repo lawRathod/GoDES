@@ -11,7 +11,6 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/net/fake"
 )
@@ -19,11 +18,7 @@ import (
 func TestDeclaredFaultWindow(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(5, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		reg, ok := Install(sim, Config{
+		reg, ok := Install(Config{
 			Latency: 1,
 			Faults: []Fault{
 				// Everything written between 50 ms and 150 ms is dropped.
@@ -102,18 +97,14 @@ func TestDeclaredFaultWindow(t *testing.T) {
 func TestConfigPolicyWithoutFaultsIsUsed(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(5, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		drop := fake.NewSimpleNetworkPolicy(sim, fake.SimpleNetworkConfig{DropRate: 1.0})
+		drop := fake.NewSimpleNetworkPolicy(5, fake.SimpleNetworkConfig{DropRate: 1.0})
 		// Build does not install, so ask the build itself whether the seam exists. Passing
 		// nil closures clears the hooks and answers the question in one step.
 		if !install(nil, nil) {
 			return // stock build
 		}
 		routed = true
-		world := Build(sim, Config{Policy: drop, Latency: 1})
+		world := Build(Config{Policy: drop, Latency: 1})
 
 		ln, err := world.Listen("sim:policy")
 		if err != nil {
@@ -155,10 +146,6 @@ func TestConfigPolicyWithoutFaultsIsUsed(t *testing.T) {
 func TestScheduleDeclaredFaultBites(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(9, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
 		if !install(nil, nil) {
 			return // stock build
 		}
@@ -171,7 +158,7 @@ func TestScheduleDeclaredFaultBites(t *testing.T) {
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(sim, Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: 1, Schedule: sched})
 		if !ok {
 			t.Fatal("Install reported no seam")
 		}
@@ -228,10 +215,6 @@ func TestScheduleDeclaredFaultBites(t *testing.T) {
 func TestDropDrawFiresOnARealConn(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(9, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
 		if !install(nil, nil) {
 			return // stock build
 		}
@@ -247,7 +230,7 @@ func TestDropDrawFiresOnARealConn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(sim, Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: 1, Schedule: sched})
 		if !ok {
 			t.Fatal("Install reported no seam")
 		}
@@ -320,17 +303,13 @@ func TestDropDrawFiresOnARealConn(t *testing.T) {
 func TestDialRefusalWindow(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(13, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
 		sched, err := faults.New(13, 0, faults.Fault{
 			Site: faults.SiteDial, Kind: faults.Fail, Rate: 1000, Start: 50, End: 150,
 		})
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(sim, Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: 1, Schedule: sched})
 		if !ok {
 			return // stock build: no seam to test
 		}

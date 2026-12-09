@@ -14,13 +14,9 @@ import (
 // TestLinkScopedDelay is the certificate for Fault.FromHost/ToHost: the added delay must apply to ONE direction of ONE link and to nothing else.
 func TestLinkScopedDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(3, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
 		clock := func() core.SimTime { return core.SimTime(time.Since(time.Now()).Milliseconds()) }
 		// Slowed: anything going TO b:1. Everything else keeps the nominal link.
-		pol := Fault{Kind: "delay", DelayMs: 250, ToHost: "b:1"}.policy(sim, clock)
+		pol := Fault{Kind: "delay", DelayMs: 250, ToHost: "b:1"}.policy(3, clock)
 
 		cases := []struct {
 			src, dst string
@@ -44,7 +40,7 @@ func TestLinkScopedDelay(t *testing.T) {
 
 		// End to end through a real conn pair: a message to the scoped destination arrives late, one to a
 		// different destination arrives at once.
-		d := fake.NewFakeDialerWithPolicy(sim, pol)
+		d := fake.NewFakeDialerWithPolicy(pol)
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})

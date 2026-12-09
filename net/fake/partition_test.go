@@ -7,21 +7,16 @@ import (
 	"github.com/lawRathod/GoDES/core"
 )
 
-func newPartTest(t *testing.T) (*core.Simulation, *PartitionPolicy) {
+func newPartTest(t *testing.T) (*core.SimTime, *PartitionPolicy) {
 	t.Helper()
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("NewSimulation: %v", err)
-	}
-	// The policy reads the clock via Now; wire it to sim.Now for the unit
-	// test (the harness uses SimTimeOf for bubble mode).
-	return sim, NewPartitionPolicy(func() core.SimTime { return sim.Now() }, PartitionConfig{StartMs: 100, EndMs: 200})
+	now := core.SimTime(0)
+	return &now, NewPartitionPolicy(func() core.SimTime { return now }, PartitionConfig{StartMs: 100, EndMs: 200})
 }
 
 // TestPartitionWindow: cross-group traffic drops inside the window, flows
 // outside (before and after — recovery).
 func TestPartitionWindow(t *testing.T) {
-	sim, p := newPartTest(t)
+	now, p := newPartTest(t)
 	// Two hosts in opposite groups.
 	a := "worker-1"
 	b := "server-1"
@@ -33,7 +28,7 @@ func TestPartitionWindow(t *testing.T) {
 		t.Fatal("dropped before window start")
 	}
 	// Inside the window: cross-group dropped.
-	sim.Advance(150)
+	*now = 150
 	if !p.ShouldDrop(a, b, nil) {
 		t.Fatal("did not drop cross-group inside window")
 	}
@@ -43,7 +38,7 @@ func TestPartitionWindow(t *testing.T) {
 		t.Fatal("intra-group traffic dropped inside window")
 	}
 	// After the window (recovery): flows again.
-	sim.Advance(100)
+	*now = 250
 	if p.ShouldDrop(a, b, nil) {
 		t.Fatal("still dropping after window end (recovery failed)")
 	}
@@ -51,8 +46,7 @@ func TestPartitionWindow(t *testing.T) {
 
 // TestPartitionOff: no window → never drops (zero draws, byte-identical).
 func TestPartitionOff(t *testing.T) {
-	sim, _ := core.NewSimulation(1, core.FIFOPolicy{})
-	p := NewPartitionPolicy(func() core.SimTime { return sim.Now() }, PartitionConfig{})
+	p := NewPartitionPolicy(func() core.SimTime { return 0 }, PartitionConfig{})
 	if p.ShouldDrop("a", "b", nil) {
 		t.Fatal("off policy dropped a message")
 	}
@@ -60,18 +54,15 @@ func TestPartitionOff(t *testing.T) {
 
 // TestPartitionGroupOverride: an explicit GroupFn splits exactly the peers the caller names, whether or not the address hash would have split them.
 func TestPartitionGroupOverride(t *testing.T) {
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("NewSimulation: %v", err)
-	}
-	now := func() core.SimTime { return sim.Now() }
+	now := core.SimTime(0)
+	clock := func() core.SimTime { return now }
 	clientsFirst := func(host string) int {
 		if len(host) >= 6 && host[:6] == "client" {
 			return 0
 		}
 		return 1
 	}
-	p := NewPartitionPolicy(now, PartitionConfig{
+	p := NewPartitionPolicy(clock, PartitionConfig{
 		StartMs: 100, EndMs: 200, GroupFn: clientsFirst,
 	})
 
@@ -85,14 +76,14 @@ func TestPartitionGroupOverride(t *testing.T) {
 	if p.ShouldDrop(client, server, nil) {
 		t.Fatal("dropped before the window")
 	}
-	sim.Advance(100)
+	now = 100
 	if !p.ShouldDrop(client, server, nil) {
 		t.Fatal("inside the window the named peers were not severed")
 	}
 	if !p.ShouldDrop(server, client, nil) {
 		t.Fatal("the partition is not symmetric")
 	}
-	sim.Advance(100)
+	now = 200
 	if p.ShouldDrop(client, server, nil) {
 		t.Fatal("the partition did not heal after the window")
 	}

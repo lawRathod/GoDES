@@ -34,7 +34,7 @@ type WriteObs struct {
 	// Len is the payload length in bytes.
 	Len int
 	// Queued is the number of deliveries queued behind this write on the
-	// bubble FIFO path; 0 in DES mode.
+	// FIFO delivery path.
 	Queued int
 	TsMs   int64
 	Frame  string

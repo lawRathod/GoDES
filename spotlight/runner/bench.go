@@ -53,7 +53,6 @@ type Verdict struct {
 // Env is the world the runner hands a bench: the run's seed, its clock, and -- when the build has one -- the simulated network.
 type Env struct {
 	Seed int64
-	Sim  *core.Simulation
 	Net  *seam.Registry
 	// Schedule is the run's fault schedule, shared by every plane. Nil when nothing is armed, so a
 	// bench never has to ask whether faults are on: it has no fault code at all.
@@ -453,11 +452,6 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	sched *faults.Schedule, episode RegimeWindow) Record {
 	t.Helper()
 
-	sim, err := core.NewSimulation(runSeed, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("runner: %s: simulation: %v", b.Name, err)
-	}
-
 	var runStart time.Time
 	var (
 		reg    *seam.Registry
@@ -466,11 +460,12 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	)
 	if b.RequiresNet {
 		netObs = newNetObserver(func() int64 { return time.Since(runStart).Milliseconds() })
-		reg, ok = seam.Install(sim, seam.Config{
+		reg, ok = seam.Install(seam.Config{
 			Observer:   netObs,
 			FileCost:   b.FileCost,
 			Schedule:   sched,
 			StreamDrop: b.StreamDrop,
+			Seed:       uint64(runSeed),
 			Clock: func() core.SimTime {
 				return core.SimTime(time.Since(runStart).Milliseconds())
 			},
@@ -550,7 +545,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			}
 		}
 		opts.setPhase("build")
-		s, err := b.Build(bt, Env{Seed: runSeed, Sim: sim, Net: reg, Schedule: sched, RunDir: runDir})
+		s, err := b.Build(bt, Env{Seed: runSeed, Net: reg, Schedule: sched, RunDir: runDir})
 		switch {
 		case err != nil:
 			setupErr = err

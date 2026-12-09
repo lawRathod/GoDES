@@ -58,12 +58,9 @@ out/
 /retry_amp
 /real_amp
 /vector_scan
-# faultlab workloads built at the repo root
-/faultlab-*
 
 # Locally built scenario binaries
 /spotlight/etcd/storyclient
-/k8s/scenarios/temporal-zombie/faultlab-temporal-*
 
 # MkDocs build output
 /site/

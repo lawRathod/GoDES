@@ -1,9 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: faultlab-temporal-deadline-collapse
-  labels:
-    faultlab.dev/scenario: temporal-deadline-collapse
-    # A worker whose pollers stop for D seconds while arrivals continue is an ordinary production
-    # condition (a deploy, a scaling event, a stalled fleet); nothing about the trigger needs the overlay.
-    faultlab.dev/evidence-class: realistic

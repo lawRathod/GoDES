@@ -1,6 +1,0 @@
-apiVersion: v1
-kind: Namespace
-metadata:
-  name: faultlab-etcd-c3
-  labels:
-    faultlab.dev/scenario: etcd-c3

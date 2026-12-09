@@ -211,7 +211,6 @@ func (m *clusterMember) status() *clientv3.StatusResponse {
 
 func runClusterExperiment(t *testing.T) {
 	t.Helper()
-	seed := int64(envInt("DST_SEED", 1))
 	dose := envInt("DST_DOSE", 0)
 	winStart := envInt("DST_START", 500)
 	winEnd := envInt("DST_END", 3500)
@@ -224,12 +223,8 @@ func runClusterExperiment(t *testing.T) {
 	// Three embedded servers in one process: bound the heap so a mistake becomes a slow run rather than
 	// an OOM that takes the developer's VM with it.
 	debug.SetMemoryLimit(2 << 30)
-	sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("sim: %v", err)
-	}
 	start := time.Now()
-	reg, ok := seam.Install(sim, seam.Config{
+	reg, ok := seam.Install(seam.Config{
 		Clock: func() core.SimTime { return core.SimTime(time.Since(start).Milliseconds()) },
 	})
 	if !ok {

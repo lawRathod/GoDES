@@ -12,11 +12,7 @@ import (
 func TestBubblePumpIsSpawnedOncePerConnAndKeepsFIFO(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		before := pumpSpawns.Load()
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
-		d := NewFakeDialer(sim, 0)
+		d := NewFakeDialer(0)
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})
@@ -79,11 +75,7 @@ func TestBubblePumpIsSpawnedOncePerConnAndKeepsFIFO(t *testing.T) {
 // delivery, so this loop cost 99 ms of virtual time and inflated every hop by up to 1 ms.
 func TestBubbleZeroLatencyRoundTripsCostNoVirtualTime(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
-		d := NewFakeDialer(sim, 0)
+		d := NewFakeDialer(0)
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})

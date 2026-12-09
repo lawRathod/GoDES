@@ -9,12 +9,9 @@ toolchain go1.27.4
 
 require (
 	github.com/lawRathod/GoDES/core v0.0.0
-	github.com/lawRathod/GoDES/export/seam v0.0.0
 	github.com/lawRathod/GoDES/faults v0.0.0
 	github.com/lawRathod/GoDES/net/fake v0.0.0
-	github.com/lawRathod/GoDES/seed v0.0.0
 	github.com/lawRathod/GoDES/spotlight/runner v0.0.0
-	github.com/parquet-go/parquet-go v0.30.1
 	go.temporal.io/api v1.63.5
 	go.temporal.io/sdk v1.44.0
 	go.temporal.io/server v1.32.0
@@ -40,7 +37,6 @@ require (
 	github.com/Masterminds/goutils v1.1.1 // indirect
 	github.com/Masterminds/semver/v3 v3.4.0 // indirect
 	github.com/Masterminds/sprig/v3 v3.3.0 // indirect
-	github.com/andybalholm/brotli v1.1.1 // indirect
 	github.com/apache/thrift v0.24.0 // indirect
 	github.com/aws/aws-sdk-go-v2 v1.43.4 // indirect
 	github.com/aws/aws-sdk-go-v2/aws/protocol/eventstream v1.7.16 // indirect
@@ -124,8 +120,9 @@ require (
 	github.com/jmoiron/sqlx v1.4.0 // indirect
 	github.com/josharian/intern v1.0.0 // indirect
 	github.com/json-iterator/go v1.1.12 // indirect
-	github.com/klauspost/compress v1.19.1 // indirect
+	github.com/lawRathod/GoDES/export/seam v0.0.0 // indirect
 	github.com/lawRathod/GoDES/net/seam v0.0.0 // indirect
+	github.com/lawRathod/GoDES/seed v0.0.0 // indirect
 	github.com/lib/pq v1.12.3 // indirect
 	github.com/mailru/easyjson v0.9.2 // indirect
 	github.com/mattn/go-isatty v0.0.21 // indirect
@@ -140,9 +137,6 @@ require (
 	github.com/nexus-rpc/sdk-go v0.6.0 // indirect
 	github.com/olivere/elastic/v7 v7.0.32 // indirect
 	github.com/opentracing/opentracing-go v1.2.0 // indirect
-	github.com/parquet-go/bitpack v1.0.0 // indirect
-	github.com/parquet-go/jsonlite v1.0.0 // indirect
-	github.com/pierrec/lz4/v4 v4.1.21 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
 	github.com/prometheus/client_golang v1.24.1 // indirect
@@ -166,7 +160,6 @@ require (
 	github.com/temporalio/tchannel-go v1.22.1 // indirect
 	github.com/tidwall/btree v1.8.1 // indirect
 	github.com/twmb/murmur3 v1.1.8 // indirect
-	github.com/twpayne/go-geom v1.6.1 // indirect
 	github.com/uber-common/bark v1.3.0 // indirect
 	github.com/uber-go/tally/v4 v4.1.17 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
@@ -236,14 +229,10 @@ replace github.com/lawRathod/GoDES/faults => ./faults
 
 replace github.com/lawRathod/GoDES/spotlight/runner => ./spotlight/runner
 
-replace github.com/lawRathod/GoDES/simtest => ./simtest
+replace github.com/lawRathod/GoDES/seed => ./seed
 
 replace github.com/lawRathod/GoDES/net/fake => ./net/fake
 
 replace github.com/lawRathod/GoDES/net/seam => ./net/seam
-
-replace github.com/lawRathod/GoDES/seed => ./seed
-
-replace github.com/lawRathod/GoDES/net/fakenats => ./net/fakenats
 
 tool github.com/lawRathod/GoDES/cmd/godes

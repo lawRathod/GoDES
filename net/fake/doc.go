@@ -1,2 +1,2 @@
-// Package fake provides a simulated transport layer for deterministic discrete-event simulation.
+// Package fake provides a deterministic simulated transport on the run's clock.
 package fake

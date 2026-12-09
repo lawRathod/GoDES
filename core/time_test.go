@@ -43,22 +43,3 @@ func TestSimTimeSub_MinInt64DoesNotRecurse(t *testing.T) {
 		t.Fatalf("expected max clamp for MinInt64 delta, got %d", got)
 	}
 }
-
-func TestSimTimeMonotonicScheduleGuard(t *testing.T) {
-	sim, err := NewSimulation(1, FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("NewSimulation error: %v", err)
-	}
-
-	sim.ScheduleAt(NewSimTime(5), func(sim *Simulation) {
-		now := sim.Now()
-		if now != NewSimTime(5) {
-			t.Fatalf("expected now=5, got %d", now)
-		}
-	})
-	sim.Run()
-
-	if sim.Now() != NewSimTime(5) {
-		t.Fatalf("expected now to remain at last event time, got %d", sim.Now())
-	}
-}

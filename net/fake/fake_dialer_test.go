@@ -8,16 +8,14 @@ import (
 )
 
 func TestFakeDialerImplementsSignature(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := NewFakeDialer(core.NewSimTime(1))
 
 	fn := dialer.DialContext
 	_ = fn
 }
 
 func TestFakeDialerDialContextCreatesConn(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := NewFakeDialer(core.NewSimTime(1))
 
 	conn, err := dialer.DialContext(context.Background(), "target:1")
 	if err != nil {
@@ -33,7 +31,6 @@ func TestFakeDialerDialContextCreatesConn(t *testing.T) {
 	}
 
 	conn.Write([]byte("ping"))
-	sim.Run()
 
 	buf := make([]byte, 10)
 	n, err := serverConn.Read(buf)
@@ -48,8 +45,7 @@ func TestFakeDialerDialContextCreatesConn(t *testing.T) {
 // TestFakeDialerAcceptRemovesFromRegistry verifies that Accept removes the
 // server-side connection from the registry, so a second Accept returns nil.
 func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 
 	conn, _ := dialer.DialContext(context.Background(), "svc:1")
 	_ = conn
@@ -68,8 +64,7 @@ func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
 // TestFakeDialerDuplicateDialErrors verifies that DialContext returns an
 // error when called twice for the same address before Accept.
 func TestFakeDialerDuplicateDialErrors(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 
 	_, err := dialer.DialContext(context.Background(), "dup:1")
 	if err != nil {
@@ -85,8 +80,7 @@ func TestFakeDialerDuplicateDialErrors(t *testing.T) {
 // TestFakeDialerAcceptReturnsNilForNoDialer verifies that Accept on an
 // address that was never dialed returns nil.
 func TestFakeDialerAcceptReturnsNilForNoDialer(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 
 	srv := dialer.Accept("never:dialed")
 	if srv != nil {
@@ -97,16 +91,14 @@ func TestFakeDialerAcceptReturnsNilForNoDialer(t *testing.T) {
 // TestFakeDialerDeterminism verifies that a given seed produces identical
 // traces across multiple runs.
 func TestFakeDialerDeterminism(t *testing.T) {
-	run := func(seed int64) []string {
-		sim, _ := core.NewSimulation(seed, core.FIFOPolicy{})
-		dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	run := func() []string {
+		dialer := NewFakeDialer(core.NewSimTime(1))
 
 		c1, _ := dialer.DialContext(context.Background(), "a:1")
 		c2, _ := dialer.DialContext(context.Background(), "b:1")
 
 		c1.Write([]byte("m1"))
 		c2.Write([]byte("m2"))
-		sim.Run()
 
 		s1 := dialer.Accept("a:1")
 		s2 := dialer.Accept("b:1")
@@ -120,8 +112,8 @@ func TestFakeDialerDeterminism(t *testing.T) {
 		return results
 	}
 
-	r1 := run(99)
-	r2 := run(99)
+	r1 := run()
+	r2 := run()
 	if r1[0] != r2[0] || r1[1] != r2[1] {
 		t.Fatalf("non-deterministic: %v vs %v", r1, r2)
 	}

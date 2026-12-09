@@ -19,9 +19,7 @@ var _ net.Listener = (*FakeListener)(nil)
 func TestFakeListenerAcceptAfterDial(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := NewFakeDialer(core.NewSimTime(1))
 	listener := dialer.RegisterListener("svc:1")
 
 	if listener.Addr().String() != "svc:1" {
@@ -59,7 +57,6 @@ func TestFakeListenerAcceptAfterDial(t *testing.T) {
 
 	// Verify data flow: client → server
 	client.Write([]byte("hello"))
-	sim.Run()
 
 	buf := make([]byte, 10)
 	n, err := accepted.Read(buf)
@@ -76,9 +73,7 @@ func TestFakeListenerAcceptAfterDial(t *testing.T) {
 func TestFakeListenerCloseUnblocksAccept(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 	listener := dialer.RegisterListener("svc:1")
 
 	acceptDone := make(chan struct{})
@@ -105,9 +100,7 @@ func TestFakeListenerCloseUnblocksAccept(t *testing.T) {
 func TestFakeDialerListenerIntegration(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := NewFakeDialer(core.NewSimTime(1))
 	listener := dialer.RegisterListener("svc:1")
 
 	acceptDone := make(chan net.Conn)
@@ -130,7 +123,6 @@ func TestFakeDialerListenerIntegration(t *testing.T) {
 
 	// Client → Server
 	client.Write([]byte("ping"))
-	sim.Run()
 
 	buf := make([]byte, 10)
 	n, err := server.Read(buf)
@@ -143,7 +135,6 @@ func TestFakeDialerListenerIntegration(t *testing.T) {
 
 	// Server → Client
 	server.Write([]byte("pong"))
-	sim.Run()
 
 	n, err = client.Read(buf)
 	if err != nil {
@@ -157,8 +148,7 @@ func TestFakeDialerListenerIntegration(t *testing.T) {
 // TestFakeDialerListenerNotFound verifies that dialing an address with no
 // registered listener falls back to the legacy registry behavior.
 func TestFakeDialerListenerNotFound(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(1))
+	dialer := NewFakeDialer(core.NewSimTime(1))
 
 	// No listener registered for "legacy:1"
 	client, err := dialer.DialContext(context.TODO(), "legacy:1")
@@ -176,7 +166,6 @@ func TestFakeDialerListenerNotFound(t *testing.T) {
 	}
 
 	client.Write([]byte("legacy"))
-	sim.Run()
 
 	buf := make([]byte, 10)
 	n, err := server.Read(buf)
@@ -190,8 +179,7 @@ func TestFakeDialerListenerNotFound(t *testing.T) {
 
 // TestFakeListenerDoubleClose returns nil on second Close.
 func TestFakeListenerDoubleClose(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 	listener := dialer.RegisterListener("svc:1")
 
 	if err := listener.Close(); err != nil {
@@ -204,8 +192,7 @@ func TestFakeListenerDoubleClose(t *testing.T) {
 
 // TestFakeListenerAcceptAfterClose returns error immediately.
 func TestFakeListenerAcceptAfterClose(t *testing.T) {
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 	listener := dialer.RegisterListener("svc:1")
 
 	listener.Close()
@@ -222,9 +209,7 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 	run := func(seed int64) []string {
 		prev := runtime.GOMAXPROCS(1)
 		defer runtime.GOMAXPROCS(prev)
-
-		sim, _ := core.NewSimulation(seed, core.FIFOPolicy{})
-		dialer := NewFakeDialer(sim, core.NewSimTime(1))
+		dialer := NewFakeDialer(core.NewSimTime(1))
 		listener := dialer.RegisterListener("svc:1")
 
 		acceptDone := make(chan net.Conn)
@@ -239,7 +224,6 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 		server := <-acceptDone
 
 		client.Write([]byte("msg1"))
-		sim.Run()
 
 		buf := make([]byte, 10)
 		n, _ := server.Read(buf)
@@ -259,9 +243,7 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-
-	sim, _ := core.NewSimulation(42, core.FIFOPolicy{})
-	dialer := NewFakeDialer(sim, core.NewSimTime(0))
+	dialer := NewFakeDialer(core.NewSimTime(0))
 	listener := dialer.RegisterListener("svc:1")
 
 	// No Accept goroutine — DialContext succeeds but the server conn sits
@@ -296,11 +278,7 @@ func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 }
 
 func TestListenerAddrIsWhatTheKernelWouldReport(t *testing.T) {
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("new simulation: %v", err)
-	}
-	d := NewFakeDialer(sim, 0)
+	d := NewFakeDialer(0)
 	tcp := d.RegisterListener("127.0.0.1:40000")
 	if _, ok := tcp.Addr().(*net.TCPAddr); !ok {
 		t.Fatalf("an IP:port listener reported %T, want *net.TCPAddr", tcp.Addr())

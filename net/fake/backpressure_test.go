@@ -11,11 +11,7 @@ import (
 
 func TestBubbleWriteBlocksWhenPeerLags(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		d := NewFakeDialer(sim, 0)
+		d := NewFakeDialer(0)
 		// The seam's bubble path: deliveries are virtual timers, which is also what makes the writer's
 		// wait a channel wait rather than an event-loop spin.
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
@@ -88,11 +84,7 @@ func TestBubbleWriteBlocksWhenPeerLags(t *testing.T) {
 // never come. Closing either end releases it with EOF.
 func TestBubbleWriteUnblocksOnClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		d := NewFakeDialer(sim, 0)
+		d := NewFakeDialer(0)
 		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})

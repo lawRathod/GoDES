@@ -42,11 +42,7 @@ func TestWindowPolicy(t *testing.T) {
 	}
 }
 
-func nil2sim(t *testing.T) *core.Simulation {
+func nil2sim(t *testing.T) uint64 {
 	t.Helper()
-	sim, err := core.NewSimulation(1, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("NewSimulation: %v", err)
-	}
-	return sim
+	return 1
 }

@@ -21,7 +21,6 @@ seed. Docs: `docs/` (MkDocs), published index for agents at `llms.txt` / `llms-f
 
 - Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-record out]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
-- A model on the core engine: `go run ./examples/retry-storm`.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
   `go test` compiles no bench and still prints `ok`. `godes bench` adds the tags and the overlay.
 - `-record` is a root directory. Records land at `<root>/<bench>/<arm profile>/<stamp>-s<seed>/record.json`.

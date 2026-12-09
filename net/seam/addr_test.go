@@ -18,11 +18,7 @@ func TestAddrSpaceEphemeralAllocation(t *testing.T) {
 		routed       bool
 	)
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(7, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("new simulation: %v", err)
-		}
-		reg := New(sim, 1)
+		reg := New(1)
 		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})
@@ -103,11 +99,7 @@ func TestAddrSpaceEphemeralAllocation(t *testing.T) {
 }
 
 func TestLoopbackBlockIsSimulatedSpace(t *testing.T) {
-	sim, err := core.NewSimulation(11, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("new simulation: %v", err)
-	}
-	reg := New(sim, 1)
+	reg := New(1)
 	if !reg.Install() {
 		t.Skip("net seam absent: build with -tags dstseam and the overlay")
 	}
@@ -144,11 +136,7 @@ func TestLoopbackBlockIsSimulatedSpace(t *testing.T) {
 }
 
 func TestBypassReport(t *testing.T) {
-	sim, err := core.NewSimulation(12, core.FIFOPolicy{})
-	if err != nil {
-		t.Fatalf("new simulation: %v", err)
-	}
-	reg := New(sim, 1)
+	reg := New(1)
 	if !reg.Install() {
 		t.Skip("net seam absent: build with -tags dstseam and the overlay")
 	}

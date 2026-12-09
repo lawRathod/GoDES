@@ -134,12 +134,8 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 	wallStart := time.Now()
 
 	synctest.Test(t, func(t *testing.T) {
-		sim, err := core.NewSimulation(seed, core.FIFOPolicy{})
-		if err != nil {
-			t.Fatalf("sim: %v", err)
-		}
 		start := time.Now() // VIRTUAL from here on
-		reg, ok := seam.Install(sim, seam.Config{
+		reg, ok := seam.Install(seam.Config{
 			Clock: func() core.SimTime { return core.SimTime(time.Since(start).Milliseconds()) },
 		})
 		if !ok {

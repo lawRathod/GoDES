@@ -34,7 +34,6 @@ type FakeConn struct {
 	pumpWake      chan struct{}
 	pumpStop      chan struct{}
 	mu            sync.Mutex
-	sim           *core.Simulation
 	localAddr     FakeAddr
 	remoteAddr    FakeAddr
 	readBuf       bytes.Buffer
@@ -48,8 +47,6 @@ type FakeConn struct {
 
 	readDeadline  time.Time // zero = no read deadline
 	writeDeadline time.Time // zero = no write deadline
-
-	readDeadlineTick int64
 
 	observer TransportObserver
 	// writeSeq is the per-connection monotonic write counter, incremented
@@ -71,24 +68,22 @@ type streamSlot struct {
 
 // NewFakeConnPair creates two connected FakeConns.  Data written to one
 // becomes readable on the other after latency ticks of simulation time.
-func NewFakeConnPair(sim *core.Simulation, localA, localB string, latency core.SimTime) (*FakeConn, *FakeConn) {
+func NewFakeConnPair(localA, localB string, latency core.SimTime) (*FakeConn, *FakeConn) {
 	a := &FakeConn{
-		sim:              sim,
-		localAddr:        NewFakeAddr(localA),
-		remoteAddr:       NewFakeAddr(localB),
-		readCh:           make(chan struct{}, 1),
-		writeCh:          make(chan struct{}, 1),
-		latency:          latency,
-		readDeadlineTick: -1,
+		deliver:    bubbleDeliver,
+		localAddr:  NewFakeAddr(localA),
+		remoteAddr: NewFakeAddr(localB),
+		readCh:     make(chan struct{}, 1),
+		writeCh:    make(chan struct{}, 1),
+		latency:    latency,
 	}
 	b := &FakeConn{
-		sim:              sim,
-		localAddr:        NewFakeAddr(localB),
-		remoteAddr:       NewFakeAddr(localA),
-		readCh:           make(chan struct{}, 1),
-		writeCh:          make(chan struct{}, 1),
-		latency:          latency,
-		readDeadlineTick: -1,
+		deliver:    bubbleDeliver,
+		localAddr:  NewFakeAddr(localB),
+		remoteAddr: NewFakeAddr(localA),
+		readCh:     make(chan struct{}, 1),
+		writeCh:    make(chan struct{}, 1),
+		latency:    latency,
 	}
 	a.peer = b
 	b.peer = a
@@ -96,23 +91,22 @@ func NewFakeConnPair(sim *core.Simulation, localA, localB string, latency core.S
 }
 
 // newFakeConnWithPolicy creates a single FakeConn with a NetworkPolicy.
-func newFakeConnWithPolicy(sim *core.Simulation, local, remote string, policy NetworkPolicy) *FakeConn {
+func newFakeConnWithPolicy(local, remote string, policy NetworkPolicy) *FakeConn {
 	return &FakeConn{
-		sim:              sim,
-		localAddr:        NewFakeAddr(local),
-		remoteAddr:       NewFakeAddr(remote),
-		readCh:           make(chan struct{}, 1),
-		writeCh:          make(chan struct{}, 1),
-		policy:           policy,
-		readDeadlineTick: -1,
+		deliver:    bubbleDeliver,
+		localAddr:  NewFakeAddr(local),
+		remoteAddr: NewFakeAddr(remote),
+		readCh:     make(chan struct{}, 1),
+		writeCh:    make(chan struct{}, 1),
+		policy:     policy,
 	}
 }
 
 // NewFakeConnPairWithPolicy creates a pair of connected FakeConns that
 // use a NetworkPolicy for delivery decisions (delay, drop, etc.).
-func NewFakeConnPairWithPolicy(sim *core.Simulation, localA, localB string, policy NetworkPolicy) (*FakeConn, *FakeConn) {
-	a := newFakeConnWithPolicy(sim, localA, localB, policy)
-	b := newFakeConnWithPolicy(sim, localB, localA, policy)
+func NewFakeConnPairWithPolicy(localA, localB string, policy NetworkPolicy) (*FakeConn, *FakeConn) {
+	a := newFakeConnWithPolicy(localA, localB, policy)
+	b := newFakeConnWithPolicy(localB, localA, policy)
 	a.peer = b
 	b.peer = a
 	return a, b
@@ -188,63 +182,24 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 	if c.policy != nil {
 		delay = 0 // policy decides timing at delivery
 	}
-	if c.deliver != nil {
-		// FIFO: preserve write order (the bubble fires same-deadline timers
-		// in non-creation order, corrupting the HTTP/2 handshake).
-		c.deliverMu.Lock()
-		queued = len(c.deliverQueue)
-		c.deliverQueue = append(c.deliverQueue, func() {
-			if c.policy == nil {
-				c.deliverInOrder(delay, func() {
-					atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
-					c.peer.deliverData(data)
-				})
-				return
-			}
-			src := c.localAddr.String()
-			dst := c.remoteAddr.String()
-			if c.policy.ShouldDrop(src, dst, data) {
-				c.notifyDrop(src, dst, len(data))
-				atomic.AddInt64(&c.inflightBytes, -int64(len(data))) // dropped: the window frees up
-				c.signalPeerWritable()
-				if c.streamDrop {
-					c.tearDown()
-				}
-				return // dropped
-			}
-			lat := c.policy.Latency(src, dst, data)
-			if lat > 0 {
-				c.notifyLatency(src, dst, lat)
-			}
-			c.deliverInOrder(lat, func() {
-				atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
-				c.deliverMaybeDuplicate(data, src, dst)
-			})
-		})
-		c.ensurePumpLocked()
-		if c.pumpStarted {
-			select {
-			case c.pumpWake <- struct{}{}:
-			default:
-			}
-		} else {
-			c.pumpStarted = true
-			pumpSpawns.Add(1)
-			go c.bubbleDeliverLoop()
-		}
-		c.deliverMu.Unlock()
-		return queued
-	}
-	c.sim.ScheduleIn(delay.Int64(), func(s *core.Simulation) {
-		atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
+	// FIFO: preserve write order (timers with the same deadline fire in
+	// non-creation order, corrupting the HTTP/2 handshake).
+	c.deliverMu.Lock()
+	queued = len(c.deliverQueue)
+	c.deliverQueue = append(c.deliverQueue, func() {
 		if c.policy == nil {
-			c.peer.deliverData(data)
+			c.deliverInOrder(delay, func() {
+				atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
+				c.peer.deliverData(data)
+			})
 			return
 		}
 		src := c.localAddr.String()
 		dst := c.remoteAddr.String()
 		if c.policy.ShouldDrop(src, dst, data) {
 			c.notifyDrop(src, dst, len(data))
+			atomic.AddInt64(&c.inflightBytes, -int64(len(data))) // dropped: the window frees up
+			c.signalPeerWritable()
 			if c.streamDrop {
 				c.tearDown()
 			}
@@ -254,9 +209,24 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 		if lat > 0 {
 			c.notifyLatency(src, dst, lat)
 		}
-		c.deliverInOrder(lat, func() { c.deliverMaybeDuplicate(data, src, dst) })
+		c.deliverInOrder(lat, func() {
+			atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
+			c.deliverMaybeDuplicate(data, src, dst)
+		})
 	})
-	return 0
+	c.ensurePumpLocked()
+	if c.pumpStarted {
+		select {
+		case c.pumpWake <- struct{}{}:
+		default:
+		}
+	} else {
+		c.pumpStarted = true
+		pumpSpawns.Add(1)
+		go c.bubbleDeliverLoop()
+	}
+	c.deliverMu.Unlock()
+	return queued
 }
 
 // deliverInOrder hands one message to this connection's delivery primitive and guarantees the peer sees writes in the order they were written.
@@ -284,11 +254,7 @@ func (c *FakeConn) deliverInOrder(lat core.SimTime, fn func()) {
 			f()
 		}
 	}
-	if c.deliver != nil {
-		c.deliver(lat, arrive)
-		return
-	}
-	c.sim.ScheduleIn(lat.Int64(), func(*core.Simulation) { arrive() })
+	c.deliver(lat, arrive)
 }
 
 // tearDown closes BOTH ends of the connection: a stream that lost bytes cannot be resumed, and the only thing a peer can do with it is start over.
@@ -338,19 +304,13 @@ func (c *FakeConn) notifyObserver(seq uint64, payload []byte, queued int) {
 	if c.observer == nil {
 		return
 	}
-	var ts int64
-	if c.deliver != nil {
-		ts = time.Now().UnixMilli()
-	} else {
-		ts = c.sim.Now().Int64()
-	}
 	c.observer.OnWrite(WriteObs{
 		Conn:    c.localAddr.String(),
 		Peer:    c.remoteAddr.String(),
 		ConnSeq: seq,
 		Len:     len(payload),
 		Queued:  queued,
-		TsMs:    ts,
+		TsMs:    time.Now().UnixMilli(),
 		Frame:   sniffFrame(payload),
 	})
 }
@@ -457,7 +417,7 @@ func (c *FakeConn) Close() error {
 	return nil
 }
 
-// deliverData is called from a scheduled DES event. It appends data to
+// deliverData is called when a delivery fires. It appends data to
 // the read buffer and signals any blocked reader via readCh.
 func (c *FakeConn) deliverData(data []byte) {
 	c.mu.Lock()
@@ -487,21 +447,7 @@ func (c *FakeConn) SetDeadline(t time.Time) error {
 func (c *FakeConn) SetReadDeadline(t time.Time) error {
 	c.mu.Lock()
 	c.readDeadline = t
-	past := false
-	if c.deliver == nil {
-		c.readDeadlineTick = -1
-		if !t.IsZero() {
-			remaining := time.Until(t).Milliseconds()
-			if remaining < 0 {
-				remaining = 0
-			}
-			c.readDeadlineTick = c.sim.Now().Int64() + remaining
-			past = c.readDeadlineTick <= c.sim.Now().Int64()
-		}
-	} else {
-		c.readDeadlineTick = -1
-		past = !t.IsZero() && time.Now().After(t)
-	}
+	past := !t.IsZero() && time.Now().After(t)
 	c.mu.Unlock()
 	if past {
 		c.signalWakeup()
@@ -514,23 +460,12 @@ func (c *FakeConn) SetReadDeadline(t time.Time) error {
 }
 
 func (c *FakeConn) armDeadlineWakeup(t time.Time) {
-	wake := func() { c.wakeExpiredReader(t) }
-	if c.deliver != nil {
-		remaining := time.Until(t)
-		if remaining <= 0 {
-			c.signalWakeup()
-			return
-		}
-		time.AfterFunc(remaining, wake)
+	remaining := time.Until(t)
+	if remaining <= 0 {
+		c.signalWakeup()
 		return
 	}
-	c.mu.Lock()
-	tick := c.readDeadlineTick
-	c.mu.Unlock()
-	if tick < 0 {
-		return
-	}
-	c.sim.ScheduleAt(core.NewSimTime(tick), func(*core.Simulation) { wake() })
+	time.AfterFunc(remaining, func() { c.wakeExpiredReader(t) })
 }
 
 // wakeExpiredReader signals a blocked reader when an armed deadline fires.
@@ -577,7 +512,7 @@ func (c *FakeConn) signalPeerWritable() {
 const socketBufferBytes = 256 << 10
 
 func (c *FakeConn) sendWindow() int64 {
-	if c.peer == nil || c.deliver == nil {
+	if c.peer == nil {
 		return math.MaxInt64
 	}
 	c.peer.mu.Lock()
@@ -646,12 +581,6 @@ func (c *FakeConn) closedEither() bool {
 
 // checkReadDeadline returns ErrDeadlineExceeded if a read deadline is set and has expired.
 func (c *FakeConn) checkReadDeadline() error {
-	if c.deliver == nil {
-		if c.readDeadlineTick >= 0 && c.sim.Now().Int64() >= c.readDeadlineTick {
-			return ErrDeadlineExceeded
-		}
-		return nil
-	}
 	if !c.readDeadline.IsZero() && !time.Now().Before(c.readDeadline) {
 		return ErrDeadlineExceeded
 	}

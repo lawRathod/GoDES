@@ -22,9 +22,8 @@ const (
 	ephemeralTop  = 60000
 )
 
-// Registry maps simulated addresses onto DES-backed endpoints and holds the two closures the runtime net seam calls.
+// Registry maps simulated addresses onto transport endpoints and holds the two closures the runtime net seam calls.
 type Registry struct {
-	sim    *core.Simulation
 	dialer *fake.FakeDialer
 
 	mu        sync.Mutex
@@ -42,28 +41,20 @@ type Registry struct {
 	fio fileCostState
 }
 
-// New builds a registry over sim with a constant one-way delay in milliseconds.
-func New(sim *core.Simulation, latency core.SimTime) *Registry {
-	if sim == nil {
-		panic("seam.New: nil simulation")
-	}
+// New builds a registry with a constant one-way delay in milliseconds.
+func New(latency core.SimTime) *Registry {
 	return &Registry{
-		sim:    sim,
-		dialer: fake.NewFakeDialer(sim, latency),
+		dialer: fake.NewFakeDialer(latency),
 		hosts:  map[string]struct{}{},
 		addrs:  map[string]struct{}{},
 	}
 }
 
-// NewWithPolicy builds a registry over sim with an explicit network policy, which
+// NewWithPolicy builds a registry with an explicit network policy, which
 // is where drops, jitter and partitions come from.
-func NewWithPolicy(sim *core.Simulation, policy fake.NetworkPolicy) *Registry {
-	if sim == nil {
-		panic("seam.NewWithPolicy: nil simulation")
-	}
+func NewWithPolicy(policy fake.NetworkPolicy) *Registry {
 	return &Registry{
-		sim:    sim,
-		dialer: fake.NewFakeDialerWithPolicy(sim, policy),
+		dialer: fake.NewFakeDialerWithPolicy(policy),
 		hosts:  map[string]struct{}{},
 		addrs:  map[string]struct{}{},
 	}
@@ -92,10 +83,7 @@ func (r *Registry) initMaps() {
 	}
 }
 
-// Sim returns the simulation this registry delivers into.
-func (r *Registry) Sim() *core.Simulation { return r.sim }
-
-// SetDelivery installs the primitive that realizes a message's DES delay.
+// SetDelivery installs the primitive that realizes a message's delay.
 func (r *Registry) SetDelivery(fn func(delay core.SimTime, deliver func())) {
 	r.dialer.SetBubbleDelivery(fn)
 }
@@ -317,6 +305,9 @@ type Config struct {
 	FileCost   FileCost
 	StreamDrop bool
 	Deliver    func(delay core.SimTime, deliver func())
+	// Seed is the run seed for the draws a transport policy makes. It only
+	// matters for the legacy Faults list; the fault Schedule draws by hash.
+	Seed uint64
 }
 
 // bubbleDeliver is the default delivery: the program's own clock.
@@ -324,23 +315,23 @@ func bubbleDeliver(delay core.SimTime, deliver func()) {
 	time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 }
 
-func Install(sim *core.Simulation, cfg Config) (*Registry, bool) {
-	r := Build(sim, cfg)
+func Install(cfg Config) (*Registry, bool) {
+	r := Build(cfg)
 	if !r.Install() {
 		return r, false
 	}
 	return r, true
 }
 
-func Build(sim *core.Simulation, cfg Config) *Registry {
+func Build(cfg Config) *Registry {
 	var r *Registry
-	if pol := policyFor(sim, cfg); pol != nil {
+	if pol := policyFor(cfg); pol != nil {
 		if pw, ok := pol.(interface{ PrewarmRNGs() }); ok {
 			pw.PrewarmRNGs() // deterministic substream order
 		}
-		r = NewWithPolicy(sim, pol)
+		r = NewWithPolicy(pol)
 	} else {
-		r = New(sim, cfg.Latency)
+		r = New(cfg.Latency)
 	}
 	if cfg.FileCost != nil {
 		// The charge is a POLICY: nothing here has a default cost, so an undeclared bench runs with
@@ -398,7 +389,7 @@ type Fault struct {
 }
 
 // policy builds the policy the dialer will use: the base latency, plus one windowed policy per declared fault.
-func (f Fault) policy(sim *core.Simulation, clock func() core.SimTime) fake.NetworkPolicy {
+func (f Fault) policy(seed uint64, clock func() core.SimTime) fake.NetworkPolicy {
 	var inner fake.NetworkPolicy
 	switch f.Kind {
 	case "delay":
@@ -407,13 +398,13 @@ func (f Fault) policy(sim *core.Simulation, clock func() core.SimTime) fake.Netw
 				from: f.FromHost, to: f.ToHost, delay: f.DelayMs,
 			}
 		} else {
-			inner = fake.NewSimpleNetworkPolicy(sim, fake.SimpleNetworkConfig{Latency: f.DelayMs})
+			inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{Latency: f.DelayMs})
 		}
 	case "jitter":
-		inner = fake.NewSimpleNetworkPolicy(sim, fake.SimpleNetworkConfig{
+		inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{
 			Latency: f.DelayMs, LatencyJitter: f.JitterMs, DropRate: f.DropRate})
 	case "drop":
-		inner = fake.NewSimpleNetworkPolicy(sim, fake.SimpleNetworkConfig{DropRate: f.DropRate})
+		inner = fake.NewSimpleNetworkPolicy(seed, fake.SimpleNetworkConfig{DropRate: f.DropRate})
 	case "partition":
 		inner = fake.NewPartitionPolicy(clock, fake.PartitionConfig{
 			StartMs: f.FromMs.Int64(), EndMs: f.UntilMs.Int64(), GroupFn: f.GroupFn})
@@ -457,7 +448,7 @@ func defaultClock() func() core.SimTime {
 	}
 }
 
-func policyFor(sim *core.Simulation, cfg Config) fake.NetworkPolicy {
+func policyFor(cfg Config) fake.NetworkPolicy {
 	if len(cfg.Faults) == 0 && cfg.Schedule == nil {
 		return cfg.Policy
 	}
@@ -471,14 +462,14 @@ func policyFor(sim *core.Simulation, cfg Config) fake.NetworkPolicy {
 	}
 	members := []fake.NetworkPolicy{}
 	if cfg.Latency > 0 {
-		members = append(members, fake.NewSimpleNetworkPolicy(sim,
+		members = append(members, fake.NewSimpleNetworkPolicy(cfg.Seed,
 			fake.SimpleNetworkConfig{Latency: cfg.Latency}))
 	}
 	if cfg.Policy != nil {
 		members = append(members, cfg.Policy)
 	}
 	for _, f := range cfg.Faults {
-		members = append(members, f.policy(sim, clock))
+		members = append(members, f.policy(cfg.Seed, clock))
 	}
 	if sp := newSchedulePolicy(cfg); sp != nil {
 		members = append(members, sp)

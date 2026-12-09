@@ -4,7 +4,6 @@ import (
 	"encoding/binary"
 	"hash/fnv"
 	"math/rand/v2"
-	"sync"
 )
 
 // RNG defines deterministic random primitives used by the engine.
@@ -35,30 +34,6 @@ func (s *stdlibRNG) Int64N(n int64) int64 {
 
 func (s *stdlibRNG) Float64() float64 {
 	return s.r.Float64()
-}
-
-// lockedRNG serializes draws through the simulation mutex — race-free.
-type lockedRNG struct {
-	mu    *sync.Mutex
-	inner RNG
-}
-
-func (l *lockedRNG) Uint64() uint64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.inner.Uint64()
-}
-
-func (l *lockedRNG) Int64N(n int64) int64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.inner.Int64N(n)
-}
-
-func (l *lockedRNG) Float64() float64 {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.inner.Float64()
 }
 
 func deriveSubstreamSeed(root uint64, name string) uint64 {
