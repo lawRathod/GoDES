@@ -1,0 +1,33 @@
+{
+  "note": "T1 at a 16 MiB quota: the brief-02 ladder (the old experiments/metastable/brief02.sh and cell2.sh). Reproduce with: go tool godes sweep -spec bench/etcd/experiments/metastable/t1-16mib.json",
+  "record": "out/metastable-t1-16mib",
+  "benches": ["etcd"],
+  "profiles": ["quiet"],
+  "seeds": "1-20",
+  "run": "^TestMetastable$",
+  "cell_timeout": "700s",
+  "pinfile": ["bench/etcd/pins/metastable-t1-16mib.pins"],
+  "env": {
+    "GODES_EXPERIMENT": "metastable-bench",
+    "DST_WORKERS": "8",
+    "DST_AUTOCOMPACT": "2s"
+  },
+  "shapes": [
+    {"name": "r10-sync-cap0-burst5000", "pins": ["rate=10", "arm=sync", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r10-drop-cap0-burst5000", "pins": ["rate=10", "arm=drop", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r10-sync-cap100-burst5000", "pins": ["rate=10", "arm=sync", "queue_cap=100", "burst_writes=5000"]},
+    {"name": "r10-sync-cap0-burst0", "pins": ["rate=10", "arm=sync", "queue_cap=0", "burst_writes=0"]},
+    {"name": "r20-sync-cap0-burst5000", "pins": ["rate=20", "arm=sync", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r20-drop-cap0-burst5000", "pins": ["rate=20", "arm=drop", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r20-sync-cap100-burst5000", "pins": ["rate=20", "arm=sync", "queue_cap=100", "burst_writes=5000"]},
+    {"name": "r20-sync-cap0-burst0", "pins": ["rate=20", "arm=sync", "queue_cap=0", "burst_writes=0"]},
+    {"name": "r30-sync-cap0-burst5000", "pins": ["rate=30", "arm=sync", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r30-drop-cap0-burst5000", "pins": ["rate=30", "arm=drop", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r30-sync-cap100-burst5000", "pins": ["rate=30", "arm=sync", "queue_cap=100", "burst_writes=5000"]},
+    {"name": "r30-sync-cap0-burst0", "pins": ["rate=30", "arm=sync", "queue_cap=0", "burst_writes=0"]},
+    {"name": "r36-sync-cap0-burst5000", "pins": ["rate=36", "arm=sync", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r36-drop-cap0-burst5000", "pins": ["rate=36", "arm=drop", "queue_cap=0", "burst_writes=5000"]},
+    {"name": "r36-sync-cap100-burst5000", "pins": ["rate=36", "arm=sync", "queue_cap=100", "burst_writes=5000"]},
+    {"name": "r36-sync-cap0-burst0", "pins": ["rate=36", "arm=sync", "queue_cap=0", "burst_writes=0"]}
+  ]
+}

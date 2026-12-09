@@ -7,7 +7,7 @@ GOFMT    ?= gofmt
 export GOTOOLCHAIN ?= local
 
 .PHONY: all
-all: overlay check-toolchains check-format lint lint-modules build vet test-all vet-modules bench-modules
+all: overlay check-toolchains check-scripts check-format lint lint-modules build vet test-all vet-modules bench-modules
 
 # Generated from the installed GOROOT for the Go releases in
 # runtime_overlay/mkpatch.py (SUPPORTED_GO: go1.27.4 primary, go1.27.3 also
@@ -33,6 +33,17 @@ overlay-selftest:
 .PHONY: check-toolchains
 check-toolchains:
 	python3 runtime_overlay/mkpatch.py --check-repo
+
+# One CLI: shell and Python scripts live only under runtime_overlay (the
+# overlay generator and its checks). Everything users run is `go tool godes`.
+.PHONY: check-scripts
+check-scripts:
+	@stray=$$(git ls-files '*.sh' '*.py' | grep -v '^runtime_overlay/' || true); \
+	if [ -n "$$stray" ]; then \
+		echo 1>&2 "Scripts outside runtime_overlay (move the behaviour into cmd/godes):"; \
+		echo "$$stray" 1>&2; \
+		exit 1; \
+	fi
 
 # Contract suite for the overlay: each test asserts the observable result a
 # recipe exists for. A missing contract is a failure (TestMain checks the
@@ -184,28 +195,28 @@ docs-build: docs-deps
 docs-api:
 	go run golang.org/x/pkgsite/cmd/pkgsite@latest -open
 
-.PHONY: bench bench-list bench-check bench-build sweep report
+.PHONY: bench bench-list bench-check bench-build bench-determinism sweep record-check
 bench:
 	go tool godes bench run $(BENCH) $(ARGS)
 
 # The table `make bench` addresses. Read from cmd/godes, not from a copy of it: --list exists so nothing
 # else keeps per-bench facts that can go stale. JSON for a driver, this for a human.
 bench-list:
-	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s "$$(printf '\t')"
+	@go tool godes bench list
 
 bench-check:
-	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(./scripts/bench_check.sh 2>&1 >/dev/null | sed -n 's/^known benches: //p')"; exit 2; }
+	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(go tool godes bench list | awk 'NR>1 && NF==5 {print $$1}' | paste -sd' ' -)"; exit 2; }
 	@go tool godes bench check $(BENCH) $(ARGS)
 
 bench-build:
-	./scripts/bench_build.sh $(ARGS)
+	go tool godes bench build $(BENCH) $(ARGS)
+
+bench-determinism:
+	@[ -n "$(BENCH)" ] || { echo 'make bench-determinism: BENCH is required, e.g. make bench-determinism BENCH=./examples/workerpool'; exit 2; }
+	go tool godes bench determinism $(BENCH) $(ARGS)
 
 sweep:
-	python3 scripts/sweep.py $(ARGS)
+	go tool godes sweep $(ARGS)
 
-report:
-	python3 scripts/report.py $(ARGS)
-
-.PHONY: corpus
-corpus:
-	python3 scripts/corpus.py --roots $(or $(ROOTS),out) --out out/corpus
+record-check:
+	go tool godes record check $(or $(ROOT),out) $(ARGS)

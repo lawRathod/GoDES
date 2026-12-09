@@ -1,0 +1,19 @@
+{
+  "note": "The retry-discipline recovery experiment (the old experiments/recovery/storm.sh). The storm.sh driver it called no longer existed in the tree; this spec runs the recovery bench that replaced it. Reproduce with: go tool godes sweep -spec bench/etcd/experiments/recovery/storm.json",
+  "record": "out/recovery-storm",
+  "benches": ["etcd"],
+  "profiles": ["quiet"],
+  "seeds": "1",
+  "run": "^TestRecovery$",
+  "cell_timeout": "700s",
+  "env": {
+    "GODES_EXPERIMENT": "recovery-bench",
+    "DST_WORKERS": "8",
+    "DST_QUEUE": "2000"
+  },
+  "shapes": [
+    {"name": "sync", "env": {"DST_STORM_RETRY": "sync"}},
+    {"name": "backoff", "env": {"DST_STORM_RETRY": "backoff"}},
+    {"name": "jitter", "env": {"DST_STORM_RETRY": "jitter"}}
+  ]
+}

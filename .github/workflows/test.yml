@@ -61,6 +61,11 @@ jobs:
       - name: Toolchain policy
         run: make check-toolchains
 
+      # Shell and Python scripts live only under runtime_overlay; every user
+      # command is a `go tool godes` subcommand.
+      - name: No scripts outside runtime_overlay
+        run: make check-scripts
+
       - name: Overlay
         run: make overlay
 
