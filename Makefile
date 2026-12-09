@@ -191,7 +191,7 @@ bench:
 # The table `make bench` addresses. Read from cmd/godes, not from a copy of it: --list exists so nothing
 # else keeps per-bench facts that can go stale. JSON for a driver, this for a human.
 bench-list:
-	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s $$'\t'
+	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s "$$(printf '\t')"
 
 bench-check:
 	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(./scripts/bench_check.sh 2>&1 >/dev/null | sed -n 's/^known benches: //p')"; exit 2; }
