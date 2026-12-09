@@ -122,6 +122,19 @@ func CheckRecordTree(root string) (RecordAudit, error) {
 	return audit, nil
 }
 
+// CheckRecordFile classifies one record file exactly as CheckRecordTree does.
+// The kind is "" for a complete row; a caller that treats known debt as
+// acceptable (godes record check without --strict) can accept RecordUnitsDebt
+// and reject the rest.
+func CheckRecordFile(path string) (RecordFindingKind, string, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", err
+	}
+	kind, detail, _ := checkRecordBytes(b)
+	return kind, detail, nil
+}
+
 func (a *RecordAudit) fail(path, detail string) {
 	a.Failed++
 	a.Findings = append(a.Findings, RecordFinding{Path: path, Kind: RecordFailed, Detail: detail})

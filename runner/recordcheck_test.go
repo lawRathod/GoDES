@@ -95,6 +95,22 @@ func TestCheckRecordTreeRequiresADirectory(t *testing.T) {
 	}
 }
 
+// TestCheckRecordFileMatchesTheTree gives the sweep a single-file check with
+// the same classes as the tree audit.
+func TestCheckRecordFileMatchesTheTree(t *testing.T) {
+	root := t.TempDir()
+	good := writeRecord(t, root, "good/record.json", goodCheckRecord)
+	kind, _, err := CheckRecordFile(good)
+	if err != nil || kind != "" {
+		t.Fatalf("CheckRecordFile(good) = %q, %v; want a complete row", kind, err)
+	}
+	bad := writeRecord(t, root, "bad/record.json", `{"outcome":"ran"}`)
+	kind, detail, err := CheckRecordFile(bad)
+	if err != nil || kind != RecordFailed || !strings.Contains(detail, "no checks") {
+		t.Fatalf("CheckRecordFile(bad) = %q, %q, %v; want the missing-checks failure", kind, detail, err)
+	}
+}
+
 // TestCheckRecordTreeCleanTreeHasNoFindings is the positive direction: a tree
 // of complete rows is clean, so the gate can be turned on.
 func TestCheckRecordTreeCleanTreeHasNoFindings(t *testing.T) {

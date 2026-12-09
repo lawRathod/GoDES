@@ -103,6 +103,11 @@ type Bench[S any] struct {
 
 const defaultSettle = 5 * time.Millisecond
 
+// armsEnv turns a bench into a listing of the arms the runner would run for
+// the resolved profile. The sweep uses it to decide whether a cell is complete
+// without running the cell again.
+const armsEnv = "DSTARMS"
+
 // Run drives one bench over its seeds and reports each run. It is the whole of a bench's entry
 // point: a test function that calls it has no lifecycle left to get wrong.
 func Run[S any](t *testing.T, b Bench[S]) {
@@ -116,6 +121,10 @@ func Run[S any](t *testing.T, b Bench[S]) {
 			seed = s[0]
 		}
 		fmt.Print(PinsHelp(b.Name, b.World(seed)))
+		return
+	}
+	if os.Getenv(armsEnv) != "" {
+		listArms(t, b)
 		return
 	}
 	if spec := worldsSpec(); spec != "" {
@@ -157,6 +166,51 @@ func seedsOf[S any](b Bench[S]) []int64 {
 		return []int64{seed.Default(0)}
 	}
 	return b.Seeds
+}
+
+// listArms is the -arms listing: it resolves the profile and schedule exactly
+// as runSeed does, then prints the arm names without building anything.
+func listArms[S any](t *testing.T, b Bench[S]) {
+	t.Helper()
+	profile, err := profileFor(b)
+	if err != nil {
+		t.Fatalf("runner: %s: %v", b.Name, err)
+	}
+	runSeed := int64(1)
+	if seeds := seedsOf(b); len(seeds) > 0 {
+		runSeed = seeds[0]
+	}
+	sched, err := scheduleFor(runSeed, profile)
+	if err != nil {
+		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
+	}
+	fmt.Printf("ARMS %s profile=%s arms=%s\n", b.Name, profile, strings.Join(expectedArms(b, sched), ","))
+}
+
+// expectedArms is the arm set runSeed will produce for this schedule. Keep it
+// in step with Run: it is what a sweep trusts when it decides a cell is done.
+func expectedArms[S any](b Bench[S], sched *faults.Schedule) []string {
+	quiet := sched == nil
+	if b.OneBubblePerProcess {
+		if quiet {
+			return []string{"quiet"}
+		}
+		return []string{"armed"}
+	}
+	arms := []string{"quiet"}
+	if !quiet {
+		arms = []string{"armed", "control"}
+	}
+	if b.Determinism {
+		if ok, _ := determinismClaimable(); ok {
+			if quiet {
+				arms = append(arms, "quiet-again")
+			} else {
+				arms = append(arms, "control-again")
+			}
+		}
+	}
+	return arms
 }
 
 // profileFor resolves the fault profile: the environment wins, then the bench's flag, then quiet.
