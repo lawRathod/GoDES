@@ -96,6 +96,12 @@ func dstNodeSet(index uint32) uint32
 //go:linkname dstNodeGet runtime.dstNodeGet
 func dstNodeGet() uint32
 
+// Node identity: the fixed OS and runtime values a node reports through
+// package os, os/user, time and runtime.NumCPU.
+//
+//go:linkname dstNodeIdentitySet runtime.dstNodeIdentitySet
+func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, zoneOffset int32)
+
 //go:linkname dstDelayTotalN runtime.dstDelayTotalN
 func dstDelayTotalN() uint64
 

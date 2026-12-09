@@ -194,6 +194,26 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractTraceEvents"},
 	},
 	{
+		Recipe:    "hooks/os/sys.hook:6",
+		Behaviour: "os.Hostname returns the calling goroutine's declared node hostname instead of the host's /proc/sys/kernel/hostname (or the platform's uname fallback).",
+		Tests:     []string{"TestContractNodeHostname", "TestContractNodeIdentityAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/os/user/lookup.hook:7",
+		Behaviour: "os/user.Current, and LookupId of the current uid, return the node's fixed user; the common wrapper sits above both the cgo and pure-Go lookups.",
+		Tests:     []string{"TestContractNodeUser", "TestContractNodeIdentityAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/runtime/debug.hook:6",
+		Behaviour: "runtime.NumCPU returns the node's declared CPU count instead of the host's startup count, without changing the default GOMAXPROCS.",
+		Tests:     []string{"TestContractNodeNumCPU", "TestContractNodeIdentityAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/time/zoneinfo.hook:7",
+		Behaviour: "time.Local resolves to the node's fixed zone inside a bubble, so a host TZ or /etc/localtime is ignored.",
+		Tests:     []string{"TestContractNodeTimeLocal", "TestContractNodeIdentityAcrossProcesses"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:54",
 		Behaviour: "sysmon skips its wall-clock-driven work (retake/preempt, forcegc, netpoll, scavenger wake) while the seam is active.",
 		Tests:     []string{"TestContractSysmonOff"},

@@ -2,6 +2,7 @@ package seam
 
 import (
 	"sync"
+	"time"
 )
 
 // Node is one simulated node in the run's identity table: the name a bench
@@ -12,15 +13,83 @@ type Node struct {
 	Index uint32 `json:"index"`
 }
 
+// NodeIdentity is the fixed identity a simulated node reports through package
+// os, os/user, time and runtime.NumCPU. The zero value means the default:
+// hostname is the node name, user godes (uid/gid 1000, home /home/godes), 4
+// CPUs, and UTC. A zero UID, GID, NumCPU or ZoneOffset in a partly filled
+// value also means the default; NumCPU must be positive.
+type NodeIdentity struct {
+	Hostname   string
+	Username   string
+	Name       string
+	UID        int
+	GID        int
+	Home       string
+	NumCPU     int
+	Zone       string
+	ZoneOffset time.Duration
+}
+
+// DefaultNodeIdentity is what a node called name reports when nothing is
+// overridden. The unlabelled harness (name "") reports hostname godes.
+func DefaultNodeIdentity(name string) NodeIdentity {
+	hostname := name
+	if hostname == "" {
+		hostname = "godes"
+	}
+	return NodeIdentity{
+		Hostname: hostname,
+		Username: "godes",
+		Name:     "godes",
+		UID:      1000,
+		GID:      1000,
+		Home:     "/home/godes",
+		NumCPU:   4,
+		Zone:     "UTC",
+	}
+}
+
+// withDefaults fills the fields a partly declared identity leaves zero. A
+// display name follows the login name when only the login name is overridden.
+func (id NodeIdentity) withDefaults(name string) NodeIdentity {
+	def := DefaultNodeIdentity(name)
+	if id.Hostname == "" {
+		id.Hostname = def.Hostname
+	}
+	if id.Username == "" {
+		id.Username = def.Username
+	}
+	if id.Name == "" {
+		id.Name = id.Username
+	}
+	if id.Home == "" {
+		id.Home = def.Home
+	}
+	if id.UID <= 0 {
+		id.UID = def.UID
+	}
+	if id.GID <= 0 {
+		id.GID = def.GID
+	}
+	if id.NumCPU <= 0 {
+		id.NumCPU = def.NumCPU
+	}
+	if id.Zone == "" {
+		id.Zone = def.Zone
+	}
+	return id
+}
+
 // The table is process-wide, like the rest of the seam's instruments. The
 // runner resets it at the start of every run, so a record lists the nodes that
 // run declared rather than an earlier one's. Registration is by first use, so
 // indices are stable in a deterministic run.
 var nodeTable = struct {
-	mu    sync.Mutex
-	names []string
-	index map[string]uint32
-}{index: map[string]uint32{}}
+	mu         sync.Mutex
+	names      []string
+	index      map[string]uint32
+	identities map[uint32]NodeIdentity
+}{index: map[string]uint32{}, identities: map[uint32]NodeIdentity{}}
 
 // SetNode registers name (if it is new) and makes it the calling goroutine's
 // node. Every goroutine spawned from this one, directly or transitively,
@@ -29,6 +98,23 @@ var nodeTable = struct {
 // node 0, the unlabelled harness.
 func SetNode(name string) (prev uint32) {
 	return SetNodeIndex(nodeIndex(name))
+}
+
+// DeclareNode registers name with the identity the node reports and returns
+// its index. It does not move the calling goroutine; SetNode or SetNodeIndex
+// does. A later declaration for the same name replaces the identity, so a
+// caller can start a node's goroutines with SetNodeIndex(DeclareNode(...)).
+func DeclareNode(name string, identity NodeIdentity) uint32 {
+	if name == "" {
+		return 0
+	}
+	identity = identity.withDefaults(name)
+	nodeTable.mu.Lock()
+	index, _ := nodeIndexLocked(name)
+	nodeTable.identities[index] = identity
+	nodeTable.mu.Unlock()
+	registerNodeIdentity(index, identity)
+	return index
 }
 
 // SetNodeIndex makes index the calling goroutine's node and returns the
@@ -72,24 +158,41 @@ func Nodes() []Node {
 // ResetNodes empties the table. The runner calls it at the start of each run.
 func ResetNodes() {
 	nodeTable.mu.Lock()
-	defer nodeTable.mu.Unlock()
 	nodeTable.names = nil
 	nodeTable.index = map[string]uint32{}
+	nodeTable.identities = map[uint32]NodeIdentity{}
+	nodeTable.mu.Unlock()
+	resetNodeIdentities()
 }
 
-// nodeIndex returns name's index, registering it at the end of the table when
-// it is new. Index 0 is the unlabelled harness.
+// nodeIndex returns name's index, registering it at the end of the table with
+// the default identity when it is new. Index 0 is the unlabelled harness.
 func nodeIndex(name string) uint32 {
 	if name == "" {
 		return 0
 	}
 	nodeTable.mu.Lock()
-	defer nodeTable.mu.Unlock()
+	index, isNew := nodeIndexLocked(name)
+	var identity NodeIdentity
+	if isNew {
+		identity = DefaultNodeIdentity(name)
+		nodeTable.identities[index] = identity
+	}
+	nodeTable.mu.Unlock()
+	if isNew {
+		registerNodeIdentity(index, identity)
+	}
+	return index
+}
+
+// nodeIndexLocked registers name if it is new and reports whether it did. The
+// caller holds nodeTable.mu.
+func nodeIndexLocked(name string) (index uint32, isNew bool) {
 	if i, ok := nodeTable.index[name]; ok {
-		return i
+		return i, false
 	}
 	nodeTable.names = append(nodeTable.names, name)
 	i := uint32(len(nodeTable.names))
 	nodeTable.index[name] = i
-	return i
+	return i, true
 }

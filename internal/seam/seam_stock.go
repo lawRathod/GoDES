@@ -78,6 +78,11 @@ func currentNode() uint32 { return 0 }
 
 func setNode(index uint32) uint32 { return 0 }
 
+// The identity a node reports is runtime state the stock build does not have.
+func registerNodeIdentity(index uint32, identity NodeIdentity) {}
+
+func resetNodeIdentities() {}
+
 func seamEscapeReset() {}
 
 func seamEscapeEnable(on uint32) {}

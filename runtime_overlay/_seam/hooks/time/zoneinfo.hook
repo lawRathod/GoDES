@@ -1,0 +1,12 @@
+# time/zoneinfo.go
+#
+# Location.get is the one place Local resolves: String, In, and the
+# presentation helpers all call it. Resolving before localOnce means a bubble
+# never reads TZ or /etc/localtime, even if the host initialised Local first.
+
+@@ after	func (l *Location) get() *Location {
+	if l == &localLoc {
+		if loc, ok := dstLocalLocation(); ok {
+			return loc
+		}
+	}

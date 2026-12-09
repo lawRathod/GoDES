@@ -118,11 +118,15 @@ MODULES = [
     ("base.go", "runtime/zz_seam_base.go"),
     ("trace.go", "runtime/zz_seam_trace.go"),
     ("instruments.go", "runtime/zz_seam_instruments.go"),
+    ("identity.go", "runtime/zz_seam_identity.go"),
     ("faults.go", "runtime/zz_seam_faults.go"),
     ("net/net.go", "net/zz_seam_net.go"),
     ("adopt.go", "runtime/zz_seam_adopt.go"),
     ("poll/poll.go", "internal/poll/zz_seam_io.go"),
     ("syscallio/seam.go", "syscall/zz_seam_io.go"),
+    ("os/identity.go", "os/zz_seam_identity.go"),
+    ("os/user/identity.go", "os/user/zz_seam_identity.go"),
+    ("time/identity.go", "time/zz_seam_identity.go"),
 ]
 
 # Modules that exist only to inject faults. --no-faults omits them (and their

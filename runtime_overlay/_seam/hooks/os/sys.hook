@@ -1,0 +1,10 @@
+# os/sys.go
+#
+# os.Hostname is a common wrapper, so the hook covers the Linux
+# /proc/sys/kernel/hostname read and every fallback without a platform recipe.
+
+@@ replace		return hostname()
+	if name, ok := dstNodeHostname(); ok {
+		return name, nil
+	}
+	return hostname()

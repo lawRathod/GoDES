@@ -70,10 +70,87 @@ func WithNode(name string, fn func()) {
 	fn()
 }
 
+// NodeOptions overrides the fixed identity a simulated node reports. The zero
+// value keeps every default: the hostname is the node name, os/user.Current is
+// godes (uid/gid 1000, home /home/godes), runtime.NumCPU is 4, and time.Local
+// is UTC. A zero UID, GID, NumCPU or ZoneOffset means the default.
+type NodeOptions struct {
+	Hostname   string
+	Username   string
+	UID        int
+	GID        int
+	Home       string
+	NumCPU     int
+	Zone       string
+	ZoneOffset time.Duration
+}
+
+func (o NodeOptions) identity() rtseam.NodeIdentity {
+	return rtseam.NodeIdentity{
+		Hostname:   o.Hostname,
+		Username:   o.Username,
+		UID:        o.UID,
+		GID:        o.GID,
+		Home:       o.Home,
+		NumCPU:     o.NumCPU,
+		Zone:       o.Zone,
+		ZoneOffset: o.ZoneOffset,
+	}
+}
+
+// merge folds a later option into o. A zero field means "not set", so a later
+// empty option cannot clear an earlier one.
+func (o NodeOptions) merge(next NodeOptions) NodeOptions {
+	if next.Hostname != "" {
+		o.Hostname = next.Hostname
+	}
+	if next.Username != "" {
+		o.Username = next.Username
+	}
+	if next.UID != 0 {
+		o.UID = next.UID
+	}
+	if next.GID != 0 {
+		o.GID = next.GID
+	}
+	if next.Home != "" {
+		o.Home = next.Home
+	}
+	if next.NumCPU != 0 {
+		o.NumCPU = next.NumCPU
+	}
+	if next.Zone != "" {
+		o.Zone = next.Zone
+	}
+	if next.ZoneOffset != 0 {
+		o.ZoneOffset = next.ZoneOffset
+	}
+	return o
+}
+
+// WithNodeOptions is WithNode plus the identity the node reports. The identity
+// is declared first, so every goroutine fn starts sees it.
+func WithNodeOptions(name string, opts NodeOptions, fn func()) {
+	prev := rtseam.SetNodeIndex(rtseam.DeclareNode(name, opts.identity()))
+	defer rtseam.SetNodeIndex(prev)
+	fn()
+}
+
 // Node is the bench-facing form of WithNode: a bench that has the run's Env
-// starts a node's goroutines with env.Node("n1", fn). A system that labels a
-// service deep inside its own startup calls WithNode directly.
-func (e Env) Node(name string, fn func()) { WithNode(name, fn) }
+// starts a node's goroutines with env.Node("n1", fn), optionally declaring the
+// identity they report with env.Node("n1", fn, NodeOptions{...}). A system that
+// labels a service deep inside its own startup calls WithNode directly.
+func (e Env) Node(name string, fn func(), opts ...NodeOptions) {
+	if len(opts) == 0 {
+		WithNode(name, fn)
+		return
+	}
+	merged := opts[0]
+	for _, next := range opts[1:] {
+		merged = merged.merge(next)
+	}
+	WithNodeOptions(name, merged, fn)
+}
 
 // Bench is one system under the runner's lifecycle.
 type Bench[S any] struct {
