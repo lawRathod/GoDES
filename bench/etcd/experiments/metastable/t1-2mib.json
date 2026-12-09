@@ -1,0 +1,24 @@
+{
+  "note": "T1 at a 2 MiB quota: the recovery-limit-cycle ladder (the old experiments/metastable/sweep.sh). Reproduce with: go tool godes sweep -spec bench/etcd/experiments/metastable/t1-2mib.json",
+  "record": "out/etcd/metastable-t1-2mib",
+  "benches": ["etcd"],
+  "profiles": ["quiet"],
+  "seeds": "1-20",
+  "run": "^TestMetastable$",
+  "cell_timeout": "700s",
+  "pinfile": ["bench/etcd/pins/metastable-t1-2mib.pins"],
+  "env": {
+    "GODES_EXPERIMENT": "metastable-bench",
+    "DST_WORKERS": "8",
+    "DST_AUTOCOMPACT": "2s",
+    "DST_KILL_AT_MID": "0"
+  },
+  "shapes": [
+    {"name": "sync-r10", "pins": ["rate=10", "arm=sync"]},
+    {"name": "sync-r20", "pins": ["rate=20", "arm=sync"]},
+    {"name": "sync-r30", "pins": ["rate=30", "arm=sync"]},
+    {"name": "sync-r36", "pins": ["rate=36", "arm=sync"]},
+    {"name": "drop-r36", "pins": ["rate=36", "arm=drop"]},
+    {"name": "bounded-r36", "pins": ["rate=36", "arm=bounded"]}
+  ]
+}

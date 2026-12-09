@@ -19,7 +19,11 @@ const usage = `godes — run one GoDES cell, or the tools around it.
 usage:
   godes bench list [--json]
   godes bench run <bench|dir> [flags] [-- go-test-flags]
-  godes bench check <bench|dir> [flags]
+  godes bench check <bench|dir> [--run] [-faults PROFILE] [-- go-test-flags]
+  godes bench build [<bench|dir>] [--full]
+  godes bench determinism <bench|dir> [-n N] [-budget DUR] [-record DIR]
+  godes record check [<root>] [--strict]
+  godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
   godes overlay verify
   godes profiles [flags]
@@ -52,6 +56,18 @@ examples:
 
   # etcd: the embedded member on the simulated network
   go tool godes bench etcd -pinfile bench/etcd/pins/thesis-duty.pins -pin rate=180
+
+  # check both build arms before running anything, then one real quiet cell
+  go tool godes bench check etcd --run
+
+  # the same cell in separate processes; every record digest must agree
+  go tool godes bench determinism ./examples/workerpool -n 5
+
+  # a declared sweep: seeds x faults x pins, resumable, one record per run
+  go tool godes sweep -spec bench/etcd/experiments/metastable/t1-2mib.json
+
+  # validate the rows a run left behind
+  go tool godes record check out
 `
 
 type benchSpec struct {
@@ -76,6 +92,10 @@ func main() {
 	switch os.Args[1] {
 	case "bench":
 		err = benchCommand(os.Args[2:])
+	case "record":
+		err = recordCommand(os.Args[2:])
+	case "sweep":
+		err = sweepCommand(os.Args[2:])
 	case "overlay":
 		err = overlayCommand(os.Args[2:])
 	case "profiles":
@@ -107,6 +127,10 @@ func benchCommand(args []string) error {
 		return benchRun(args[1:])
 	case "check":
 		return benchCheck(args[1:])
+	case "build":
+		return benchBuild(args[1:])
+	case "determinism":
+		return benchDeterminism(args[1:])
 	default:
 		// `godes bench etcd` is the common form; `godes bench run etcd` is the explicit one.
 		return benchRun(args)
@@ -200,6 +224,15 @@ func isPathArg(arg string) bool {
 	}
 	info, err := os.Stat(arg)
 	return err == nil && info.IsDir()
+}
+
+// takePositional pulls a leading non-flag argument out of args, so a command
+// accepts both "cmd target -flag" and "cmd -flag target".
+func takePositional(args []string) (string, []string) {
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		return args[0], args[1:]
+	}
+	return "", args
 }
 
 func benchRun(args []string) error {
@@ -425,36 +458,6 @@ func selectsOtherTests(extra []string) bool {
 		}
 	}
 	return false
-}
-
-func benchCheck(args []string) error {
-	if len(args) == 0 {
-		return errors.New("bench check: want a bench name or directory")
-	}
-	targetDir := ""
-	if _, ok := findBench(args[0]); !ok && isPathArg(args[0]) {
-		dir, err := filepath.Abs(args[0])
-		if err != nil {
-			return err
-		}
-		info, err := os.Stat(dir)
-		if err != nil {
-			return fmt.Errorf("bench check: no directory at %s: %w", dir, err)
-		}
-		if !info.IsDir() {
-			return fmt.Errorf("bench check: %s is a file, not a directory", dir)
-		}
-		args = append([]string{dir}, args[1:]...)
-		targetDir = dir
-	}
-	root, err := benchRoot(targetDir)
-	if err != nil {
-		return err
-	}
-	cmd := exec.Command(filepath.Join(root, "scripts", "bench_check.sh"), args...)
-	cmd.Dir = root
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	return run(cmd)
 }
 
 func overlayCommand(args []string) error {

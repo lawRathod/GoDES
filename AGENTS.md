@@ -25,6 +25,10 @@ Rules the tree enforces in `cmd/godes/boundary_test.go`:
 - no library package imports `bench/`;
 - nothing outside `runner/` constructs a simulation clock.
 
+`make check-scripts` enforces the interface rule: shell and Python scripts live only under
+`runtime_overlay` (the overlay generator and its checks). Everything users run is a `go tool godes`
+subcommand.
+
 The boundary known-violations list, `cmd/godes/boundary_known.txt`, is empty and may only grow
 backwards: fix a violation rather than listing it.
 
@@ -38,8 +42,8 @@ backwards: fix a violation rather than listing it.
   overlay and the docs venv. Run it with `bash .agents/setup` if the repository hook did not run.
 - Generate the overlay once per clone and toolchain: `go tool godes overlay gen`. Keep the Go that
   generated it first on `PATH` for every later run (an overlay from one Go install does not link with
-  another, even at the same version). `overlay gen` rewrites the tracked file
-  `runtime_overlay/patch/goroot.patch`; restore it with `git checkout runtime_overlay/patch/goroot.patch`
+  another, even at the same version). `overlay gen` rewrites the tracked patch for the active release,
+  `runtime_overlay/patch/goroot-<version>.patch`; restore it with `git checkout -- runtime_overlay/patch`
   if you did not mean to change it.
 - A cold first build takes about 1 minute for the root module and `examples/workerpool`, about 3
   minutes for etcd and 14 to 26 minutes for Temporal.
@@ -52,7 +56,22 @@ backwards: fix a violation rather than listing it.
   list` is the table; it is the source of truth, not a copy in the docs.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
   `go test` compiles no bench and still prints `ok`. `godes bench` adds the tags and the overlay.
-- `-record` is a root directory. Records land at `<root>/<bench>/<arm profile>/<stamp>-s<seed>/record.json`.
+- `-record` is a root directory. Records land at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json`;
+  `<exp>` defaults to the fault profile.
+- Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
+  fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
+  [--full]` vets or compiles the bench modules.
+- `go tool godes bench determinism <bench|dir> -n N` runs the same cell in N separate processes and
+  compares the canonical record digest (every record field except `runner.VolatileRecordFields`) and
+  the `SEAMTRACE` event streams.
+- `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets, one
+  process and one record per run, resumable (a completed cell is skipped), in a deterministic order
+  (bench, pin set, quiet-first profile, ascending seed). The etcd experiments are specs:
+  `bench/etcd/experiments/metastable/t1-2mib.json`, `t1-16mib.json` and
+  `bench/etcd/experiments/recovery/storm.json`.
+- `go tool godes record check <root> [--strict]` validates the rows under a record root: checks,
+  fingerprint, series or a stated `"samples": "n/a: <reason>"`, and a unit per series measure.
+  Budget-aborted, transcript and sweep-driver rows are counted as their own classes.
 
 ## Reading output
 
@@ -65,7 +84,7 @@ backwards: fix a violation rather than listing it.
 
 - `make all` (needs the pinned Go; it covers root and nested modules: build, vet, lint, unit tests
   and the tagged bench compile). `make test-race` runs the race detector over `seed`, `faults` and
-  `net`.
+  `net`. `make check-scripts` fails if a `.sh` or `.py` file exists outside `runtime_overlay`.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is

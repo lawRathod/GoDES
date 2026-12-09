@@ -138,6 +138,13 @@ step "Runtime overlay"
 make overlay
 done_step
 
+# --- Interface --------------------------------------------------------------
+# Everything users run goes through one CLI. Fail setup early if a shell or
+# Python script has crept back outside runtime_overlay.
+step "One CLI (no scripts outside runtime_overlay)"
+make check-scripts
+done_step
+
 # --- Python tools -----------------------------------------------------------
 # The Makefile addresses .venv/bin/python for the MkDocs site. uv ships with
 # the orb base; skip rather than fail if it is gone.

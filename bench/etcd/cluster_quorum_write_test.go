@@ -139,7 +139,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 			Clock: func() time.Duration { return time.Since(start) },
 		})
 		if !ok {
-			t.Skip("no net seam in this build: run through scripts/bench.sh (needs -tags dstseam and the overlay)")
+			t.Skip("no net seam in this build: run through `go tool godes bench` (it adds -tags dstseam and the overlay)")
 		}
 		reg.DeclareLoopback()
 
