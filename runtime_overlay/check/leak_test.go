@@ -3,6 +3,7 @@
 package overlaycheck
 
 import (
+	"bytes"
 	"fmt"
 	"os"
 	"runtime"
@@ -13,30 +14,94 @@ import (
 	"testing/synctest"
 	"time"
 	"unsafe"
-)
 
-// hostFacts is what the host reports outside any bubble, captured before the
-// scoreboard looks for the same facts from inside one.
-type hostFacts struct {
-	pid      int
-	hostname string
-	uid      int
-	gid      int
-	ncpu     int
-	local    string
-	mtime    time.Time
-	uname    syscall.Utsname
-}
+	"golang.org/x/sys/unix"
+)
 
 // sysGetrandom is SYS_GETRANDOM on linux/amd64. The overlay's syscall recipes
 // are zsyscall_linux_amd64, so the scoreboard runs on that target; package
 // syscall does not export the number for amd64.
 const sysGetrandom = 318
 
-// scoreboardNode is the declared node the identity rows probe. It is outside
-// the 1..2 range the contracts use, so a contract's identity cannot satisfy a
-// scoreboard row by accident.
-const scoreboardNode uint32 = 200
+// The scoreboard declares two nodes once per child process. Their values are
+// deliberately impossible host values: the hostname is not the host's, the CPU
+// count is 4, and the zone is a fixed +7h offset. Every child declares the same
+// pair, so a value that follows the host (or a process id) cannot agree across
+// processes.
+const (
+	scoreboardNodeA uint32 = 200
+	scoreboardNodeB uint32 = 201
+
+	scoreboardUID      = 1000
+	scoreboardGID      = 1000
+	scoreboardNumCPU   = 4
+	scoreboardZone     = "SIMST"
+	scoreboardZoneOffs = 7 * 3600
+	// scoreboardProbeUID and scoreboardProbeNCPU are identity overrides the
+	// uid/gid and num_cpu rows install after reading the default. They prove
+	// the traps read the node table rather than the host, even on a host whose
+	// uid is 1000 or whose CPU count is the default 4 (as CI's may be).
+	scoreboardProbeUID  = 43210
+	scoreboardProbeNCPU = 4001
+	// scoreboardEnvKey is declared with a different value on each node. The
+	// child also puts it in the host environment, so the environ row proves the
+	// host value is not visible inside the bubble.
+	scoreboardEnvKey = "DST_LEAK_ENV"
+)
+
+type scoreboardNode struct {
+	index    uint32
+	name     string
+	env      string
+	envValue string
+}
+
+var scoreboardNodes = []scoreboardNode{
+	{index: scoreboardNodeA, name: "score-a", env: "SCORE_ROLE", envValue: "alpha"},
+	{index: scoreboardNodeB, name: "score-b", env: "SCORE_ROLE", envValue: "beta"},
+}
+
+// scoreboardSource is one row of the committed table. A reason is written into
+// leak_expected.txt beside the verdict when the source is a known leak owned by
+// a later phase.
+type scoreboardSource struct {
+	name   string
+	reason string
+}
+
+var scoreboardSources = []scoreboardSource{
+	{name: "raw_clock_gettime"},
+	{name: "raw_getrandom"},
+	{name: "uname"},
+	{name: "getpid"},
+	{name: "hostname"},
+	{name: "uid_gid"},
+	{name: "num_cpu"},
+	{name: "time_local"},
+	{name: "environ"},
+	{name: "file_mtime", reason: "owned by Phase 4 (virtual file I/O)"},
+	{name: "proc_self", reason: "owned by Phase 4 (virtual file I/O)"},
+	{name: "x_sys_unix_direct", reason: "module code, not GOROOT; owner phase TBD"},
+	{name: "map_hash_seed"},
+}
+
+// scoreboardPerNodeKeys are the values every virtualised row reports for each
+// node. They are compared across the three child processes for one node.
+var scoreboardPerNodeKeys = []string{
+	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random",
+}
+
+// scoreboardNodeKeys must differ between the two nodes: the plan declares
+// hostname, pid, uname's nodename, the environment and getrandom per node.
+var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random"}
+
+// scoreboardProcess is one child process's report.
+type scoreboardProcess struct {
+	nodes    map[uint32]map[string]string
+	verdicts map[string]string
+	details  map[string]string
+	mapOrder string
+}
 
 func readRawClock() (syscall.Timespec, error) {
 	var ts syscall.Timespec
@@ -69,18 +134,43 @@ func procPid() (int, error) {
 	return 0, fmt.Errorf("no Pid line in /proc/self/status")
 }
 
-// TestLeakScoreboard reports, for each host source, whether the overlay
-// virtualises it or lets the host value through. The expected table is
-// committed in leak_expected.txt; when a later phase virtualises another
-// source, this test fails until the table is updated deliberately.
-//
-// The verdict is behavioural, not a value: a source is "leak" when the inside
-// observation equals the host observation (or raw clock time does not follow a
-// virtual hour), and "virtualised" when it differs. The identity rows declare a
-// node whose hostname, CPU count and zone cannot be host values, so equality
-// with the declaration is proof the hook ran rather than a coincidence on a
-// host that happens to report the same default.
-func TestLeakScoreboard(t *testing.T) {
+func cstrI8(b []int8) string {
+	out := make([]byte, 0, len(b))
+	for _, c := range b {
+		if c == 0 {
+			break
+		}
+		out = append(out, byte(c))
+	}
+	return string(out)
+}
+
+func verdict(leaks bool) string {
+	if leaks {
+		return "leak"
+	}
+	return "virtualised"
+}
+
+// hostFacts is what the host reports outside any bubble, captured before the
+// scoreboard looks for the same facts from inside one.
+type hostFacts struct {
+	pid       int
+	hostname  string
+	uid       int
+	gid       int
+	ncpu      int
+	zone      string
+	offset    int
+	mtime     time.Time
+	uname     syscall.Utsname
+	procPid   int
+	env       []string
+	mtimePath string
+}
+
+func hostFactsOf(t *testing.T) hostFacts {
+	t.Helper()
 	dir := t.TempDir()
 	path := dir + "/mtime.txt"
 	if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
@@ -98,195 +188,506 @@ func TestLeakScoreboard(t *testing.T) {
 	if err != nil {
 		t.Fatalf("hostname: %v", err)
 	}
-	hostPid, err := procPid()
+	pid, err := procPid()
 	if err != nil {
 		t.Fatalf("/proc/self before bubble: %v", err)
 	}
-	host := hostFacts{
-		pid:      os.Getpid(),
-		hostname: hostname,
-		uid:      os.Getuid(),
-		gid:      os.Getgid(),
-		ncpu:     runtime.NumCPU(),
-		local:    time.Local.String(),
-		mtime:    fi.ModTime(),
-		uname:    uname,
-	}
-
-	// Declare a node whose identity cannot be a host value: the hostname
-	// carries this process's pid, the CPU count is one more than the host's, and
-	// the zone is a fixed +7h offset. A row is virtualised only when the value
-	// inside the bubble is exactly this declaration.
-	declaredHostname := fmt.Sprintf("godes-scoreboard-%d", host.pid)
-	declaredNCPU := host.ncpu + 1
-	dstNodeIdentitySet(scoreboardNode, declaredHostname, "godes-scoreboard", "godes-scoreboard",
-		"/home/godes-scoreboard", "SIMST", 4000, 4000, int32(declaredNCPU), 7*3600)
-	// The syscall layer has its own identity row: uname's nodename and the
-	// uid/gid traps must agree with the identity os.Hostname and os/user report.
-	dstNodeDeclare(scoreboardNode, declaredHostname)
-	dstNodeValues(scoreboardNode, 0, 0, 0, 43210, 43210, 43210, 43210)
-	defer dstNodeValues(scoreboardNode, 0, 0, 0, 0, 0, 0, 0)
-
-	// Map order used to leak the process hash key: Go seeds hashkey and
-	// aeskeysched from bootstrapRand at startup. The overlay now derives both
-	// from DSTSEED before maps.AlgInit, so fresh processes at one seed agree.
-	mapOrders := map[string]bool{}
-	for i := 0; i < 3; i++ {
-		out := mustChild(t, "TestChildLeakMapOrder", map[string]string{
-			"OVERLAY_CHILD_LEAKMAP": "1",
-			"DSTSEED":               "42",
-		}, 30*time.Second)
-		mapOrders[field(t, out, "MAPORDER")] = true
-	}
-	mapLeaks := len(mapOrders) > 1
-
-	verdicts := map[string]string{}
-	details := map[string]string{}
-
-	// Node 0 is the unlabelled harness. Give it identities that cannot be
-	// mistaken for the host's: in particular the sandbox's uid is often 1000,
-	// which is also the default, and a verdict of "equals the host" would
-	// then call a virtualised uid a leak.
-	dstNodeValues(0, 43210, 0, 0, 43210, 43210, 43210, 43210)
-	defer dstNodeValues(0, 0, 0, 0, 0, 0, 0, 0)
-	const envKey = "DST_LEAK_ENV"
-	hostEnv := fmt.Sprintf("host-%d", os.Getpid())
-	if err := os.Setenv(envKey, hostEnv); err != nil {
+	zone, offset := time.Now().In(time.Local).Zone()
+	// A value only the host could have: the node declarations give every node a
+	// different value for this key, so seeing the host's one inside the bubble
+	// is a leak.
+	if err := os.Setenv(scoreboardEnvKey, fmt.Sprintf("host-%d", os.Getpid())); err != nil {
 		t.Fatal(err)
 	}
-	defer os.Unsetenv(envKey)
-
-	synctest.Test(t, func(t *testing.T) {
-		// Raw clock: one virtual hour must not be visible to clock_gettime
-		// unless the syscall itself is virtualised.
-		before, err := readRawClock()
-		if err != nil {
-			t.Fatalf("raw clock before: %v", err)
-		}
-		time.Sleep(time.Hour)
-		after, err := readRawClock()
-		if err != nil {
-			t.Fatalf("raw clock after: %v", err)
-		}
-		rawDelta := time.Duration(after.Sec-before.Sec)*time.Second + time.Duration(after.Nsec-before.Nsec)
-		verdicts["raw_clock_gettime"], details["raw_clock_gettime"] = verdict(rawDelta < 30*time.Minute, "delta="+rawDelta.String())
-
-		// Raw getrandom: reseeding to the same seed must reproduce a
-		// virtualised stream; host entropy does not.
-		dstSetSeed(42)
-		a, err := rawGetrandom(16)
-		if err != nil {
-			t.Fatalf("raw getrandom: %v", err)
-		}
-		dstSetSeed(42)
-		b, err := rawGetrandom(16)
-		if err != nil {
-			t.Fatalf("raw getrandom: %v", err)
-		}
-		verdicts["raw_getrandom"], details["raw_getrandom"] = verdict(string(a) != string(b), fmt.Sprintf("same_seed_equal=%v", string(a) == string(b)))
-
-		var inUname syscall.Utsname
-		if err := syscall.Uname(&inUname); err != nil {
-			t.Fatalf("uname in bubble: %v", err)
-		}
-		verdicts["uname"], details["uname"] = verdict(inUname == host.uname, "release="+cstrI8(inUname.Release[:]))
-
-		verdicts["getpid"], details["getpid"] = verdict(os.Getpid() == host.pid, fmt.Sprintf("pid=%d", os.Getpid()))
-		prevNode := dstNodeSet(scoreboardNode)
-		name, err := os.Hostname()
-		if err != nil {
-			t.Fatalf("hostname in bubble: %v", err)
-		}
-		verdicts["hostname"], details["hostname"] = verdict(name != declaredHostname,
-			fmt.Sprintf("hostname=%s host=%s", name, host.hostname))
-		verdicts["uid_gid"], details["uid_gid"] = verdict(os.Getuid() == host.uid && os.Getgid() == host.gid,
-			fmt.Sprintf("uid=%d gid=%d", os.Getuid(), os.Getgid()))
-		verdicts["num_cpu"], details["num_cpu"] = verdict(runtime.NumCPU() != declaredNCPU,
-			fmt.Sprintf("ncpu=%d host=%d", runtime.NumCPU(), host.ncpu))
-		zoneName, zoneOffset := time.Now().In(time.Local).Zone()
-		verdicts["time_local"], details["time_local"] = verdict(time.Local.String() != "SIMST" || zoneOffset != 7*3600,
-			fmt.Sprintf("local=%s zone=%s offset=%d host=%s", time.Local.String(), zoneName, zoneOffset, host.local))
-		dstNodeSet(prevNode)
-
-		inEnv := os.Getenv(envKey)
-		envEntries := os.Environ()
-		verdicts["environ"], details["environ"] = verdict(inEnv != "" || len(envEntries) != 0,
-			fmt.Sprintf("host_visible=%v entries=%d", inEnv != "", len(envEntries)))
-
-		inFI, err := os.Stat(path)
-		if err != nil {
-			t.Fatalf("stat in bubble: %v", err)
-		}
-		verdicts["file_mtime"], details["file_mtime"] = verdict(inFI.ModTime().Equal(host.mtime), "mtime="+inFI.ModTime().UTC().Format(time.RFC3339Nano))
-
-		inPid, err := procPid()
-		if err != nil {
-			t.Fatalf("/proc/self in bubble: %v", err)
-		}
-		verdicts["proc_self"], details["proc_self"] = verdict(inPid == hostPid, fmt.Sprintf("pid=%d", inPid))
-		verdicts["map_hash_seed"], details["map_hash_seed"] = verdict(mapLeaks, fmt.Sprintf("distinct_orders=%d/3", len(mapOrders)))
-	})
-
-	order := []string{
-		"raw_clock_gettime", "raw_getrandom", "uname", "getpid", "hostname",
-		"uid_gid", "num_cpu", "time_local", "environ", "file_mtime", "proc_self",
-		"map_hash_seed",
-	}
-	var table strings.Builder
-	for _, source := range order {
-		fmt.Fprintf(&table, "%s %s\n", source, verdicts[source])
-		t.Logf("%-18s %-10s %s", source, verdicts[source], details[source])
-	}
-
-	expectedPath := "leak_expected.txt"
-	if os.Getenv("UPDATE_LEAK_SCOREBOARD") == "1" {
-		if err := os.WriteFile(expectedPath, []byte(table.String()), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		return
-	}
-	want, err := os.ReadFile(expectedPath)
-	if err != nil {
-		t.Fatalf("read %s (run UPDATE_LEAK_SCOREBOARD=1 go test -run TestLeakScoreboard .): %v", expectedPath, err)
-	}
-	if string(want) != table.String() {
-		t.Fatalf("leak scoreboard changed:\n--- expected ---\n%s--- observed ---\n%s", want, table.String())
+	return hostFacts{
+		pid:       os.Getpid(),
+		hostname:  hostname,
+		uid:       os.Getuid(),
+		gid:       os.Getgid(),
+		ncpu:      runtime.NumCPU(),
+		zone:      zone,
+		offset:    offset,
+		mtime:     fi.ModTime(),
+		uname:     uname,
+		procPid:   pid,
+		env:       os.Environ(),
+		mtimePath: path,
 	}
 }
 
-// TestChildLeakMapOrder prints a fixed map's iteration order. The parent
-// compares orders from fresh processes: the overlay seeds the map hash key
-// from DSTSEED, so every process at one seed must agree.
-func TestChildLeakMapOrder(t *testing.T) {
-	if os.Getenv("OVERLAY_CHILD_LEAKMAP") != "1" {
+// declareScoreboardNodes installs both nodes for a fresh child process. It is
+// the same declaration in each child, so cross-process equality is evidence
+// that the value came from the node table and not from the process.
+func declareScoreboardNodes(t *testing.T) {
+	t.Helper()
+	dstNodeSeamReset()
+	for _, n := range scoreboardNodes {
+		declareScoreboardIdentity(n, scoreboardNumCPU)
+		dstNodeDeclare(n.index, n.name)
+		dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
+		dstNodeEnvReset(n.index)
+		dstNodeEnvSet(n.index, n.env, n.envValue)
+	}
+}
+
+// declareScoreboardIdentity installs the shared identity fields and one CPU
+// count. The CPU row flips the count to prove the exported value follows the
+// node table rather than a host that happens to report the same default.
+func declareScoreboardIdentity(n scoreboardNode, ncpu int) {
+	dstNodeIdentitySet(n.index, n.name, "godes", "godes", "/home/godes",
+		scoreboardZone, scoreboardUID, scoreboardGID, int32(ncpu), scoreboardZoneOffs)
+}
+
+// TestChildLeakScoreboard is the child half of TestLeakScoreboard. It declares
+// two nodes and reports what each one sees. The parent runs it in three fresh
+// processes and compares the reports.
+func TestChildLeakScoreboard(t *testing.T) {
+	if os.Getenv("OVERLAY_CHILD_LEAKSCORE") != "1" {
 		t.Skip("child probe")
 	}
+	host := hostFactsOf(t)
+	declareScoreboardNodes(t)
+
+	var out strings.Builder
+	// clockDelta records a virtual hour for each node: a raw clock that follows
+	// the host does not move when the bubble sleeps.
+	clockDeltas := make([]time.Duration, 0, len(scoreboardNodes))
+	getrandomRepeat := make([]bool, 0, len(scoreboardNodes))
+	getrandomValues := make([][]byte, 0, len(scoreboardNodes))
+	unameNodenames := make([]string, 0, len(scoreboardNodes))
+	pids := make([]int, 0, len(scoreboardNodes))
+	hostnames := make([]string, 0, len(scoreboardNodes))
+	uids := make([]int, 0, len(scoreboardNodes))
+	gids := make([]int, 0, len(scoreboardNodes))
+	ncpus := make([]int, 0, len(scoreboardNodes))
+	ncpuProbes := make([]int, 0, len(scoreboardNodes))
+	zones := make([]string, 0, len(scoreboardNodes))
+	offsets := make([]int, 0, len(scoreboardNodes))
+	envs := make([]string, 0, len(scoreboardNodes))
+	uidOverrides := make([]int, 0, len(scoreboardNodes))
+	gidOverrides := make([]int, 0, len(scoreboardNodes))
+
+	synctest.Test(t, func(t *testing.T) {
+		for _, n := range scoreboardNodes {
+			dstNodeSet(n.index)
+
+			tsBefore, err := readRawClock()
+			if err != nil {
+				t.Fatalf("raw clock before: %v", err)
+			}
+			nowBefore := time.Now()
+			time.Sleep(time.Hour)
+			tsAfter, err := readRawClock()
+			if err != nil {
+				t.Fatalf("raw clock after: %v", err)
+			}
+			if got := time.Unix(tsBefore.Sec, tsBefore.Nsec); !got.Equal(nowBefore) {
+				t.Logf("node %d: raw clock %v, time.Now %v", n.index, got, nowBefore)
+			}
+			clockDeltas = append(clockDeltas, time.Duration(tsAfter.Sec-tsBefore.Sec)*time.Second+
+				time.Duration(tsAfter.Nsec-tsBefore.Nsec))
+
+			dstSetSeed(42)
+			a, err := rawGetrandom(16)
+			if err != nil {
+				t.Fatalf("raw getrandom: %v", err)
+			}
+			dstSetSeed(42)
+			b, err := rawGetrandom(16)
+			if err != nil {
+				t.Fatalf("raw getrandom: %v", err)
+			}
+			getrandomRepeat = append(getrandomRepeat, bytes.Equal(a, b))
+			getrandomValues = append(getrandomValues, a)
+
+			var u syscall.Utsname
+			if err := syscall.Uname(&u); err != nil {
+				t.Fatalf("uname: %v", err)
+			}
+			unameNodenames = append(unameNodenames, cstrI8(u.Nodename[:]))
+
+			pids = append(pids, os.Getpid())
+			hostnames = append(hostnames, mustHostname(t))
+			uids = append(uids, os.Getuid())
+			gids = append(gids, os.Getgid())
+			ncpus = append(ncpus, runtime.NumCPU())
+			// Prove the exported count is the node's, even when the host also
+			// reports the default 4.
+			declareScoreboardIdentity(n, scoreboardProbeNCPU)
+			ncpuProbes = append(ncpuProbes, runtime.NumCPU())
+			declareScoreboardIdentity(n, scoreboardNumCPU)
+			zone, offset := time.Now().In(time.Local).Zone()
+			zones = append(zones, zone)
+			offsets = append(offsets, offset)
+			envs = append(envs, strings.Join(os.Environ(), ","))
+
+			// Read the default uid/gid, then prove the trap follows a per-node
+			// override. Restore the defaults so the next node starts clean.
+			dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
+			uidOverrides = append(uidOverrides, 0)
+			gidOverrides = append(gidOverrides, 0)
+			dstNodeValues(n.index, 0, 0, 0, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID)
+			uidOverrides[len(uidOverrides)-1] = os.Getuid()
+			gidOverrides[len(gidOverrides)-1] = os.Getgid()
+			dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
+		}
+
+		// The leak rows are probed once, inside the same bubble. They are
+		// expected to fail today and are fenced with a reason in the table.
+		insideFI, err := os.Stat(host.mtimePath)
+		if err != nil {
+			t.Fatalf("stat in bubble: %v", err)
+		}
+		fileLeaks := insideFI.ModTime().Equal(host.mtime)
+		insidePid, err := procPid()
+		if err != nil {
+			t.Fatalf("/proc/self in bubble: %v", err)
+		}
+		procLeaks := insidePid == host.procPid
+
+		xpid, xuid, xpidHost, xtimeDelta, xrandRepeat := xsysProbe(t)
+		xsysLeaks := xpid == host.pid || xuid != scoreboardProbeUID ||
+			xtimeDelta > 30*time.Minute || !xrandRepeat
+
+		for i, n := range scoreboardNodes {
+			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x\n",
+				n.index, hostnames[i], pids[i], uids[i], gids[i], ncpus[i], zones[i], offsets[i],
+				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i])
+		}
+
+		results := map[string]string{
+			"raw_clock_gettime": verdict(clockDeltas[0] < 30*time.Minute || clockDeltas[1] < 30*time.Minute),
+			"raw_getrandom":     verdict(!getrandomRepeat[0] || !getrandomRepeat[1] || bytes.Equal(getrandomValues[0], getrandomValues[1])),
+			"uname":             verdict(unameNodenames[0] == cstrI8(host.uname.Nodename[:]) || unameNodenames[1] == cstrI8(host.uname.Nodename[:]) || unameNodenames[0] == unameNodenames[1]),
+			"getpid":            verdict(pids[0] == host.pid || pids[1] == host.pid || pids[0] == pids[1]),
+			"hostname":          verdict(hostnames[0] == host.hostname || hostnames[1] == host.hostname || hostnames[0] == hostnames[1]),
+			"uid_gid":           verdict(uids[0] != scoreboardUID || uids[1] != scoreboardUID || gids[0] != scoreboardGID || gids[1] != scoreboardGID || uidOverrides[0] != scoreboardProbeUID || uidOverrides[1] != scoreboardProbeUID || gidOverrides[0] != scoreboardProbeUID || gidOverrides[1] != scoreboardProbeUID),
+			"num_cpu":           verdict(ncpus[0] != scoreboardNumCPU || ncpus[1] != scoreboardNumCPU || ncpuProbes[0] != scoreboardProbeNCPU || ncpuProbes[1] != scoreboardProbeNCPU),
+			"time_local":        verdict(zones[0] != scoreboardZone || zones[1] != scoreboardZone || offsets[0] != scoreboardZoneOffs || offsets[1] != scoreboardZoneOffs || (zones[0] == host.zone && offsets[0] == host.offset) || (zones[1] == host.zone && offsets[1] == host.offset)),
+			"environ":           verdict(envs[0] != scoreboardNodes[0].env+"="+scoreboardNodes[0].envValue || envs[1] != scoreboardNodes[1].env+"="+scoreboardNodes[1].envValue || os.Getenv(scoreboardEnvKey) == fmt.Sprintf("host-%d", host.pid) || len(host.env) == 0),
+			"file_mtime":        verdict(fileLeaks),
+			"proc_self":         verdict(procLeaks),
+			"x_sys_unix_direct": verdict(xsysLeaks),
+		}
+		for _, src := range scoreboardSources {
+			if v, ok := results[src.name]; ok {
+				fmt.Fprintf(&out, "VERDICT %s %s\n", src.name, v)
+			}
+		}
+		fmt.Fprintf(&out, "XSYS pid=%d host_pid=%d uid=%d want_uid=%d time_delta=%s random_repeat=%v\n",
+			xpid, xpidHost, xuid, scoreboardProbeUID, xtimeDelta, xrandRepeat)
+	})
+
+	// Map hash seed: process-wide, so it is compared across children rather
+	// than between nodes. The map is built after the bubble on purpose: the
+	// hash key is fixed at startup from DSTSEED, and this mirrors the probe
+	// the scoreboard has always used.
 	dstSetSeed(42)
 	m := map[int]int{}
 	for i := 0; i < 32; i++ {
 		m[i] = i
 	}
-	var out []byte
+	var order []byte
 	for k := range m {
-		out = append(out, byte(k))
+		order = append(order, byte(k))
 	}
-	fmt.Printf("MAPORDER %x\n", out)
+	fmt.Fprintf(&out, "MAPORDER %x\n", order)
+	fmt.Print(out.String())
 }
 
-func verdict(leaks bool, detail string) (string, string) {
-	if leaks {
-		return "leak", detail
+func mustHostname(t *testing.T) string {
+	t.Helper()
+	name, err := os.Hostname()
+	if err != nil {
+		t.Fatalf("hostname: %v", err)
 	}
-	return "virtualised", detail
+	return name
 }
 
-func cstrI8(b []int8) string {
-	out := make([]byte, 0, len(b))
-	for _, c := range b {
-		if c == 0 {
-			break
+// xsysProbe exercises the golang.org/x/sys/unix entry points that do not go
+// through package syscall: RawSyscallNoError wrappers (Getpid, Getuid), the
+// assembly gettimeofday, and the vDSO getrandom. It reports the raw values and
+// leaves the verdict to the caller.
+func xsysProbe(t *testing.T) (pid, uid, hostPid int, timeDelta time.Duration, randomRepeat bool) {
+	t.Helper()
+	dstNodeSet(scoreboardNodeA)
+	dstNodeValues(scoreboardNodeA, 0, 0, 0, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID)
+	defer dstNodeValues(scoreboardNodeA, 0, 0, 0, 0, 0, 0, 0)
+	hostPid = os.Getpid()
+	pid = unix.Getpid()
+	uid = unix.Getuid()
+	var tv unix.Timeval
+	if err := unix.Gettimeofday(&tv); err != nil {
+		t.Fatalf("unix.Gettimeofday: %v", err)
+	}
+	timeDelta = time.Unix(tv.Sec, int64(tv.Usec)*1000).Sub(time.Now())
+	dstSetSeed(42)
+	a := make([]byte, 16)
+	if _, err := unix.Getrandom(a, 0); err != nil {
+		t.Fatalf("unix.Getrandom: %v", err)
+	}
+	dstSetSeed(42)
+	b := make([]byte, 16)
+	if _, err := unix.Getrandom(b, 0); err != nil {
+		t.Fatalf("unix.Getrandom: %v", err)
+	}
+	return pid, uid, hostPid, timeDelta, bytes.Equal(a, b)
+}
+
+// TestLeakScoreboard reports, for each host source, whether the overlay
+// virtualises it or lets the host value through. The expected table is
+// committed in leak_expected.txt; when a later phase virtualises another
+// source, this test fails until the table is updated deliberately.
+//
+// Every virtualised row is probed in two declared nodes inside three fresh
+// processes. The value for one node must be identical in all three processes,
+// and the five values the plan declares per node must differ between the two
+// nodes. A host value fails the first check (a pid or hostname changes per
+// process), and a process-wide answer fails the second.
+func TestLeakScoreboard(t *testing.T) {
+	expected := leakTable(t)
+	var procs []scoreboardProcess
+	for i := 0; i < 3; i++ {
+		out := mustChild(t, "TestChildLeakScoreboard", map[string]string{
+			"OVERLAY_CHILD_LEAKSCORE": "1",
+			"DSTSEED":                 "42",
+		}, 60*time.Second)
+		procs = append(procs, parseScoreboard(t, out))
+	}
+
+	if err := checkScoreboardDrift(procs); err != nil {
+		t.Fatal(err)
+	}
+	if err := checkScoreboardNodeSeparation(procs); err != nil {
+		t.Fatal(err)
+	}
+
+	// map_hash_seed is the one process-level row: the overlay seeds the map
+	// hash key from DSTSEED, so the three fresh processes must iterate one map
+	// in the same order.
+	mapOrders := map[string]bool{}
+	for _, p := range procs {
+		mapOrders[p.mapOrder] = true
+	}
+	mapLeaks := len(mapOrders) > 1
+
+	// Every child must agree on every verdict, and the table must match.
+	for name, want := range expected {
+		first := ""
+		for i, p := range procs {
+			got := p.verdicts[name]
+			if got == "" && name == "map_hash_seed" {
+				got = verdict(mapLeaks)
+			}
+			if got == "" {
+				t.Fatalf("process %d reported no verdict for %s:\n%s", i+1, name, p.details[name])
+			}
+			if i == 0 {
+				first = got
+			} else if got != first {
+				t.Fatalf("%s verdict differs across processes: %q vs %q", name, first, got)
+			}
 		}
-		out = append(out, byte(c))
+		if first != want {
+			t.Fatalf("%s verdict = %q, want %q (%s); details: %v",
+				name, first, want, leakReason(name), procs[0].details[name])
+		}
 	}
-	return string(out)
+	if len(expected) != len(scoreboardSources) {
+		t.Fatalf("leak_expected.txt has %d rows, want %d", len(expected), len(scoreboardSources))
+	}
+
+	table := renderLeakTable(expected)
+	path := "leak_expected.txt"
+	if os.Getenv("UPDATE_LEAK_SCOREBOARD") == "1" {
+		if err := os.WriteFile(path, []byte(table), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	want, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read %s (run UPDATE_LEAK_SCOREBOARD=1 go test -run TestLeakScoreboard .): %v", path, err)
+	}
+	if string(want) != table {
+		t.Fatalf("leak scoreboard changed:\n--- expected ---\n%s--- observed ---\n%s", want, table)
+	}
+}
+
+// leakTable reads the committed verdicts. A row is "source verdict" plus an
+// optional free-text reason.
+func leakTable(t *testing.T) map[string]string {
+	t.Helper()
+	b, err := os.ReadFile("leak_expected.txt")
+	if err != nil {
+		t.Fatalf("read leak_expected.txt: %v", err)
+	}
+	out := map[string]string{}
+	for _, line := range strings.Split(strings.TrimSpace(string(b)), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) < 2 {
+			t.Fatalf("leak_expected.txt line %q has no verdict", line)
+		}
+		if _, ok := out[fields[0]]; ok {
+			t.Fatalf("leak_expected.txt names %s twice", fields[0])
+		}
+		out[fields[0]] = fields[1]
+	}
+	return out
+}
+
+// renderLeakTable renders the committed file. Reasons live beside the sources
+// in this file, so an update cannot drop one accidentally.
+func renderLeakTable(verdicts map[string]string) string {
+	var b strings.Builder
+	for _, src := range scoreboardSources {
+		line := src.name + " " + verdicts[src.name]
+		if src.reason != "" {
+			line += " " + src.reason
+		}
+		b.WriteString(line + "\n")
+	}
+	return b.String()
+}
+
+func leakReason(name string) string {
+	for _, src := range scoreboardSources {
+		if src.name == name {
+			return src.reason
+		}
+	}
+	return ""
+}
+
+func parseScoreboard(t *testing.T, out string) scoreboardProcess {
+	t.Helper()
+	p := scoreboardProcess{nodes: map[uint32]map[string]string{}, verdicts: map[string]string{}, details: map[string]string{}}
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 0 {
+			continue
+		}
+		switch fields[0] {
+		case "NODE":
+			var index uint64
+			values := map[string]string{}
+			for _, f := range fields[1:] {
+				k, v, ok := strings.Cut(f, "=")
+				if !ok {
+					continue
+				}
+				if k == "index" {
+					var err error
+					index, err = strconv.ParseUint(v, 10, 32)
+					if err != nil {
+						t.Fatalf("bad NODE index %q: %v", v, err)
+					}
+				} else {
+					values[k] = v
+				}
+			}
+			p.nodes[uint32(index)] = values
+		case "VERDICT":
+			if len(fields) != 3 {
+				t.Fatalf("bad VERDICT line %q", line)
+			}
+			p.verdicts[fields[1]] = fields[2]
+		case "XSYS":
+			for _, f := range fields[1:] {
+				k, v, ok := strings.Cut(f, "=")
+				if ok {
+					p.details["x_sys_unix_direct"] += k + "=" + v + " "
+				}
+			}
+		case "MAPORDER":
+			if len(fields) != 2 {
+				t.Fatalf("bad MAPORDER line %q", line)
+			}
+			p.mapOrder = fields[1]
+		}
+	}
+	if len(p.nodes) != len(scoreboardNodes) {
+		t.Fatalf("child reported %d nodes, want %d:\n%s", len(p.nodes), len(scoreboardNodes), out)
+	}
+	if p.mapOrder == "" {
+		t.Fatalf("child reported no MAPORDER:\n%s", out)
+	}
+	return p
+}
+
+// checkScoreboardDrift fails when one node's value differs between any two of
+// the fresh processes.
+func checkScoreboardDrift(procs []scoreboardProcess) error {
+	if len(procs) == 0 {
+		return fmt.Errorf("no scoreboard processes")
+	}
+	for _, n := range scoreboardNodes {
+		for _, key := range scoreboardPerNodeKeys {
+			want := procs[0].nodes[n.index][key]
+			for i := 1; i < len(procs); i++ {
+				got := procs[i].nodes[n.index][key]
+				if got != want {
+					return fmt.Errorf("node %s (%d) %s = %q in process 1, %q in process %d: a virtualised value must not follow the process",
+						n.name, n.index, key, want, got, i+1)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// checkScoreboardNodeSeparation fails when a value the plan declares per node
+// is the same on both nodes.
+func checkScoreboardNodeSeparation(procs []scoreboardProcess) error {
+	for i, p := range procs {
+		for _, key := range scoreboardNodeKeys {
+			a := p.nodes[scoreboardNodeA][key]
+			b := p.nodes[scoreboardNodeB][key]
+			if a == b {
+				return fmt.Errorf("process %d: nodes %s and %s share %s = %q: the plan declares it per node",
+					i+1, scoreboardNodes[0].name, scoreboardNodes[1].name, key, a)
+			}
+		}
+	}
+	return nil
+}
+
+// TestLeakScoreboardRejectsDrift is the failing control for the per-node
+// comparison: a changed value in one process, or two nodes with the same
+// per-node value, must fail.
+func TestLeakScoreboardRejectsDrift(t *testing.T) {
+	base := func() scoreboardProcess {
+		p := scoreboardProcess{nodes: map[uint32]map[string]string{}, verdicts: map[string]string{}}
+		for i, n := range scoreboardNodes {
+			p.nodes[n.index] = map[string]string{}
+			for _, key := range scoreboardPerNodeKeys {
+				p.nodes[n.index][key] = fmt.Sprintf("value-%d-%s", i, key)
+			}
+			p.nodes[n.index]["pid"] = strconv.Itoa(1001 + i)
+			p.nodes[n.index]["hostname"] = n.name
+			p.nodes[n.index]["uname"] = n.name
+			p.nodes[n.index]["env"] = "SCORE_ROLE=" + n.envValue
+			p.nodes[n.index]["random"] = fmt.Sprintf("rand-%d", i)
+		}
+		return p
+	}
+	good := []scoreboardProcess{base(), base(), base()}
+	if err := checkScoreboardDrift(good); err != nil {
+		t.Fatalf("identical processes rejected: %v", err)
+	}
+	if err := checkScoreboardNodeSeparation(good); err != nil {
+		t.Fatalf("distinct nodes rejected: %v", err)
+	}
+
+	drift := []scoreboardProcess{base(), base(), base()}
+	drift[1].nodes[scoreboardNodeA]["pid"] = "1002"
+	if err := checkScoreboardDrift(drift); err == nil {
+		t.Fatal("a value that changed between processes was accepted")
+	}
+
+	same := []scoreboardProcess{base(), base(), base()}
+	same[0].nodes[scoreboardNodeB]["hostname"] = same[0].nodes[scoreboardNodeA]["hostname"]
+	if err := checkScoreboardNodeSeparation(same); err == nil {
+		t.Fatal("the same hostname on two nodes was accepted")
+	}
 }

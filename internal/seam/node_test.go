@@ -1,6 +1,9 @@
 package seam
 
-import "testing"
+import (
+	"reflect"
+	"testing"
+)
 
 // TestNodeTable pins the name-to-index table every record is written from: the
 // first name registered is index 1, a repeated name keeps its index, index 0 is
@@ -16,8 +19,12 @@ func TestNodeTable(t *testing.T) {
 	SetNode("beta")
 	SetNode("alpha")
 	SetNode("")
-	if got, want := Nodes(), []Node{{Name: "alpha", Index: 1}, {Name: "beta", Index: 2}}; len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
-		t.Fatalf("table = %v, want %v", got, want)
+	want := []Node{
+		{Name: "alpha", Index: 1, Hostname: "alpha", PID: 1001, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC"},
+		{Name: "beta", Index: 2, Hostname: "beta", PID: 1002, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC"},
+	}
+	if got := Nodes(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("table = %+v, want %+v", got, want)
 	}
 	if !SeamPresent() {
 		// A stock binary registers what a bench declared, but no goroutine

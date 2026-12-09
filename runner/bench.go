@@ -1081,7 +1081,19 @@ func nodeRecords() []NodeRecord {
 	}
 	out := make([]NodeRecord, len(nodes))
 	for i, n := range nodes {
-		out[i] = NodeRecord{Name: n.Name, Index: n.Index}
+		out[i] = NodeRecord{
+			Name:  n.Name,
+			Index: n.Index,
+			Identity: NodeIdentityBlock{
+				Hostname: n.Hostname,
+				PID:      n.PID,
+				UID:      n.UID,
+				GID:      n.GID,
+				NumCPU:   n.NumCPU,
+				Zone:     n.Zone,
+				EnvKeys:  n.EnvKeys,
+			},
+		}
 	}
 	return out
 }

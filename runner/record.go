@@ -86,11 +86,9 @@ type Record struct {
 	// RecordRoot is DST_RECORD as read outside the bubble. A row written from
 	// inside the bubble needs it because the host variable is not visible there.
 	RecordRoot string `json:"-"`
-	// noIdentity marks a row written from inside the bubble. The build identity
-	// is left empty rather than computed there: the env reads would see the
-	// node's environment, and computing it before the bubble changes the
-	// goroutine ids a bench's timer order depends on.
-	noIdentity bool
+	// buildID is the identity a row written from inside the bubble resolved
+	// there. It is nil for a normal row, which stamps itself after the bubble.
+	buildID *identity
 }
 
 type Faults struct {
@@ -122,11 +120,27 @@ type CheckRecord struct {
 	Detail string `json:"detail,omitempty"`
 }
 
-// NodeRecord is one simulated node: the name a bench declared and the index the
-// runtime stamped on the goroutines that node started.
+// NodeRecord is one simulated node: the name a bench declared, the index the
+// runtime stamped on the goroutines that node started, and the identity the
+// system saw for it. The record states the values, so a run can be read without
+// re-deriving the defaults, and it lists only environment variable names: the
+// values are the service's and never leave the bubble.
 type NodeRecord struct {
-	Name  string `json:"name"`
-	Index uint32 `json:"index"`
+	Name     string            `json:"name"`
+	Index    uint32            `json:"index"`
+	Identity NodeIdentityBlock `json:"identity"`
+}
+
+// NodeIdentityBlock is one node's effective identity as package os, os/user,
+// runtime.NumCPU and the raw-syscall layer report it.
+type NodeIdentityBlock struct {
+	Hostname string   `json:"hostname"`
+	PID      int      `json:"pid"`
+	UID      int      `json:"uid"`
+	GID      int      `json:"gid"`
+	NumCPU   int      `json:"num_cpu"`
+	Zone     string   `json:"zone"`
+	EnvKeys  []string `json:"env_keys,omitempty"`
 }
 
 // MachinePlane is the machine plane's section: the dose counters every plane reports, plus the file charge's own account when the bench declared a cost model.
@@ -240,13 +254,120 @@ func identityOf() identity {
 	return identityValue
 }
 
-// headCommit is the GoDES commit this binary was built from, or empty when git cannot answer.
+// headCommit is the GoDES commit this binary was built from, or empty when git
+// cannot answer.
 func headCommit() string {
 	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
 	if err != nil {
 		return ""
 	}
 	return strings.TrimSpace(string(out))
+}
+
+// headCommitFiles resolves the same commit by reading .git. A failure row is
+// written inside the bubble, where spawning `git` would create goroutines on
+// the bench's clock; the file reads do not.
+func headCommitFiles() string {
+	dir, err := os.Getwd()
+	if err != nil {
+		return ""
+	}
+	for {
+		git := filepath.Join(dir, ".git")
+		if fi, err := os.Stat(git); err == nil {
+			return readGitHead(git, fi.IsDir())
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		dir = parent
+	}
+}
+
+// readGitHead resolves HEAD from a .git directory, or from the gitdir file a
+// worktree uses. A failed resolution is an empty commit, not an error: a
+// source tree without git history simply has no build commit to record.
+func readGitHead(gitPath string, isDir bool) string {
+	gitDir := gitPath
+	if !isDir {
+		b, err := os.ReadFile(gitPath)
+		if err != nil {
+			return ""
+		}
+		line := strings.TrimSpace(string(b))
+		const prefix = "gitdir: "
+		if !strings.HasPrefix(line, prefix) {
+			return ""
+		}
+		gitDir = strings.TrimSpace(strings.TrimPrefix(line, prefix))
+		if !filepath.IsAbs(gitDir) {
+			gitDir = filepath.Join(filepath.Dir(gitPath), gitDir)
+		}
+	}
+	return readGitHeadDir(gitDir)
+}
+
+func readGitHeadDir(gitDir string) string {
+	head, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	if err != nil {
+		return ""
+	}
+	line := strings.TrimSpace(string(head))
+	const refPrefix = "ref: "
+	if !strings.HasPrefix(line, refPrefix) {
+		return shortCommit(line)
+	}
+	ref := strings.TrimSpace(strings.TrimPrefix(line, refPrefix))
+	if commit := readGitRef(gitDir, ref); commit != "" {
+		return commit
+	}
+	// A worktree keeps its HEAD in the worktree's gitdir but its refs and
+	// packed-refs in the common directory.
+	common := gitDir
+	if b, err := os.ReadFile(filepath.Join(gitDir, "commondir")); err == nil {
+		common = strings.TrimSpace(string(b))
+		if !filepath.IsAbs(common) {
+			common = filepath.Join(gitDir, common)
+		}
+		if commit := readGitRef(common, ref); commit != "" {
+			return commit
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(common, "packed-refs"))
+	if err != nil {
+		return ""
+	}
+	for _, line := range strings.Split(string(b), "\n") {
+		fields := strings.Fields(line)
+		if len(fields) == 2 && fields[1] == ref {
+			return shortCommit(fields[0])
+		}
+	}
+	return ""
+}
+
+func readGitRef(gitDir, ref string) string {
+	b, err := os.ReadFile(filepath.Join(gitDir, filepath.FromSlash(ref)))
+	if err != nil {
+		return ""
+	}
+	return shortCommit(strings.TrimSpace(string(b)))
+}
+
+// shortCommit mirrors `git rev-parse --short`: seven hexadecimal characters for
+// a full object id. Anything else is empty, so a malformed HEAD does not become
+// a plausible-looking commit.
+func shortCommit(commit string) string {
+	if len(commit) == 40 {
+		for _, c := range commit {
+			if !strings.ContainsRune("0123456789abcdef", c) {
+				return ""
+			}
+		}
+		return commit[:7]
+	}
+	return ""
 }
 
 // hashFile is the first 12 hex characters of a file's SHA-256, or "none" when there is no such file.
@@ -263,9 +384,13 @@ func hashFile(path string) string {
 	return hex.EncodeToString(sum[:])[:12]
 }
 
-// stamp fills the process facts and the timestamp.
+// stamp fills the process facts and the timestamp. A row written from inside
+// the bubble carries the identity it resolved there.
 func (r *Record) stamp() {
 	id := identityOf()
+	if r.buildID != nil {
+		id = *r.buildID
+	}
 	r.Commit, r.Toolchain, r.Tags, r.Overlay = id.commit, id.toolchain, id.tags, id.overlay
 	if r.At == "" {
 		r.At = time.Now().UTC().Format(time.RFC3339)
@@ -284,9 +409,7 @@ func emitRow(r Record) error {
 	if root == "" && r.RunDir == "" {
 		return nil
 	}
-	if !r.noIdentity {
-		r.stamp()
-	}
+	r.stamp()
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
@@ -345,7 +468,16 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Pinned:       o.Pinned,
 		Toolchain:    runtime.Version(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
-		noIdentity:   true,
+		// The row is written inside the bubble, where the node environment
+		// hides DST_RECORD_TAGS and DST_RECORD_OVERLAY. Resolve the build
+		// identity now, from the names Drive captured and from .git: those are
+		// file reads, not a subprocess, so they create no goroutines.
+		buildID: &identity{
+			toolchain: runtime.Version(),
+			commit:    headCommitFiles(),
+			tags:      o.RecordTags,
+			overlay:   hashFile(o.RecordOverlay),
+		},
 	}
 	verdictsInto(&row, verdicts)
 	row.Envelope = envelope

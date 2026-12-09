@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "REFERENCE ONLY, not a CI gate. Temporal's cold build takes 14 to 26 minutes, so this table is recorded locally once and reviewed by hand. It uses the same canonical digest and the same volatile-field list as record_goldens.json. Regenerate with `make temporal-golden`.",
+  "note": "REFERENCE ONLY, not a CI gate. Temporal's cold build takes 14 to 26 minutes, so this table is recorded locally and reviewed by hand. It uses the same canonical digest and the same volatile-field list as record_goldens.json, plus one exclusion: `syscalls`. The per-syscall counts are not stable across runs: the munmap count has moved between 23144 and 23162 in earlier observations, and between 23282 and 23383 when this reference was recorded. Pinning them would make the reference flaky; that variation is a lead for Phase 7. The rest of the record, including the nodes identity block, is pinned. Regenerate with `make temporal-golden`.",
   "regen": "make temporal-golden",
   "cells": [
     {
@@ -10,7 +10,10 @@
       "budget": "20m"
     }
   ],
+  "exclude": [
+    "syscalls"
+  ],
   "records": {
-    "temporal/1/quiet/quiet": "6e33885a74d71859"
+    "temporal/1/quiet/quiet": "cd880d73f92da7d7"
   }
 }

@@ -1,16 +1,32 @@
 package seam
 
 import (
+	"sort"
+	"strings"
 	"sync"
 	"time"
 )
 
 // Node is one simulated node in the run's identity table: the name a bench
-// declared and the index the runtime stamps on the goroutines it started.
-// Index 0 is the unlabelled harness and is never listed.
+// declared, the index the runtime stamps on the goroutines it started, and the
+// effective identity and declared environment the record states. Index 0 is the
+// unlabelled harness and is never listed.
 type Node struct {
 	Name  string `json:"name"`
 	Index uint32 `json:"index"`
+	// Hostname, PID, UID, GID, NumCPU and Zone are the values this node reports
+	// through os, runtime.NumCPU and the raw-syscall layer, with defaults
+	// filled. PID comes from the node's syscall configuration (1000+index when
+	// unset); the other fields come from its NodeIdentity.
+	Hostname string `json:"hostname"`
+	PID      int    `json:"pid"`
+	UID      int    `json:"uid"`
+	GID      int    `json:"gid"`
+	NumCPU   int    `json:"num_cpu"`
+	Zone     string `json:"zone"`
+	// EnvKeys is the environment variable names the node declared, sorted. It
+	// carries keys only: a record must not copy a service's secret values.
+	EnvKeys []string `json:"env_keys,omitempty"`
 }
 
 // NodeIdentity is the fixed identity a simulated node reports through package
@@ -89,7 +105,8 @@ var nodeTable = struct {
 	names      []string
 	index      map[string]uint32
 	identities map[uint32]NodeIdentity
-}{index: map[string]uint32{}, identities: map[uint32]NodeIdentity{}}
+	configs    map[uint32]NodeConfig
+}{index: map[string]uint32{}, identities: map[uint32]NodeIdentity{}, configs: map[uint32]NodeConfig{}}
 
 // SetNode registers name (if it is new) and makes it the calling goroutine's
 // node. Every goroutine spawned from this one, directly or transitively,
@@ -119,7 +136,14 @@ type NodeConfig struct {
 // applies to every goroutine that runs under the name. ConfigureNode("") sets
 // node 0, the unlabelled harness.
 func ConfigureNode(name string, cfg NodeConfig) {
-	installNodeConfig(nodeIndex(name), name, cfg)
+	index := nodeIndex(name)
+	// The declaration is the seam's: copy the environment so a caller that
+	// reuses its slice cannot change what the record says the node declared.
+	cfg.Env = append([]string(nil), cfg.Env...)
+	nodeTable.mu.Lock()
+	nodeTable.configs[index] = cfg
+	nodeTable.mu.Unlock()
+	installNodeConfig(index, name, cfg)
 }
 
 // DeclareNode registers name with the identity the node reports and returns
@@ -165,7 +189,8 @@ func NodeName() string {
 	return ""
 }
 
-// Nodes is the node table in index order. Index 0 is implicit: an empty slice
+// Nodes is the node table in index order, with each node's effective identity
+// and declared environment keys filled in. Index 0 is implicit: an empty slice
 // means the run declared no nodes.
 func Nodes() []Node {
 	nodeTable.mu.Lock()
@@ -175,9 +200,57 @@ func Nodes() []Node {
 	}
 	out := make([]Node, len(nodeTable.names))
 	for i, name := range nodeTable.names {
-		out[i] = Node{Name: name, Index: uint32(i + 1)}
+		index := uint32(i + 1)
+		identity := nodeTable.identities[index].withDefaults(name)
+		cfg := nodeTable.configs[index]
+		pid := cfg.PID
+		if pid <= 0 {
+			pid = 1000 + int(index)
+		}
+		uid, gid := identity.UID, identity.GID
+		if cfg.UID > 0 {
+			uid = cfg.UID
+		}
+		if cfg.GID > 0 {
+			gid = cfg.GID
+		}
+		out[i] = Node{
+			Name:     name,
+			Index:    index,
+			Hostname: identity.Hostname,
+			PID:      pid,
+			UID:      uid,
+			GID:      gid,
+			NumCPU:   identity.NumCPU,
+			Zone:     identity.Zone,
+			EnvKeys:  envKeys(cfg.Env),
+		}
 	}
 	return out
+}
+
+// envKeys returns the variable names in a declared environment, sorted and
+// deduplicated. Values never leave the seam.
+func envKeys(env []string) []string {
+	if len(env) == 0 {
+		return nil
+	}
+	seen := map[string]bool{}
+	keys := make([]string, 0, len(env))
+	for _, kv := range env {
+		i := strings.IndexByte(kv, '=')
+		if i <= 0 {
+			continue
+		}
+		key := kv[:i]
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		keys = append(keys, key)
+	}
+	sort.Strings(keys)
+	return keys
 }
 
 // ResetNodes empties the table. The runner calls it at the start of each run.
@@ -186,6 +259,7 @@ func ResetNodes() {
 	nodeTable.names = nil
 	nodeTable.index = map[string]uint32{}
 	nodeTable.identities = map[uint32]NodeIdentity{}
+	nodeTable.configs = map[uint32]NodeConfig{}
 	nodeTable.mu.Unlock()
 	resetNodeIdentities()
 	resetNodeSyscall()

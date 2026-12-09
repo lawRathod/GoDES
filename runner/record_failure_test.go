@@ -94,9 +94,22 @@ func childRow(t *testing.T, mode string, extraEnv ...string) Record {
 }
 
 func TestRunFailureLeavesARow(t *testing.T) {
-	r := childRow(t, "fail")
+	overlay := filepath.Join(t.TempDir(), "overlay.json")
+	if err := os.WriteFile(overlay, []byte("{\"Replace\":{}}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	r := childRow(t, "fail", "DST_RECORD_TAGS=stock", "DST_RECORD_OVERLAY="+overlay)
 	if r.Outcome != "run-failed" {
 		t.Errorf("outcome = %q, want run-failed (a run that failed is not a run that ran)", r.Outcome)
+	}
+	if r.Commit == "" {
+		t.Error("commit is empty: a failure row must keep the build identity it can read outside the bubble")
+	}
+	if r.Tags != "stock" {
+		t.Errorf("tags = %q, want stock: the row was written after the build identity was primed", r.Tags)
+	}
+	if r.Overlay == "" || r.Overlay == "none" {
+		t.Errorf("overlay = %q, want the hash of the declared overlay file", r.Overlay)
 	}
 	if !strings.Contains(r.Failure, "leadership lost") {
 		t.Errorf("failure = %q, want the error the run returned", r.Failure)

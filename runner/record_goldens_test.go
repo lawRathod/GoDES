@@ -23,9 +23,12 @@ type recordGoldenSet struct {
 	Schema int    `json:"schema"`
 	Note   string `json:"note,omitempty"`
 	// Regen is the command a failure tells the developer to run.
-	Regen   string             `json:"regen"`
-	Cells   []recordGoldenCell `json:"cells"`
-	Records map[string]string  `json:"records"`
+	Regen string             `json:"regen"`
+	Cells []recordGoldenCell `json:"cells"`
+	// Exclude names extra top-level record paths this table's digest leaves
+	// out. The table's note must say why; the global volatile list is shared.
+	Exclude []string          `json:"exclude,omitempty"`
+	Records map[string]string `json:"records"`
 }
 
 type recordGoldenCell struct {
@@ -87,7 +90,7 @@ func TestRecordGoldens(t *testing.T) {
 		}
 	}
 
-	got, err := recordDigests(dir)
+	got, err := recordDigests(dir, set.Exclude)
 	if err != nil {
 		t.Fatalf("reading records under %s: %v", dir, err)
 	}
@@ -159,7 +162,8 @@ func checkGoldenCells(cells []recordGoldenCell) error {
 }
 
 // recordDigests is every record.json under root, keyed by the run's identity.
-func recordDigests(root string) (map[string]string, error) {
+// exclude is the table's own extra exclusion list.
+func recordDigests(root string, exclude []string) (map[string]string, error) {
 	out := map[string]string{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -182,7 +186,7 @@ func recordDigests(root string) (map[string]string, error) {
 			return fmt.Errorf("%s: %w", path, err)
 		}
 		key := fmt.Sprintf("%s/%d/%s/%s", meta.Bench, meta.Seed, meta.Profile, meta.Arm)
-		digest, err := CanonicalRecordDigest(b)
+		digest, err := CanonicalRecordDigestExcluding(b, exclude)
 		if err != nil {
 			return fmt.Errorf("%s: %w", path, err)
 		}
