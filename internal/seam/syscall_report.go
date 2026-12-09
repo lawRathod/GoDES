@@ -2,7 +2,6 @@ package seam
 
 import (
 	"fmt"
-	"sort"
 	"strings"
 )
 
@@ -38,10 +37,4 @@ func (s *SyscallStats) UnknownSummary() string {
 		parts = append(parts, fmt.Sprintf("overflow x%d", s.Overflow))
 	}
 	return strings.Join(parts, ", ")
-}
-
-// sortCounts orders a snapshot by syscall number, so a record's report is the
-// same whatever order the fixed table happened to land in.
-func sortCounts(counts []SyscallCount) {
-	sort.Slice(counts, func(i, j int) bool { return counts[i].Number < counts[j].Number })
 }

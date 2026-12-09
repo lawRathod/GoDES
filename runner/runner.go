@@ -40,8 +40,14 @@ type Options struct {
 	OnStall  func()
 	Schedule *faults.Schedule
 	Episode  RegimeWindow
-	Report   func() string
-	Script   func() *Director
+	// Pinned is the pin names read before the bubble. A failure row is written
+	// from inside the bubble, where the per-node environment cannot see DSTPIN.
+	Pinned []string
+	// RecordRoot is DST_RECORD read before the bubble. A failure row is written
+	// from inside it, where the node environment cannot see the host variable.
+	RecordRoot string
+	Report     func() string
+	Script     func() *Director
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -78,6 +84,15 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	t.Helper()
 
 	o.startedAt = time.Now()
+	if o.RecordRoot == "" {
+		o.RecordRoot = recordRoot()
+	}
+	// A run-failed row is written from inside the bubble. Prime the build
+	// identity here, outside it, so DST_RECORD_TAGS and DST_RECORD_OVERLAY are
+	// the host's values rather than the node environment's empty ones.
+	if o.RecordRoot != "" {
+		identityOf()
+	}
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
 	}

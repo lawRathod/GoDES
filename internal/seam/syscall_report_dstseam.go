@@ -2,7 +2,11 @@
 
 package seam
 
-import _ "unsafe" // for go:linkname
+import (
+	"sort"
+
+	_ "unsafe" // for go:linkname
+)
 
 // Package syscall's report functions are push-linknamed in the overlay module
 // (runtime_overlay/_seam/syscallvirt/syscall.go). The dstseed tag is included
@@ -40,6 +44,6 @@ func SyscallSnapshot() *SyscallStats {
 			stats.ByNumber = append(stats.ByNumber, SyscallCount{Number: nr, Count: count})
 		}
 	}
-	sortCounts(stats.ByNumber)
+	sort.Slice(stats.ByNumber, func(i, j int) bool { return stats.ByNumber[i].Number < stats.ByNumber[j].Number })
 	return stats
 }
