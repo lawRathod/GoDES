@@ -72,7 +72,7 @@ func TestFakeListenerAcceptAfterDial(t *testing.T) {
 func TestFakeListenerCloseUnblocksAccept(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	acceptDone := make(chan struct{})
@@ -178,7 +178,7 @@ func TestFakeDialerListenerNotFound(t *testing.T) {
 
 // TestFakeListenerDoubleClose returns nil on second Close.
 func TestFakeListenerDoubleClose(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	if err := listener.Close(); err != nil {
@@ -191,7 +191,7 @@ func TestFakeListenerDoubleClose(t *testing.T) {
 
 // TestFakeListenerAcceptAfterClose returns error immediately.
 func TestFakeListenerAcceptAfterClose(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	listener.Close()
@@ -242,7 +242,7 @@ func TestFakeDialerListenerDeterminism(t *testing.T) {
 func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 	listener := dialer.RegisterListener("svc:1")
 
 	// No Accept goroutine — DialContext succeeds but the server conn sits

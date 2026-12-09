@@ -64,8 +64,8 @@ func TestObserverReceivesEveryWrite(t *testing.T) {
 
 // TestObserverConnSeqMonotonic asserts each connection numbers its observed writes monotonically from 1, independently of other connections.
 func TestObserverConnSeqMonotonic(t *testing.T) {
-	c1, _ := NewFakeConnPair("a:1", "a:2", time.Duration(0)*time.Millisecond)
-	c2, _ := NewFakeConnPair("b:1", "b:2", time.Duration(0)*time.Millisecond)
+	c1, _ := NewFakeConnPair("a:1", "a:2", 0)
+	c2, _ := NewFakeConnPair("b:1", "b:2", 0)
 	obs1 := &captureObserver{}
 	obs2 := &captureObserver{}
 	c1.SetTransportObserver(obs1)
@@ -101,7 +101,7 @@ func TestObserverConnSeqMonotonic(t *testing.T) {
 func TestObserverQueuedReflectsPending(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	client, server := NewFakeConnPair("c:1", "s:1", time.Duration(0)*time.Millisecond)
+	client, server := NewFakeConnPair("c:1", "s:1", 0)
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 
@@ -178,7 +178,7 @@ func (c *FakeConn) recvBytes() int {
 // TestObserverNilIsZeroCost asserts a nil observer leaves Write behavior
 // untouched: no panic, no observer calls.
 func TestObserverNilIsZeroCost(t *testing.T) {
-	client, _ := NewFakeConnPair("c:1", "s:1", time.Duration(0)*time.Millisecond)
+	client, _ := NewFakeConnPair("c:1", "s:1", 0)
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 	client.SetTransportObserver(nil) // disable again
@@ -192,7 +192,7 @@ func TestObserverNilIsZeroCost(t *testing.T) {
 }
 
 func TestDialerPropagatesObserver(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 	obs := &captureObserver{}
 	dialer.SetTransportObserver(obs)
 
@@ -237,7 +237,7 @@ func TestDialerPropagatesObserver(t *testing.T) {
 // non-decreasing on the virtual clock.
 func TestBubbleTsMsNonDecreasing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client, _ := NewFakeConnPair("c:1", "s:1", time.Duration(0)*time.Millisecond)
+		client, _ := NewFakeConnPair("c:1", "s:1", 0)
 		defer client.Close()
 		obs := &captureObserver{}
 		client.SetTransportObserver(obs)

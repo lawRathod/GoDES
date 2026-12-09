@@ -259,7 +259,7 @@ func runClusterExperiment(t *testing.T) {
 	}
 	boot := time.Now()
 	if dose > 0 {
-		sched, serr := faults.New(7, time.Duration(0)*time.Millisecond, faults.Fault{
+		sched, serr := faults.New(7, 0, faults.Fault{
 			Site: faults.SiteIO, Kind: faults.Delay, Key: "fsync",
 			Rate: 1000, Offset: time.Duration(dose) * time.Millisecond, Start: time.Duration(winStart) * time.Millisecond, End: time.Duration(winEnd) * time.Millisecond,
 		})

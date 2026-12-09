@@ -44,7 +44,7 @@ func TestFakeDialerDialContextCreatesConn(t *testing.T) {
 // TestFakeDialerAcceptRemovesFromRegistry verifies that Accept removes the
 // server-side connection from the registry, so a second Accept returns nil.
 func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 
 	conn, _ := dialer.DialContext(context.Background(), "svc:1")
 	_ = conn
@@ -63,7 +63,7 @@ func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
 // TestFakeDialerDuplicateDialErrors verifies that DialContext returns an
 // error when called twice for the same address before Accept.
 func TestFakeDialerDuplicateDialErrors(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 
 	_, err := dialer.DialContext(context.Background(), "dup:1")
 	if err != nil {
@@ -79,7 +79,7 @@ func TestFakeDialerDuplicateDialErrors(t *testing.T) {
 // TestFakeDialerAcceptReturnsNilForNoDialer verifies that Accept on an
 // address that was never dialed returns nil.
 func TestFakeDialerAcceptReturnsNilForNoDialer(t *testing.T) {
-	dialer := NewFakeDialer(time.Duration(0) * time.Millisecond)
+	dialer := NewFakeDialer(0)
 
 	srv := dialer.Accept("never:dialed")
 	if srv != nil {
