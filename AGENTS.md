@@ -65,8 +65,9 @@ backwards: fix a violation rather than listing it.
   compares the canonical record digest (every record field except `runner.VolatileRecordFields`) and
   the `SEAMTRACE` event streams.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets, one
-  process and one record per run, resumable (a completed cell is skipped), in a deterministic order
-  (bench, pin set, quiet-first profile, ascending seed). The etcd experiments are specs:
+  process and one record per run, in a deterministic order (bench, pin set, quiet-first profile,
+  ascending seed). It is resumable: a cell is skipped only when every expected arm is present and
+  its record passes `godes record check`; otherwise it is rerun. The etcd experiments are specs:
   `bench/etcd/experiments/metastable/t1-2mib.json`, `t1-16mib.json` and
   `bench/etcd/experiments/recovery/storm.json`.
 - `go tool godes record check <root> [--strict]` validates the rows under a record root: checks,

@@ -23,9 +23,10 @@ import (
 const sweepUsage = `godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
 
 Run a declared sweep: seeds x fault profiles x pin sets. Each cell is one
-process, and each run leaves its own record under ROOT. A cell whose record is
-already present is skipped, so the sweep is resumable. The run order is
-deterministic: bench, pin set, profile (quiet first), seed ascending.
+process, and each run leaves its own record under ROOT. A cell is skipped only
+when every expected arm is present and its record passes godes record check;
+otherwise it is rerun. The run order is deterministic: bench, pin set, profile
+(quiet first), seed ascending.
 
   -spec FILE        read the sweep declaration from FILE
   -bench B[,B]      registered bench name(s) or package directories
@@ -87,6 +88,14 @@ type sweepRow struct {
 	Outcome string
 	Exp     string
 	World   map[string]any
+}
+
+// armsProbe is the cached result of asking one bench for its expected arm set
+// under one profile. A failed probe is cached too: the same broken bench must
+// not be compiled once per seed.
+type armsProbe struct {
+	arms []string
+	err  error
 }
 
 // listFlag is a repeatable string flag.
@@ -287,6 +296,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	armsCache := map[string]armsProbe{}
 	started := time.Now()
 	var ok, failed, skipped int
 	for _, cell := range cells {
@@ -295,24 +305,54 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if sweepDone(recordRoot, cell, shapeEnv, pins, rows) {
+		key := cell.Bench.Arg + "\x00" + cell.Profile + "\x00" + envKey(shapeEnv)
+		probe, okProbe := armsCache[key]
+		if !okProbe {
+			arms, err := probeArms(root, cell.Bench.Arg, cell.Profile, spec.Run, shapeEnv)
+			probe = armsProbe{arms: arms, err: err}
+			armsCache[key] = probe
+		}
+		if probe.err != nil {
+			failed++
+			reason := "cannot list arms: " + probe.err.Error()
+			if err := writeSweepDriverRow(recordRoot, cell, reason, "", reason); err != nil {
+				return err
+			}
+			fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s arms=0 | reason: %s\n",
+				cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), reason)
+			continue
+		}
+		want := probe.arms
+		done, why := sweepDone(recordRoot, cell, shapeEnv, pins, want, rows)
+		if done {
 			skipped++
 			continue
 		}
+		if why != "" {
+			fmt.Fprintf(stdout, "RERUN %s seed=%d profile=%s shape=%s: %s\n",
+				cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), why)
+		}
 
+		seenRows := map[string]bool{}
+		for _, row := range rows {
+			seenRows[row.Path] = true
+		}
 		exit, output, note := runSweepCell(root, recordRoot, logDir, cell, pinFiles, cell.Shape.Pins, shapeEnv, spec.Budget, timeout, spec.Run)
 		rows, err = scanSweepRows(recordRoot)
 		if err != nil {
 			return err
 		}
-		got := matchingSweepRows(rows, cell, pins)
-		summary := sweepCellSummary(got)
+		// Only rows this run wrote count. An env-only shape cannot be told
+		// apart from another shape by its world, so old rows must not complete it.
+		fresh := freshSweepRows(rows, seenRows)
+		summary := sweepCellSummary(fresh)
 		if summary == "" {
 			summary = "rows=0"
 		}
-		if len(got) > 0 {
+		complete, used, missing := cellComplete(fresh, want)
+		if complete {
 			ok++
-			if err := writeSweepMarker(recordRoot, cell, got); err != nil {
+			if err := writeSweepMarker(recordRoot, cell, used); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s exit=%d %s\n",
@@ -321,18 +361,20 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		}
 
 		failed++
-		reason := sweepFailureReason(output)
+		reason := "missing or unusable arms: " + strings.Join(missing, ",")
+		if len(missing) == 0 {
+			reason = "the cell's records do not pass record check"
+		}
 		if note != "" {
 			reason = note
-		}
-		if reason == "" {
-			reason = "the cell produced no record"
+		} else if r := sweepFailureReason(output); r != "" && len(fresh) == 0 {
+			reason = r
 		}
 		if err := writeSweepDriverRow(recordRoot, cell, reason, output, note); err != nil {
 			return err
 		}
-		fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s exit=%d rows=0 | reason: %s\n",
-			cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), exit, reason)
+		fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s exit=%d %s | reason: %s\n",
+			cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), exit, summary, reason)
 	}
 	elapsed := time.Since(started)
 	fmt.Fprintf(stdout, "SWEEP cells=%d ok=%d failed=%d skipped=%d wall_s=%.1f\n",
@@ -555,6 +597,24 @@ func mergeStringMaps(base, over map[string]string) map[string]string {
 	return out
 }
 
+// envKey is a stable key for an environment map, so the arms probe is cached
+// per (bench, profile, environment) without map iteration order leaking in.
+func envKey(env map[string]string) string {
+	keys := make([]string, 0, len(env))
+	for k := range env {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	var b strings.Builder
+	for _, k := range keys {
+		b.WriteString(k)
+		b.WriteByte('=')
+		b.WriteString(env[k])
+		b.WriteByte('\x00')
+	}
+	return b.String()
+}
+
 // effectivePins is the pin set a row must carry for the cell to count as
 // already run. Pin files are read and overlaid by the shape's pins, in the
 // same order the runner applies them.
@@ -625,22 +685,112 @@ func shapeLabel(cell sweepCell) string {
 	return cell.Shape.Name
 }
 
-func sweepDone(root string, cell sweepCell, env map[string]string, pins map[string]string, rows []sweepRow) bool {
+// probeArms asks the bench's own runner for the arm set the resolved profile
+// will produce. It returns before building anything, so the price is a cached
+// test-binary compile, not a cell.
+func probeArms(root, benchArg, profile, runRegex string, env map[string]string) ([]string, error) {
+	args := []string{"tool", "godes", "bench", benchArg,
+		"-seed", "1", "-faults", profile, "-arms", "--", "-run", runRegex}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Dir = root
+	cmd.Env = mergeEnv(os.Environ(), env)
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := cmd.Run()
+	text := out.String()
+
+	for _, line := range strings.Split(text, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "ARMS ") {
+			continue
+		}
+		for _, field := range strings.Fields(line) {
+			if !strings.HasPrefix(field, "arms=") {
+				continue
+			}
+			arms := splitCSV(strings.TrimPrefix(field, "arms="))
+			if len(arms) == 0 {
+				return nil, fmt.Errorf("the ARMS line names no arm")
+			}
+			return arms, nil
+		}
+	}
+	if i := strings.Index(text, "SKIP:"); i >= 0 {
+		reason := strings.TrimSpace(strings.SplitN(text[i+len("SKIP:"):], "\n", 2)[0])
+		return nil, fmt.Errorf("the bench skipped before runner.Run: %s", reason)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("%v: %s", err, tailLines(text, 4))
+	}
+	return nil, fmt.Errorf("no ARMS line: %s", tailLines(text, 4))
+}
+
+// cellComplete reports whether every expected arm has a row whose outcome is
+// "ran" and whose record passes `godes record check` without --strict. Units
+// debt is usable; transcript, driver, aborted and failed rows are not.
+func cellComplete(rows []sweepRow, want []string) (bool, []sweepRow, []string) {
+	if len(want) == 0 {
+		return false, nil, []string{"(the bench named no arms)"}
+	}
+	used := make([]sweepRow, 0, len(want))
+	var missing []string
+	for _, arm := range want {
+		found := false
+		for _, row := range rows {
+			if row.Arm != arm || row.Outcome != "ran" {
+				continue
+			}
+			kind, _, err := runner.CheckRecordFile(row.Path)
+			if err != nil {
+				continue
+			}
+			if kind != "" && kind != runner.RecordUnitsDebt {
+				continue
+			}
+			used = append(used, row)
+			found = true
+			break
+		}
+		if !found {
+			missing = append(missing, arm)
+		}
+	}
+	return len(missing) == 0, used, missing
+}
+
+// markerRows reads the arm and outcome from a completed cell's marker rows.
+// The record check itself is done by cellComplete, so a marker from an older
+// godes version that recorded a partial cell is rejected too.
+func markerRows(paths []string) []sweepRow {
+	rows := make([]sweepRow, 0, len(paths))
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		var meta struct {
+			Arm     string `json:"arm"`
+			Outcome string `json:"outcome"`
+		}
+		if json.Unmarshal(b, &meta) != nil {
+			continue
+		}
+		rows = append(rows, sweepRow{Path: path, Arm: meta.Arm, Outcome: meta.Outcome})
+	}
+	return rows
+}
+
+func sweepDone(root string, cell sweepCell, env map[string]string, pins map[string]string, want []string, rows []sweepRow) (bool, string) {
 	if marker := sweepMarkerPath(root, cell); fileExists(marker) {
 		if b, err := os.ReadFile(marker); err == nil {
 			var done struct {
 				Rows []string `json:"rows"`
 			}
-			if json.Unmarshal(b, &done) == nil && len(done.Rows) > 0 {
-				all := true
-				for _, path := range done.Rows {
-					if !fileExists(path) {
-						all = false
-						break
-					}
-				}
-				if all {
-					return true
+			if json.Unmarshal(b, &done) == nil {
+				if complete, _, _ := cellComplete(markerRows(done.Rows), want); complete {
+					return true, ""
 				}
 			}
 		}
@@ -648,9 +798,17 @@ func sweepDone(root string, cell sweepCell, env map[string]string, pins map[stri
 	// A cell with environment-only identity cannot be matched from its record:
 	// the record does not carry the environment. Require the marker for those.
 	if len(env) > 0 {
-		return false
+		return false, ""
 	}
-	return len(matchingSweepRows(rows, cell, pins)) > 0
+	matched := matchingSweepRows(rows, cell, pins)
+	complete, _, missing := cellComplete(matched, want)
+	if complete {
+		return true, ""
+	}
+	if len(matched) > 0 {
+		return false, "missing or unusable arms: " + strings.Join(missing, ",")
+	}
+	return false, ""
 }
 
 func sweepMarkerPath(root string, cell sweepCell) string {
@@ -744,6 +902,19 @@ func matchingSweepRows(rows []sweepRow, cell sweepCell, pins map[string]string) 
 			continue
 		}
 		out = append(out, row)
+	}
+	return out
+}
+
+// freshSweepRows is the rows written after the cell's run started. The sweep
+// uses only these to prove completion: a row from an earlier attempt, or from
+// another env-only shape with the same world, is not this cell's evidence.
+func freshSweepRows(rows []sweepRow, seen map[string]bool) []sweepRow {
+	var out []sweepRow
+	for _, row := range rows {
+		if !seen[row.Path] {
+			out = append(out, row)
+		}
 	}
 	return out
 }

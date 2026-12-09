@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -146,6 +147,124 @@ func TestSweepWorkerpoolResumes(t *testing.T) {
 	if spec.Cells != 1 {
 		t.Fatalf("descriptor cells = %d, want 1", spec.Cells)
 	}
+}
+
+// TestSweepResumeRequiresFullArmSet is the failing control for resume: a cell
+// with only its control arm must not count as done. The sweep must rerun it
+// and leave the full quiet + quiet-again set.
+func TestSweepResumeRequiresFullArmSet(t *testing.T) {
+	requireOverlay(t)
+	root := t.TempDir()
+	writeSweepTestRecord(t, root, "workerpool/quiet/20260101T000000Z-s1/record.json",
+		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"control","outcome":"ran",`+
+			`"checks":[{"name":"synthetic","state":"PASS"}],"fingerprint":"synthetic","samples":"n/a: test row"}`)
+
+	args := []string{"-bench", repoPath(t, "examples/workerpool"), "-seeds", "1", "-profiles", "quiet",
+		"-record", root, "-budget", "60s", "-cell-timeout", "2m"}
+	var first bytes.Buffer
+	if err := runSweep(args, &first, &first); err != nil {
+		t.Fatalf("sweep: %v\n%s", err, first.String())
+	}
+	if !strings.Contains(first.String(), "RERUN workerpool") || !strings.Contains(first.String(), "quiet,quiet-again") {
+		t.Fatalf("sweep did not report the missing arms:\n%s", first.String())
+	}
+	if !strings.Contains(first.String(), "ok=1 failed=0 skipped=0") {
+		t.Fatalf("sweep did not rerun the incomplete cell:\n%s", first.String())
+	}
+
+	rows, err := scanSweepRows(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	arms := map[string]bool{}
+	for _, row := range rows {
+		if row.Bench == "workerpool" && row.Seed == 1 && row.Profile == "quiet" {
+			arms[row.Arm] = true
+		}
+	}
+	for _, want := range []string{"quiet", "quiet-again"} {
+		if !arms[want] {
+			t.Errorf("after the rerun the cell has no %q arm; rows=%v", want, arms)
+		}
+	}
+
+	var second bytes.Buffer
+	if err := runSweep(args, &second, &second); err != nil {
+		t.Fatalf("resumed sweep: %v\n%s", err, second.String())
+	}
+	if !strings.Contains(second.String(), "skipped=1") {
+		t.Fatalf("the completed cell was not skipped:\n%s", second.String())
+	}
+}
+
+// TestProbeArmsWorkerpool pins the listing the sweep trusts: quiet declares
+// the determinism pair, a faulted profile declares armed/control/control-again.
+func TestProbeArmsWorkerpool(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	bench := repoPath(t, "examples/workerpool")
+	quiet, err := probeArms(root, bench, "quiet", "^TestBench$", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(quiet, ","); got != "quiet,quiet-again" {
+		t.Errorf("quiet arms = %s, want quiet,quiet-again", got)
+	}
+	faulted, err := probeArms(root, bench, "adversarial", "^TestBench$", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(faulted, ","); got != "armed,control,control-again" {
+		t.Errorf("adversarial arms = %s, want armed,control,control-again", got)
+	}
+}
+
+// TestCellCompleteRequiresUsableRecords pins the second half of the resume
+// rule: an arm exists only when its row ran and passes record check.
+func TestCellCompleteRequiresUsableRecords(t *testing.T) {
+	root := t.TempDir()
+	quiet := writeSweepTestRecord(t, root, "a/quiet/record.json",
+		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet","outcome":"ran",`+
+			`"checks":[{"name":"x","state":"PASS"}],"fingerprint":"x","samples":"n/a: test row"}`)
+	again := writeSweepTestRecord(t, root, "a/quiet-again/record.json",
+		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran"}`)
+	rows := []sweepRow{
+		{Path: quiet, Arm: "quiet", Outcome: "ran"},
+		{Path: again, Arm: "quiet-again", Outcome: "ran"},
+	}
+	complete, used, missing := cellComplete(rows, []string{"quiet", "quiet-again"})
+	if complete || len(used) != 1 || strings.Join(missing, ",") != "quiet-again" {
+		t.Fatalf("cellComplete = (%v, %v, %v), want the unreadable quiet-again row rejected", complete, used, missing)
+	}
+
+	writeSweepTestRecord(t, root, "a/quiet-again/record.json",
+		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran",`+
+			`"checks":[{"name":"x","state":"PASS"}],"fingerprint":"x","samples":"n/a: test row"}`)
+	complete, used, missing = cellComplete(rows, []string{"quiet", "quiet-again"})
+	if !complete || len(used) != 2 || len(missing) != 0 {
+		t.Fatalf("cellComplete = (%v, %v, %v), want a complete cell", complete, used, missing)
+	}
+
+	// A run-failed row is not a completed arm even when its record is readable.
+	rows[1].Outcome = "run-failed"
+	if complete, _, _ := cellComplete(rows, []string{"quiet", "quiet-again"}); complete {
+		t.Fatal("a run-failed row completed the cell")
+	}
+}
+
+func writeSweepTestRecord(t *testing.T, root, rel, body string) string {
+	t.Helper()
+	path := filepath.Join(root, filepath.FromSlash(rel))
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // TestSweepDeadCellWritesADriverRow is the failing control for resumability:
