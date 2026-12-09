@@ -115,6 +115,7 @@ func TestArrivalRefusesWhatItCannotHonour(t *testing.T) {
 		{Arrival{Kind: "poisson", Mean: 37 * time.Millisecond}, "unknown arrival kind"},
 		{Arrival{Kind: ArrivalExp}, "mean must be positive"},
 		{Arrival{Kind: ArrivalConst, Mean: -time.Millisecond}, "mean must be positive"},
+		{Arrival{Kind: ArrivalExp, Mean: time.Microsecond}, "mean must be at least 1ms"},
 	} {
 		err := c.a.Validate()
 		if err == nil || !contains(err.Error(), c.want) {
