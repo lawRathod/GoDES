@@ -1,6 +1,6 @@
 {
   "note": "T1 at a 2 MiB quota: the recovery-limit-cycle ladder (the old experiments/metastable/sweep.sh). Reproduce with: go tool godes sweep -spec bench/etcd/experiments/metastable/t1-2mib.json",
-  "record": "out/etcd/metastable-t1-2mib",
+  "record": "out/metastable-t1-2mib",
   "benches": ["etcd"],
   "profiles": ["quiet"],
   "seeds": "1-20",
