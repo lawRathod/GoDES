@@ -1,6 +1,6 @@
 package faults
 
-import "github.com/lawRathod/GoDES/core"
+import "github.com/lawRathod/GoDES/seed"
 
 // Sampler is one site's view of a schedule: the only thing a fault site ever talks to.
 type Sampler struct {
@@ -20,17 +20,17 @@ type cnt struct {
 // so it can be called once at setup and kept.
 func (s *Schedule) At(site Site) Sampler { return Sampler{sched: s, site: site} }
 
-func instant(now core.SimTime, mode DrawMode) core.SimTime {
+func instant(now seed.SimTime, mode DrawMode) seed.SimTime {
 	if mode != DrawQuantum {
 		return now
 	}
 	q := int64(Quantum)
-	return core.NewSimTime(now.Int64() / q * q)
+	return seed.NewSimTime(now.Int64() / q * q)
 }
 
 // decideAt resolves a fault's window at at, reporting whether at is inside it. An anchored
 // window whose mark has not arrived is not active: it has not happened yet. The caller holds mu.
-func (s *Schedule) decideAt(w *window, at core.SimTime) bool {
+func (s *Schedule) decideAt(w *window, at seed.SimTime) bool {
 	start, end := w.absStart, w.absEnd
 	if name := w.fault.Anchor; name != "" {
 		found := false
@@ -55,7 +55,7 @@ func (s *Schedule) decideAt(w *window, at core.SimTime) bool {
 // observe updates the engagement record for one window at one instant. It draws nothing and
 // feeds nothing: Reached and Healed are read by reporting, never by a decision. The caller
 // holds mu.
-func (s *Schedule) observe(i int, active bool, now core.SimTime) {
+func (s *Schedule) observe(i int, active bool, now seed.SimTime) {
 	switch {
 	case active:
 		s.cov[i].Reached = true
@@ -73,7 +73,7 @@ func match(w *window, site Site, key string) bool {
 	return w.fault.Key == "" || w.fault.Key == key
 }
 
-func (s Sampler) Active(now core.SimTime) (Fault, bool) {
+func (s Sampler) Active(now seed.SimTime) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
@@ -97,14 +97,14 @@ func (s Sampler) Active(now core.SimTime) (Fault, bool) {
 }
 
 // Hit reports whether this event is taken by an event primitive, and which one.
-func (s Sampler) Hit(now core.SimTime, key string) (Fault, bool) { return s.hit(now, key, "") }
+func (s Sampler) Hit(now seed.SimTime, key string) (Fault, bool) { return s.hit(now, key, "") }
 
-func (s Sampler) HitKind(now core.SimTime, key string, kind Kind) (Fault, bool) {
+func (s Sampler) HitKind(now seed.SimTime, key string, kind Kind) (Fault, bool) {
 	return s.hit(now, key, kind)
 }
 
 // hit is the shared body; kind == "" admits every event primitive.
-func (s Sampler) hit(now core.SimTime, key string, kind Kind) (Fault, bool) {
+func (s Sampler) hit(now seed.SimTime, key string, kind Kind) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
@@ -144,7 +144,7 @@ func (s Sampler) hit(now core.SimTime, key string, kind Kind) (Fault, bool) {
 }
 
 // Magnitude reports the magnitude this event carries: Delay scales, Skew offsets.
-func (s Sampler) Magnitude(now core.SimTime, key string) (Mag, bool) {
+func (s Sampler) Magnitude(now seed.SimTime, key string) (Mag, bool) {
 	if s.sched == nil {
 		return Mag{}, false
 	}
@@ -204,7 +204,7 @@ func (s *Schedule) exhausted(i int) bool {
 }
 
 // take performs the draw for one window: false when this event is not taken. The caller holds mu.
-func (s Sampler) take(w *window, now core.SimTime, key string) bool {
+func (s Sampler) take(w *window, now seed.SimTime, key string) bool {
 	if w.fault.Draw == DrawQuantum {
 		q := uint64(instant(now, DrawQuantum).Int64() / int64(Quantum))
 		return coin(s.sched.seed, w.fault.Site, w.fault.Kind, "", q)%1000 < w.fault.Rate

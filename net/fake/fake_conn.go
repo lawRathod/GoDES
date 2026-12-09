@@ -9,7 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 type deadlineError struct{}
@@ -23,7 +23,7 @@ var ErrDeadlineExceeded error = deadlineError{}
 
 // FakeConn implements net.Conn for the deterministic transport layer.
 type FakeConn struct {
-	deliver func(delay core.SimTime, fn func())
+	deliver func(delay seed.SimTime, fn func())
 
 	deliverMu    sync.Mutex
 	deliverQueue []func()
@@ -41,7 +41,7 @@ type FakeConn struct {
 	writeCh       chan struct{}
 	inflightBytes int64
 	peer          *FakeConn
-	latency       core.SimTime
+	latency       seed.SimTime
 	policy        NetworkPolicy // nil means direct delivery (no fault injection)
 	closed        bool
 
@@ -68,7 +68,7 @@ type streamSlot struct {
 
 // NewFakeConnPair creates two connected FakeConns.  Data written to one
 // becomes readable on the other after latency ticks of simulation time.
-func NewFakeConnPair(localA, localB string, latency core.SimTime) (*FakeConn, *FakeConn) {
+func NewFakeConnPair(localA, localB string, latency seed.SimTime) (*FakeConn, *FakeConn) {
 	a := &FakeConn{
 		deliver:    bubbleDeliver,
 		localAddr:  NewFakeAddr(localA),
@@ -230,7 +230,7 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 }
 
 // deliverInOrder hands one message to this connection's delivery primitive and guarantees the peer sees writes in the order they were written.
-func (c *FakeConn) deliverInOrder(lat core.SimTime, fn func()) {
+func (c *FakeConn) deliverInOrder(lat seed.SimTime, fn func()) {
 	c.streamMu.Lock()
 	if lat <= 0 && len(c.pending) == 0 {
 		c.streamMu.Unlock()
@@ -278,7 +278,7 @@ func (c *FakeConn) deliverMaybeDuplicate(data []byte, src, dst string) {
 }
 
 // notifyLatency reports the latency a message's delivery carries, to an observer that asked for it.
-func (c *FakeConn) notifyLatency(src, dst string, delay core.SimTime) {
+func (c *FakeConn) notifyLatency(src, dst string, delay seed.SimTime) {
 	o, ok := c.observer.(LatencyObserver)
 	if !ok {
 		return

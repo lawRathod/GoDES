@@ -3,14 +3,14 @@ package fake
 import (
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // TestCompositePolicy: a bench combines a latency model with a partition or a drop rate,
 // and the combination must not lose either half -- the delay is the sum, the drop is any.
 func TestCompositePolicy(t *testing.T) {
 	latency := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 5})
-	partition := NewPartitionPolicy(func() core.SimTime { return 0 }, PartitionConfig{
+	partition := NewPartitionPolicy(func() seed.SimTime { return 0 }, PartitionConfig{
 		StartMs: 10, EndMs: 20,
 		GroupFn: func(host string) int {
 			if host == "a" {
@@ -27,7 +27,7 @@ func TestCompositePolicy(t *testing.T) {
 	if p.ShouldDrop("a", "b", nil) {
 		t.Fatal("dropped outside the partition window (the partition member is off, the latency member never drops)")
 	}
-	alwaysDrop := NewPartitionPolicy(func() core.SimTime { return 15 }, PartitionConfig{
+	alwaysDrop := NewPartitionPolicy(func() seed.SimTime { return 15 }, PartitionConfig{
 		StartMs: 10, EndMs: 20,
 		GroupFn: func(host string) int {
 			if host == "a" {

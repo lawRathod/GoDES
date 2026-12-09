@@ -4,8 +4,9 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
+	seam "github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // Slot-kind indices: the patched runtime's dstFaultKind* constants.
@@ -19,19 +20,11 @@ const (
 	kindClockSkew    = 7
 )
 
-// maxSlots mirrors the runtime's window capacity. More declared faults than the machine plane can
-// hold is an error, never a silent truncation.
-const maxSlots = 16
+// maxSlots and slot are the runtime's window capacity and layout, owned by
+// internal/seam: this package keeps no linkname of its own.
+const maxSlots = seam.MaxFaultSlots
 
-// slot mirrors the patched runtime's dstFaultSlot field for field. Every field is uint64 so the
-// two sides cannot disagree about padding: a linknamed call carries a memory layout, not a type.
-type slot struct {
-	kind     uint64
-	startMs  uint64
-	endMs    uint64
-	scale    uint64 // magnitude permille, or the share of decisions for a selective kind
-	nameHash uint64 // faults.CoinName(site, kind, key)
-}
+type slot = seam.FaultSlot
 
 // machineSite reports whether a site belongs to this plane at all.
 func machineSite(s faults.Site) bool {
@@ -102,7 +95,7 @@ func slotMagnitude(f faults.Fault) uint64 {
 
 // Options are what the machine plane needs from its caller beyond the schedule.
 type Options struct {
-	Sleep func(core.SimTime)
+	Sleep func(seed.SimTime)
 }
 
 func Install(s *faults.Schedule) (bool, error) { return InstallWith(s, Options{}) }
@@ -110,7 +103,7 @@ func Install(s *faults.Schedule) (bool, error) { return InstallWith(s, Options{}
 // InstallWith is Install with the machine plane's options: today, how a Delay waits.
 func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 	if s == nil {
-		return uninstall(), nil
+		return seam.UninstallFaults(), nil
 	}
 	// The run's evidence names the schedule it ran under; a bench that declared its own is not a
 	// profile, and saying so is what keeps the line honest.
@@ -138,22 +131,22 @@ func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 			return false, err
 		}
 		slots[n] = slot{
-			kind:     kind,
-			startMs:  uint64(f.Start.Int64()),
-			endMs:    uint64(f.End.Int64()),
-			scale:    slotMagnitude(f),
-			nameHash: faults.CoinName(f.Site, f.Kind, f.Key),
+			Kind:     kind,
+			StartMs:  uint64(f.Start.Int64()),
+			EndMs:    uint64(f.End.Int64()),
+			Scale:    slotMagnitude(f),
+			NameHash: faults.CoinName(f.Site, f.Kind, f.Key),
 		}
 		n++
 	}
 	if n == 0 && io == nil {
 		return true, nil
 	}
-	if !install(&slots, n, s.Seed(), s.Actor(), faults.CoinFrom) {
+	if !seam.InstallFaults(&slots, n, s.Seed(), s.Actor(), faults.CoinFrom) {
 		return false, nil
 	}
 	if io != nil {
-		ioInstall(io.action)
+		seam.RegisterFaultIO(io.action)
 	}
 	return true, nil
 }
@@ -187,7 +180,7 @@ func InstallFromEnvWith(getenv func(string) string, opts Options) (bool, error) 
 		return false, err
 	}
 	if len(fs) == 0 && seed == 0 && actor == 0 {
-		return uninstall(), nil
+		return seam.UninstallFaults(), nil
 	}
 	s, err := faults.New(seed, 0, fs...)
 	if err != nil {
@@ -200,8 +193,8 @@ func InstallFromEnvWith(getenv func(string) string, opts Options) (bool, error) 
 // Uninstall disarms the machine plane, returning the runtime to the identity. A stock build has
 // nothing to disarm and reports false.
 func Uninstall() bool {
-	ioInstall(nil)
-	return uninstall()
+	seam.RegisterFaultIO(nil)
+	return seam.UninstallFaults()
 }
 
 var installedProfile = faults.DefaultProfile
@@ -218,7 +211,7 @@ func Owns(site faults.Site) bool {
 // Stats is the plane's engagement record, runtime slots AND the I/O action's own decisions: an io
 // fault has no slot, so folding the two is the only way a verdict can see whether it bit.
 func Stats() (armed, reached, fired uint64) {
-	a, r, f := stats()
+	a, r, f := seam.FaultStats()
 	ir, ifr := ioEngagement()
 	return a + ioArmedCount(), r + ir, f + ifr
 }

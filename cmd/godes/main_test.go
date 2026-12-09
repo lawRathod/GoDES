@@ -135,7 +135,7 @@ func TestFirstOverlayDiff(t *testing.T) {
 }
 
 func TestFindBench(t *testing.T) {
-	if b, ok := findBench("etcd"); !ok || b.Dir != "spotlight/etcd" {
+	if b, ok := findBench("etcd"); !ok || b.Dir != "bench/etcd" {
 		t.Fatalf("findBench(etcd) = %+v, %v", b, ok)
 	}
 	if _, ok := findBench("no-such-bench"); ok {
@@ -225,17 +225,14 @@ func TestResolveBenchRoot(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(root, "spotlight"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(root, "runner"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	nested := filepath.Join(root, "a", "b")
 	if err := os.MkdirAll(nested, 0o755); err != nil {
 		t.Fatal(err)
 	}
-	runnerDir := filepath.Join(root, "spotlight", "runner")
-	if err := os.MkdirAll(runnerDir, 0o755); err != nil {
-		t.Fatal(err)
-	}
+	runnerDir := root
 
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "go.mod"), []byte("module example.com/ext\n"), 0o644); err != nil {
@@ -265,7 +262,7 @@ func TestResolveBenchRoot(t *testing.T) {
 		{name: "walk up from nested directory", cwd: nested, want: root},
 		{name: "target module go list", cwd: outside, target: target, runnerDir: runnerDir, want: root, wantCalls: 1},
 		{name: "go list returns a non-checkout", cwd: outside, target: target, runnerDir: target,
-			wantErr: []string{"go list returned", "spotlight/runner"}, wantCalls: 1},
+			wantErr: []string{"go list returned", "GoDES checkout"}, wantCalls: 1},
 		{name: "go list fails", cwd: outside, target: target, listErr: errors.New("module not found"),
 			wantErr: []string{"set GODES_ROOT", "module not found"}, wantCalls: 1},
 		{name: "GODES_ROOT is missing", env: filepath.Join(outside, "absent"), cwd: outside,
@@ -317,12 +314,12 @@ func TestResolveBenchRoot(t *testing.T) {
 	}
 }
 
-func TestRootFromRunnerDir(t *testing.T) {
+func TestRootFromModuleDir(t *testing.T) {
 	root := t.TempDir()
 	if err := os.WriteFile(filepath.Join(root, "go.mod"), []byte("module example.com/root\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Mkdir(filepath.Join(root, "spotlight"), 0o755); err != nil {
+	if err := os.Mkdir(filepath.Join(root, "runner"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	cases := []struct {
@@ -331,15 +328,15 @@ func TestRootFromRunnerDir(t *testing.T) {
 		want string
 		ok   bool
 	}{
-		{name: "checkout", dir: filepath.Join(root, "spotlight", "runner"), want: root, ok: true},
-		{name: "module cache", dir: "/tmp/mod/github.com/lawRathod/GoDES/spotlight/runner@v0.0.0", ok: false},
-		{name: "not the runner", dir: filepath.Join(root, "spotlight", "etcd"), ok: false},
+		{name: "checkout", dir: root, want: root, ok: true},
+		{name: "module cache", dir: "/tmp/mod/github.com/lawRathod/GoDES@v0.0.0", ok: false},
+		{name: "not the module root", dir: filepath.Join(root, "bench", "etcd"), ok: false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			got, ok := rootFromRunnerDir(c.dir)
+			got, ok := rootFromModuleDir(c.dir)
 			if ok != c.ok || got != c.want {
-				t.Fatalf("rootFromRunnerDir(%q) = %q, %v; want %q, %v", c.dir, got, ok, c.want, c.ok)
+				t.Fatalf("rootFromModuleDir(%q) = %q, %v; want %q, %v", c.dir, got, ok, c.want, c.ok)
 			}
 		})
 	}

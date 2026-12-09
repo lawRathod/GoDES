@@ -4,7 +4,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // FileOp is the kind of file call a cost is asked about. The seam models the three that carry
@@ -48,14 +49,14 @@ type FileCall struct {
 
 // FileCost is a bench's model of what a file call costs, in simulated milliseconds.
 type FileCost interface {
-	Cost(c FileCall, draw float64) core.SimTime
+	Cost(c FileCall, draw float64) seed.SimTime
 }
 
 // FileIOStat is what one kind of call was charged, as the seam saw it: independent of the handler,
 // so a model that silently declines to charge still shows up as calls with no time.
 type FileIOStat struct {
 	Calls     uint64       `json:"calls"`
-	ChargedMs core.SimTime `json:"charged_ms"`
+	ChargedMs seed.SimTime `json:"charged_ms"`
 }
 
 // FileIO is the seam's own account of the charge, recorded beside the transport's.
@@ -106,7 +107,7 @@ func (r *Registry) SetFileCost(c FileCost) bool {
 	fileIO.mu.Lock()
 	fileIO.active = r
 	fileIO.mu.Unlock()
-	return registerFileCharge(fileCharge)
+	return rtseam.RegisterFileCharge(fileCharge)
 }
 
 // FileIOStats returns the charge's own account and clears nothing: a reader resets it at the start of

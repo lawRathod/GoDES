@@ -16,8 +16,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestContractFaultDeadlineScale(t *testing.T) {
@@ -63,7 +63,7 @@ func TestContractFaultClockScale(t *testing.T) {
 func TestContractFaultSkew(t *testing.T) {
 	declareContract(t, "faulthooks/runtime/synctest.hook:16")
 	installSchedule(t, magnitudeSchedule(t, faults.Fault{
-		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: core.SimTime(1000),
+		Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: seed.SimTime(1000),
 	}))
 
 	var elapsed time.Duration

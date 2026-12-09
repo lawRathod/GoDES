@@ -1,0 +1,263 @@
+package runner
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+	"sort"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"testing/synctest"
+	"time"
+
+	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/faults/machine"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/seed"
+)
+
+// Options configures one drive. A project supplies its own callbacks so the
+// runner stays ignorant of that project's record shape.
+type Options struct {
+	// Name identifies the run, so a budget abort names what it killed.
+	Name         string
+	BenchName    string
+	BenchExp     string
+	BenchSeed    int64
+	BenchProfile string
+	BenchArm     string
+	BenchArmed   []string
+	RunDir       string
+	// startedAt is when Drive began, so the abort row can carry the wall time the run really took. Without
+	// it that row reports wall_ms=0, which reads as an instantaneous run rather than as a cut one.
+	startedAt time.Time
+	phase     *atomic.Value
+	Unfaulted bool
+	Budget    time.Duration
+	// OnStall is called when the budget fires or a deadlock is recovered, before
+	// the run is abandoned. May be nil.
+	OnStall  func()
+	Schedule *faults.Schedule
+	Episode  RegimeWindow
+	Report   func() string
+	Script   func() *Director
+}
+
+// setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
+// drive, checks, details, stop, settle).
+func (o Options) setPhase(p string) {
+	if o.phase != nil {
+		o.phase.Store(p)
+	}
+}
+
+// phaseName is the current step, or empty when Drive has not started.
+func (o Options) phaseName() string {
+	if o.phase == nil {
+		return ""
+	}
+	if v, ok := o.phase.Load().(string); ok {
+		return v
+	}
+	return ""
+}
+
+func (o Options) elapsedMs() int64 {
+	if o.startedAt.IsZero() {
+		return 0
+	}
+	ms := time.Since(o.startedAt).Milliseconds()
+	if ms < 0 {
+		return 0
+	}
+	return ms
+}
+
+func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
+	t.Helper()
+
+	o.startedAt = time.Now()
+	if o.phase == nil {
+		o.phase = &atomic.Value{}
+	}
+	o.phase.Store("install")
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		select {
+		case <-done:
+		case <-time.After(o.Budget):
+			o.stall()
+			// The step, not o.report(): the bench's snapshot is computed on the bubble's clock and read
+			// while the body still owns it. See Options.phase.
+			fmt.Fprintf(os.Stderr, "RUNBUDGET %s: no result within %s: phase=%q\n",
+				o.Name, o.Budget, o.phaseName())
+			// Leave a row before the process ends: everything else this run knew dies with it.
+			emitAbort(o)
+			os.Exit(1)
+		}
+	}()
+
+	if rtseam.SeamPresent() {
+		rtseam.SeamLockReset()
+		// The durability counter is per run too: a second arm must not inherit the first one's fsyncs,
+		// and fsync amplification is only meaningful against this run's own write count.
+		rtseam.SeamIOReset()
+		rtseam.SeamReachReset()
+		rtseam.SeamTraceReset()
+		rtseam.SeamTraceEnable()
+	}
+
+	machineOpts := machine.Options{
+		Sleep: func(d seed.SimTime) {
+			time.Sleep(time.Duration(d.Int64()) * time.Millisecond)
+		},
+	}
+	if set := faults.CarriersSetFromEnv(os.Getenv); len(set) > 0 {
+		names := make([]string, 0, len(set))
+		for k := range set {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		msg := fmt.Sprintf("runner: %s set, but this run's faults come from a resolved schedule (profile %q): "+
+			"a carrier alongside a schedule arms nothing. Name a profile with DSTFAULTS, or let the bench "+
+			"declare the fault, and unset %s",
+			strings.Join(names, ", "), o.BenchProfile, strings.Join(names, ", "))
+		emitRefusal(o, msg)
+		t.Fatalf("%s", msg)
+	}
+	var (
+		armedFaults bool
+		err         error
+	)
+	if o.Schedule != nil {
+		// The bench's own declaration owns the faults: installed instead of the environment's
+		// profile, which stays the default for a bench that declares nothing.
+		armedFaults, err = machine.InstallWith(o.Schedule, machineOpts)
+	} else if o.Unfaulted {
+		machine.Uninstall()
+		armedFaults = false
+	} else {
+		armedFaults, err = machine.InstallFromEnvWith(os.Getenv, machineOpts)
+	}
+	if err != nil {
+		emitRefusal(o, err.Error())
+		t.Fatalf("runner: %v", err)
+	}
+	if !o.Unfaulted && !armedFaults && profileArmsFaults(os.Getenv("DSTFAULTS")) {
+		msg := fmt.Sprintf("runner: DSTFAULTS=%s asked for faults this build cannot install "+
+			"(needs the patched runtime with -tags dstfault)", os.Getenv("DSTFAULTS"))
+		emitRefusal(o, msg)
+		t.Fatalf("%s", msg)
+	}
+	if !armedFaults && o.Schedule != nil {
+		if mine := machineOwned(o.Schedule); len(mine) > 0 {
+			msg := fmt.Sprintf("runner: %s declares %v, but this build cannot install machine faults: "+
+				"needs the patched runtime with -tags dstfault", o.Name, mine)
+			emitRefusal(o, msg)
+			t.Fatalf("%s", msg)
+		}
+	}
+
+	func() {
+		defer func() {
+			r := recover()
+			if r == nil {
+				return
+			}
+			if !isDeadlock(r) {
+				emitRunFailure(o, fmt.Errorf("panic: %v", r), "", nil, nil, "", nil)
+				panic(r)
+			}
+			wedged = true
+			if os.Getenv("RUNNER_DUMP_DEADLOCK") != "" {
+				fmt.Fprintf(os.Stderr, "DEADLOCK-DUMP %s: %v\n", o.Name, r)
+				buf := make([]byte, 1<<20)
+				n := runtime.Stack(buf, true)
+				os.Stderr.Write(buf[:n])
+			}
+			o.stall()
+		}()
+		body := func(bt *testing.T) {
+			if o.Script != nil {
+				if script := o.Script(); script != nil {
+					script.Start()
+					defer script.Stop()
+				}
+			}
+			if err := run(bt); err != nil {
+				bt.Errorf("run: %v", err)
+				emitRunFailure(o, err, o.report(), nil, nil, "", nil)
+			}
+		}
+		// A bench runs in a synctest bubble, always: the bubble is the requirement, not a mode.
+		synctest.Test(t, body)
+	}()
+	if rtseam.SeamPresent() {
+		// What the run carried, first: a reader otherwise has to assume the defaults held, and
+		// "the instrument was on" is not a thing to assume.
+		_, _ = rtseam.SeamFeatureWrite(os.Stdout)
+		_, _ = rtseam.SeamLockWrite(os.Stdout)
+		_, _ = rtseam.SeamReachWrite(os.Stdout)
+		_, _ = rtseam.SeamIOWrite(os.Stdout)
+		events, hash := rtseam.SeamTraceStats()
+		fmt.Printf("SEAMTRACE events=%d hash=%d\n", events, hash)
+		if path := os.Getenv("DST_SCHED_TRACE"); path != "" {
+			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+				path = filepath.Join(path, fmt.Sprintf("run-%d.trace", os.Getpid()))
+			}
+			if err := rtseam.SeamTraceDump(path); err != nil {
+				fmt.Printf("SEAMTRACE dump_error=%q\n", err.Error())
+			}
+		}
+		// The fidelity certificate: 0 means no socket reached the kernel through the re-entrancy guard.
+		fmt.Printf("SEAMNET hook_skips=%d\n", rtseam.SeamNetSkips())
+	}
+	// Engagement, not just the declaration: armed > 0 with reached == 0 is the state,
+	// and it has to be visible on the run's own evidence surface. Silent when nothing is armed.
+	if line := machine.Report(); line != "" {
+		fmt.Println(line)
+	}
+	return wedged
+}
+
+// stall invokes the run's stall callback when it has one.
+func (o Options) stall() {
+	if o.OnStall != nil {
+		o.OnStall()
+	}
+}
+
+// machineOwned names the schedule's faults that the machine plane owns, so that "another plane's
+// business" -- which is skipped by design -- is never mistaken for "this build cannot install it".
+func machineOwned(s *faults.Schedule) []string {
+	var out []string
+	for _, f := range s.Faults() {
+		if machine.Owns(f.Site) {
+			out = append(out, fmt.Sprintf("%s/%s", f.Site, f.Kind))
+		}
+	}
+	return out
+}
+
+// report returns the run's snapshot line, empty when no reporter was supplied.
+func (o Options) report() string {
+	if o.Report == nil {
+		return ""
+	}
+	return o.Report()
+}
+
+// isDeadlock reports whether a recovered value is synctest's deadlock panic.
+func isDeadlock(r any) bool {
+	return strings.Contains(fmt.Sprint(r), "deadlock")
+}
+
+func (o Options) exp() string {
+	if o.BenchExp != "" {
+		return o.BenchExp
+	}
+	return o.BenchProfile
+}

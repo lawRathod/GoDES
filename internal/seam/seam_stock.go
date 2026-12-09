@@ -1,0 +1,84 @@
+//go:build !dstseam
+
+package seam
+
+// SeamState reports "absent": this binary was built without -tags=dstseam, so it carries no probe onto the runtime seam.
+func SeamState() (present, active bool) { return false, false }
+
+// The seam primitives, stock form.
+func seamCoverage() (stamped, unstamped uint64) { return 0, 0 }
+
+func seamTraceEnable() {}
+
+func seamTraceReset() {}
+
+func seamTraceStats() (events, hash uint64) { return 0, 0 }
+
+func seamTraceAt(i uint64) (kind uint8, actor, goid, parent uint64) { return 0, 0, 0, 0 }
+
+// The lock-acquisition counters, stock form: honest zeroes, no error. A stock
+// run has no seam, so it has nothing to count.
+func seamLockReset() {}
+
+func seamLockEnable(on uint32) {}
+
+func seamLockTotal(kind uint32) uint64 { return 0 }
+
+func seamLockAt(i uint32) (uintptr, uint32, uint32, uint32) { return 0, 0, 0, 0 }
+
+func seamLockCap() uint32 { return 0 }
+
+// The reach map, stock form: nothing was reached, because there is no seam.
+func seamReachReset() {}
+
+// The durability counter, stock form: a stock build has no seam at the syscall layer, so it has
+// nothing to count and says so with a zero rather than pretending.
+func seamIOReset()            {}
+func seamTrapRead() uint64    { return 0 }
+func seamFileCostArmed() bool { return false }
+func seamIORead() uint64      { return 0 }
+
+// The net-hook skip counter, stock form: no seam at the net layer, nothing to count.
+func seamNetSkips() uint64 { return 0 }
+
+func seamReachEnable(on uint32) {}
+
+func seamReachAt(i uint32) (uint64, uint32, uint32) { return 0, 0, 0 }
+
+func seamReachCap() uint32 { return 0 }
+
+func seamReachOverflow() uint64 { return 0 }
+
+// The feature gates and the identity/escape instruments, stock form: no seam,
+// so nothing is on and nothing was reached.
+func seamGateMask() uint64 { return 0 }
+
+func seamSeedValue() uint64 { return 0 }
+
+func seamReplayOverflow() uint64 { return 0 }
+
+func seamSwitchDelayK() uint32 { return 0 }
+
+func seamIdentReset() {}
+
+func seamIdentEnable(on uint32) {}
+
+func seamIdentAt(i uint32) (uint64, uint64, uintptr, uintptr, uint32) { return 0, 0, 0, 0, 0 }
+
+func seamIdentCap() uint32 { return 0 }
+
+func seamIdentLive() uint64 { return 0 }
+
+func seamIdentOverflow() uint64 { return 0 }
+
+func seamEscapeReset() {}
+
+func seamEscapeEnable(on uint32) {}
+
+func seamEscapeAt(i uint32) (uintptr, uint32) { return 0, 0 }
+
+func seamEscapeCap() uint32 { return 0 }
+
+func seamEscapeTotal() uint64 { return 0 }
+
+func seamEscapeOverflow() uint64 { return 0 }

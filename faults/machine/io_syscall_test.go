@@ -8,9 +8,9 @@ import (
 	"testing"
 	"testing/synctest"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // The syscall-layer site, tested directly instead of inferred from a bench.
@@ -20,7 +20,7 @@ func TestSyscallAndFDPathsBothReachTheAction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
-	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(core.SimTime) {}})
+	armed, err := machine.InstallWith(sched, machine.Options{Sleep: func(seed.SimTime) {}})
 	if err != nil {
 		t.Fatalf("install: %v", err)
 	}

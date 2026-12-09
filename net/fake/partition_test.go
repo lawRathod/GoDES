@@ -4,13 +4,13 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
-func newPartTest(t *testing.T) (*core.SimTime, *PartitionPolicy) {
+func newPartTest(t *testing.T) (*seed.SimTime, *PartitionPolicy) {
 	t.Helper()
-	now := core.SimTime(0)
-	return &now, NewPartitionPolicy(func() core.SimTime { return now }, PartitionConfig{StartMs: 100, EndMs: 200})
+	now := seed.SimTime(0)
+	return &now, NewPartitionPolicy(func() seed.SimTime { return now }, PartitionConfig{StartMs: 100, EndMs: 200})
 }
 
 // TestPartitionWindow: cross-group traffic drops inside the window, flows
@@ -46,7 +46,7 @@ func TestPartitionWindow(t *testing.T) {
 
 // TestPartitionOff: no window → never drops (zero draws, byte-identical).
 func TestPartitionOff(t *testing.T) {
-	p := NewPartitionPolicy(func() core.SimTime { return 0 }, PartitionConfig{})
+	p := NewPartitionPolicy(func() seed.SimTime { return 0 }, PartitionConfig{})
 	if p.ShouldDrop("a", "b", nil) {
 		t.Fatal("off policy dropped a message")
 	}
@@ -54,8 +54,8 @@ func TestPartitionOff(t *testing.T) {
 
 // TestPartitionGroupOverride: an explicit GroupFn splits exactly the peers the caller names, whether or not the address hash would have split them.
 func TestPartitionGroupOverride(t *testing.T) {
-	now := core.SimTime(0)
-	clock := func() core.SimTime { return now }
+	now := seed.SimTime(0)
+	clock := func() seed.SimTime { return now }
 	clientsFirst := func(host string) int {
 		if len(host) >= 6 && host[:6] == "client" {
 			return 0

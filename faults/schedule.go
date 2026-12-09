@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // window is a fault's resolved form. A non-anchored window resolves at New; an anchored one
@@ -12,14 +12,14 @@ import (
 type window struct {
 	fault Fault
 	// absStart/absEnd are absolute instants, valid when fault.Anchor == "".
-	absStart core.SimTime
-	absEnd   core.SimTime
+	absStart seed.SimTime
+	absEnd   seed.SimTime
 }
 
 // mark is an anchor the bench declared, recorded by Mark.
 type mark struct {
 	name string
-	at   core.SimTime
+	at   seed.SimTime
 }
 
 // Schedule is a set of declared faults plus the marks and coverage they accrue. Its declared
@@ -30,7 +30,7 @@ type Schedule struct {
 	mu    sync.Mutex
 	seed  uint64
 	actor uint64
-	t0    core.SimTime
+	t0    seed.SimTime
 	wins  []window
 	marks []mark
 	cov   []Coverage
@@ -43,7 +43,7 @@ type Schedule struct {
 }
 
 // New validates fs and returns the schedule they describe.
-func New(seed uint64, t0 core.SimTime, fs ...Fault) (*Schedule, error) {
+func New(seed uint64, t0 seed.SimTime, fs ...Fault) (*Schedule, error) {
 	s := &Schedule{
 		seed:  seed,
 		t0:    t0,
@@ -68,7 +68,7 @@ func New(seed uint64, t0 core.SimTime, fs ...Fault) (*Schedule, error) {
 
 // endAt resolves an End offset to an absolute instant; the zero offset stays zero, which is
 // how "open-ended" is spelled.
-func endAt(origin, off core.SimTime) core.SimTime {
+func endAt(origin, off seed.SimTime) seed.SimTime {
 	if off == 0 {
 		return 0
 	}
@@ -117,7 +117,7 @@ func (s *Schedule) SetActor(actor uint64) {
 }
 
 // Mark records that the named anchor happened at now, resolving any window anchored to it.
-func (s *Schedule) Mark(name string, now core.SimTime) {
+func (s *Schedule) Mark(name string, now seed.SimTime) {
 	if s == nil || name == "" {
 		return
 	}

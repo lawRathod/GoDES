@@ -1,0 +1,59 @@
+//go:build dstfault
+
+package seam
+
+import _ "unsafe" // for go:linkname
+
+// MaxFaultSlots mirrors the runtime's window capacity. More declared faults
+// than the machine plane can hold is an error, never a silent truncation.
+const MaxFaultSlots = 16
+
+// FaultSlot mirrors the patched runtime's dstFaultSlot field for field. Every
+// field is uint64 so the two sides cannot disagree about padding: a linknamed
+// call carries a memory layout, not a type.
+type FaultSlot struct {
+	Kind     uint64
+	StartMs  uint64
+	EndMs    uint64
+	Scale    uint64 // magnitude permille, or the share of decisions for a selective kind
+	NameHash uint64 // faults.CoinName(site, kind, key)
+}
+
+//go:linkname dstFaultRegister runtime.dstFaultRegister
+func dstFaultRegister(slots *[MaxFaultSlots]FaultSlot, n uint32, seed, actor uint64, draw func(nameHash, seed, ord uint64) uint64)
+
+//go:linkname dstFaultStats runtime.dstFaultStats
+func dstFaultStats() (armed, reached, fired uint64)
+
+//go:linkname dstFaultNow runtime.dstFaultClock
+func dstFaultNow() int64
+
+//go:linkname dstFaultBaseN runtime.dstFaultBaseN
+func dstFaultBaseN() int64
+
+//go:linkname dstFaultIORegister runtime.dstFaultIORegister
+func dstFaultIORegister(fn func(op uint32, n int, now int64) error)
+
+// InstallFaults registers the machine plane's windows. False means this build
+// has no fault seam to install onto.
+func InstallFaults(slots *[MaxFaultSlots]FaultSlot, n uint32, seed, actor uint64, draw func(nameHash, seed, ord uint64) uint64) bool {
+	dstFaultRegister(slots, n, seed, actor, draw)
+	return true
+}
+
+// UninstallFaults is an empty table, which the runtime reads as "no windows":
+// every hook is then the exact identity.
+func UninstallFaults() bool { return InstallFaults(nil, 0, 0, 0, nil) }
+
+// FaultStats reads the runtime's own engagement record -- the numbers the
+// windows and decisions accumulated there, not a copy kept here.
+func FaultStats() (armed, reached, fired uint64) { return dstFaultStats() }
+
+// FaultNowNanos is the runtime's current clock.
+func FaultNowNanos() int64 { return dstFaultNow() }
+
+// FaultBaseNanos is the runtime's clock at the instant it first saw the bubble.
+func FaultBaseNanos() int64 { return dstFaultBaseN() }
+
+// RegisterFaultIO registers (or clears) the I/O fault action.
+func RegisterFaultIO(fn func(op uint32, n int, now int64) error) { dstFaultIORegister(fn) }

@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // Compile-time interface checks.
@@ -13,21 +13,21 @@ var _ NetworkPolicy = (*SimpleNetworkPolicy)(nil)
 
 func TestSimpleNetworkPolicyNoFaults(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(5),
+		Latency:  seed.NewSimTime(5),
 		DropRate: 0.0,
 	})
 
 	if policy.ShouldDrop("a", "b", []byte("msg")) {
 		t.Fatal("expected no drop with 0.0 rate")
 	}
-	if got := policy.Latency("a", "b", []byte("msg")); got != core.NewSimTime(5) {
+	if got := policy.Latency("a", "b", []byte("msg")); got != seed.NewSimTime(5) {
 		t.Fatalf("expected latency 5, got %d", got)
 	}
 }
 
 func TestSimpleNetworkPolicyAlwaysDrop(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(1),
+		Latency:  seed.NewSimTime(1),
 		DropRate: 1.0,
 	})
 
@@ -38,7 +38,7 @@ func TestSimpleNetworkPolicyAlwaysDrop(t *testing.T) {
 
 func TestSimpleNetworkPolicyClampsNegativeDropRate(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(1),
+		Latency:  seed.NewSimTime(1),
 		DropRate: -0.5,
 	})
 	for i := 0; i < 10; i++ {
@@ -50,7 +50,7 @@ func TestSimpleNetworkPolicyClampsNegativeDropRate(t *testing.T) {
 
 func TestSimpleNetworkPolicyClampsExcessiveDropRate(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(1),
+		Latency:  seed.NewSimTime(1),
 		DropRate: 2.0,
 	})
 	for i := 0; i < 10; i++ {
@@ -61,9 +61,9 @@ func TestSimpleNetworkPolicyClampsExcessiveDropRate(t *testing.T) {
 }
 
 func TestNetworkPolicyDeterminism(t *testing.T) {
-	run := func(seed int64) []bool {
+	run := func(runSeed int64) []bool {
 		policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-			Latency:  core.NewSimTime(3),
+			Latency:  seed.NewSimTime(3),
 			DropRate: 0.5,
 		})
 		results := make([]bool, 20)
@@ -83,7 +83,7 @@ func TestNetworkPolicyDeterminism(t *testing.T) {
 
 func TestFakeConnWithNetworkPolicyDrop(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(1),
+		Latency:  seed.NewSimTime(1),
 		DropRate: 1.0,
 	})
 
@@ -115,7 +115,7 @@ func TestFakeConnWithNetworkPolicyDrop(t *testing.T) {
 
 func TestFakeConnWithNetworkPolicyDelivers(t *testing.T) {
 	policy := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{
-		Latency:  core.NewSimTime(1),
+		Latency:  seed.NewSimTime(1),
 		DropRate: 0.0,
 	})
 

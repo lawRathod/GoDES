@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // ErrBadSpec is returned for a malformed environment fault spec.
@@ -121,12 +121,12 @@ func ActorFromEnv(getenv func(string) string) (uint64, error) {
 }
 
 // parseSpec splits "start:end:permille" into the three numbers, refusing anything else.
-func parseSpec(raw string) (start, end, permille core.SimTime, err error) { //nolint:gocritic // three values, not a slice
+func parseSpec(raw string) (start, end, permille seed.SimTime, err error) { //nolint:gocritic // three values, not a slice
 	parts := strings.Split(raw, ":")
 	if len(parts) != 3 {
 		return 0, 0, 0, fmt.Errorf("%w: want exactly startMs:endMs:permille, got %q", ErrBadSpec, raw)
 	}
-	var vals [3]core.SimTime
+	var vals [3]seed.SimTime
 	for i, p := range parts {
 		v, ok := parseUint(p)
 		if !ok {
@@ -137,7 +137,7 @@ func parseSpec(raw string) (start, end, permille core.SimTime, err error) { //no
 	return vals[0], vals[1], vals[2], nil
 }
 
-func parseUint(s string) (core.SimTime, bool) {
+func parseUint(s string) (seed.SimTime, bool) {
 	if s == "" {
 		return 0, false
 	}
@@ -155,5 +155,5 @@ func parseUint(s string) (core.SimTime, bool) {
 	if v > 1<<62 {
 		return 0, false
 	}
-	return core.NewSimTime(int64(v)), true
+	return seed.NewSimTime(int64(v)), true
 }

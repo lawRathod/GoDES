@@ -14,8 +14,8 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/net/fake"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
@@ -45,8 +45,8 @@ func TestHTTPInBubble(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		bubbleStart := time.Now() // virtual
-		now := func() core.SimTime {
-			return core.SimTime(time.Since(bubbleStart).Milliseconds())
+		now := func() seed.SimTime {
+			return seed.SimTime(time.Since(bubbleStart).Milliseconds())
 		}
 		pol := &jitterPolicy{
 			partition: fake.NewPartitionPolicy(now, fake.PartitionConfig{
@@ -59,12 +59,12 @@ func TestHTTPInBubble(t *testing.T) {
 					return 1
 				},
 			}),
-			rng:    core.NewSubstreamRNG(42, "netseam.http.jitter"),
+			rng:    seed.NewSubstreamRNG(42, "netseam.http.jitter"),
 			base:   httpLatencyMs,
 			jitter: httpJitterMs,
 		}
 		reg := NewWithPolicy(pol)
-		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
+		reg.SetDelivery(func(delay seed.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})
 		reg.DeclareHost("127.0.0.1")
@@ -184,19 +184,19 @@ func digest(results [][]httpResult) uint64 {
 type jitterPolicy struct {
 	partition *fake.PartitionPolicy
 	mu        sync.Mutex
-	rng       core.RNG
-	base      core.SimTime
-	jitter    core.SimTime
+	rng       seed.RNG
+	base      seed.SimTime
+	jitter    seed.SimTime
 }
 
-func (p *jitterPolicy) Latency(src, dst string, payload []byte) core.SimTime {
+func (p *jitterPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	if p.jitter <= 0 {
 		return p.base
 	}
 	p.mu.Lock()
 	n := p.rng.Int64N(int64(p.jitter) + 1)
 	p.mu.Unlock()
-	return p.base + core.SimTime(n)
+	return p.base + seed.SimTime(n)
 }
 
 func (p *jitterPolicy) ShouldDrop(src, dst string, payload []byte) bool {

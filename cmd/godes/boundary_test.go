@@ -89,8 +89,7 @@ func findBoundaryViolations(root string) (map[string]bool, error) {
 		}
 
 		// Rule: a library package must not import a bench. A bench is
-		// anything under spotlight/ except the runner today, and anything
-		// under bench/ in the target layout.
+		// anything under bench/.
 		if boundaryIsLibrary(rel) {
 			f, err := parser.ParseFile(token.NewFileSet(), abs, b, parser.ImportsOnly)
 			if err != nil {
@@ -168,36 +167,27 @@ func hasLinknameDirective(src string) bool {
 }
 
 // boundaryIsLibrary reports whether a file belongs to a library package the
-// rule protects: not a command, example/bench, generated overlay, or vendored
-// dependency. spotlight/runner is the library package inside spotlight today.
+// rule protects: not a command, example, bench, generated overlay, or vendored
+// dependency.
 func boundaryIsLibrary(rel string) bool {
 	switch {
-	case strings.HasPrefix(rel, "cmd/"), strings.HasPrefix(rel, "examples/"):
+	case strings.HasPrefix(rel, "cmd/"), strings.HasPrefix(rel, "examples/"),
+		strings.HasPrefix(rel, "bench/"):
 		return false
-	case strings.HasPrefix(rel, "spotlight/"):
-		return boundaryIsRunner(rel)
 	}
 	return true
 }
 
-// boundaryIsRunner reports whether a file is in the runner package, today's or
-// the target layout's.
+// boundaryIsRunner reports whether a file is in the runner package. It is the
+// one package allowed to construct a simulation clock.
 func boundaryIsRunner(rel string) bool {
-	return strings.HasPrefix(rel, "spotlight/runner/") || strings.HasPrefix(rel, "runner/")
+	return strings.HasPrefix(rel, "runner/")
 }
 
 // boundaryIsBenchImport names the packages that are benches: everything under
-// spotlight/ except the runner today, and everything under bench/ in the target
-// layout.
+// bench/.
 func boundaryIsBenchImport(importPath string) bool {
-	if importPath == rootModulePath+"/bench" || strings.HasPrefix(importPath, rootModulePath+"/bench/") {
-		return true
-	}
-	tail, ok := strings.CutPrefix(importPath, rootModulePath+"/spotlight/")
-	if !ok || tail == "" {
-		return importPath == rootModulePath+"/spotlight"
-	}
-	return tail != "runner" && !strings.HasPrefix(tail, "runner/")
+	return importPath == rootModulePath+"/bench" || strings.HasPrefix(importPath, rootModulePath+"/bench/")
 }
 
 // constructsSimulation reports whether the file calls core.NewSimulation or
@@ -330,10 +320,10 @@ func compareBoundaries(known, found map[string]bool) []string {
 // TestBoundaryComparisonRejectsBothDirections is the boundary check's failing
 // control: the test must reject a new violation and a stale exception.
 func TestBoundaryComparisonRejectsBothDirections(t *testing.T) {
-	known := map[string]bool{"linkname github.com/lawRathod/GoDES/export/seam": true}
-	found := map[string]bool{"linkname github.com/lawRathod/GoDES/net/seam": true}
+	known := map[string]bool{"linkname github.com/lawRathod/GoDES/internal/seam": true}
+	found := map[string]bool{"linkname github.com/lawRathod/GoDES/faults/machine": true}
 	msgs := strings.Join(compareBoundaries(known, found), "\n")
-	if !strings.Contains(msgs, "new violation: linkname github.com/lawRathod/GoDES/net/seam") {
+	if !strings.Contains(msgs, "new violation: linkname github.com/lawRathod/GoDES/faults/machine") {
 		t.Errorf("comparison missed the new violation:\n%s", msgs)
 	}
 	if !strings.Contains(msgs, "no such violation exists") {

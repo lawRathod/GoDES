@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lawRathod/GoDES/spotlight/runner"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 // healthySnapshot is a pool that ran cleanly: three jobs, one of them retried once, and an end

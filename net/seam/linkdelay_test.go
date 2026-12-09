@@ -7,20 +7,20 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/net/fake"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // TestLinkScopedDelay is the certificate for Fault.FromHost/ToHost: the added delay must apply to ONE direction of ONE link and to nothing else.
 func TestLinkScopedDelay(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		clock := func() core.SimTime { return core.SimTime(time.Since(time.Now()).Milliseconds()) }
+		clock := func() seed.SimTime { return seed.SimTime(time.Since(time.Now()).Milliseconds()) }
 		// Slowed: anything going TO b:1. Everything else keeps the nominal link.
 		pol := Fault{Kind: "delay", DelayMs: 250, ToHost: "b:1"}.policy(3, clock)
 
 		cases := []struct {
 			src, dst string
-			want     core.SimTime
+			want     seed.SimTime
 		}{
 			{"a:1", "b:1", 250},                  // the scoped direction
 			{"b:1", "a:1", 0},                    // the other direction of the same link
@@ -41,7 +41,7 @@ func TestLinkScopedDelay(t *testing.T) {
 		// End to end through a real conn pair: a message to the scoped destination arrives late, one to a
 		// different destination arrives at once.
 		d := fake.NewFakeDialerWithPolicy(pol)
-		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
+		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})
 		slowL := d.RegisterListener("b:1")
@@ -58,7 +58,7 @@ func TestLinkScopedDelay(t *testing.T) {
 			}(l)
 		}
 
-		measure := func(addr string) core.SimTime {
+		measure := func(addr string) seed.SimTime {
 			c, err := d.DialContext(context.Background(), addr)
 			if err != nil {
 				t.Fatalf("dial %s: %v", addr, err)
@@ -72,7 +72,7 @@ func TestLinkScopedDelay(t *testing.T) {
 			if _, err := io.ReadFull(c, buf); err != nil {
 				t.Fatalf("read %s: %v", addr, err)
 			}
-			return core.SimTime(time.Since(start).Milliseconds())
+			return seed.SimTime(time.Since(start).Milliseconds())
 		}
 		slow := measure("b:1")
 		fast := measure("c:1")

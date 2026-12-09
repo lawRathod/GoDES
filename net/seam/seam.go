@@ -11,9 +11,10 @@ import (
 	"sync"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/fake"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // ephemeralBase is where the simulated port allocator starts.
@@ -42,7 +43,7 @@ type Registry struct {
 }
 
 // New builds a registry with a constant one-way delay in milliseconds.
-func New(latency core.SimTime) *Registry {
+func New(latency seed.SimTime) *Registry {
 	return &Registry{
 		dialer: fake.NewFakeDialer(latency),
 		hosts:  map[string]struct{}{},
@@ -84,7 +85,7 @@ func (r *Registry) initMaps() {
 }
 
 // SetDelivery installs the primitive that realizes a message's delay.
-func (r *Registry) SetDelivery(fn func(delay core.SimTime, deliver func())) {
+func (r *Registry) SetDelivery(fn func(delay seed.SimTime, deliver func())) {
 	r.dialer.SetBubbleDelivery(fn)
 }
 
@@ -137,7 +138,7 @@ func (r *Registry) Listen(addr string) (net.Listener, error) {
 
 // Install registers the two closures on the runtime net seam.
 func (r *Registry) Install() bool {
-	if !install(r.dial, r.listen) {
+	if !rtseam.InstallNet(r.dial, r.listen) {
 		return false
 	}
 	r.installed = true
@@ -148,7 +149,7 @@ func (r *Registry) Close() error { return r.dialer.Close() }
 
 // Uninstall removes both hooks, returning the process to the kernel path. A stock
 // build has nothing to remove.
-func (r *Registry) Uninstall() { install(nil, nil) }
+func (r *Registry) Uninstall() { rtseam.InstallNet(nil, nil) }
 
 // Installed reports whether this registry's closures are live.
 func (r *Registry) Installed() bool { return r.installed }
@@ -290,7 +291,7 @@ func (r *Registry) Bypasses() []string {
 // what happens to it, who watches it, and which endpoints must stay real.
 type Config struct {
 	// Latency is the base one-way delay in milliseconds, used when Policy is nil.
-	Latency core.SimTime
+	Latency seed.SimTime
 	// Policy replaces the constant latency with something richer — jitter, drops,
 	// partitions. fake.NewCompositePolicy combines several.
 	Policy fake.NetworkPolicy
@@ -301,17 +302,17 @@ type Config struct {
 	Real       []string
 	Schedule   *faults.Schedule
 	Faults     []Fault
-	Clock      func() core.SimTime
+	Clock      func() seed.SimTime
 	FileCost   FileCost
 	StreamDrop bool
-	Deliver    func(delay core.SimTime, deliver func())
+	Deliver    func(delay seed.SimTime, deliver func())
 	// Seed is the run seed for the draws a transport policy makes. It only
 	// matters for the legacy Faults list; the fault Schedule draws by hash.
 	Seed uint64
 }
 
 // bubbleDeliver is the default delivery: the program's own clock.
-func bubbleDeliver(delay core.SimTime, deliver func()) {
+func bubbleDeliver(delay seed.SimTime, deliver func()) {
 	time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 }
 
@@ -378,9 +379,9 @@ type Fault struct {
 	Kind string
 	// FromMs and UntilMs bound the window in the run's clock (virtual in a bubble).
 	// UntilMs == 0 means open-ended from FromMs.
-	FromMs, UntilMs core.SimTime
+	FromMs, UntilMs seed.SimTime
 	// DelayMs is the added one-way delay for "delay"; JitterMs adds spread for "jitter".
-	DelayMs, JitterMs core.SimTime
+	DelayMs, JitterMs seed.SimTime
 	// DropRate is the drop probability for "drop" (and the base for "jitter"). For
 	// "partition" the policy severs hosts whose groups differ.
 	DropRate         float64
@@ -389,7 +390,7 @@ type Fault struct {
 }
 
 // policy builds the policy the dialer will use: the base latency, plus one windowed policy per declared fault.
-func (f Fault) policy(seed uint64, clock func() core.SimTime) fake.NetworkPolicy {
+func (f Fault) policy(seed uint64, clock func() seed.SimTime) fake.NetworkPolicy {
 	var inner fake.NetworkPolicy
 	switch f.Kind {
 	case "delay":
@@ -418,7 +419,7 @@ func (f Fault) policy(seed uint64, clock func() core.SimTime) fake.NetworkPolicy
 // linkDelayPolicy adds latency to ONE direction of ONE link and nothing else.
 type linkDelayPolicy struct {
 	from, to string
-	delay    core.SimTime
+	delay    seed.SimTime
 }
 
 func (p *linkDelayPolicy) matches(src, dst string) bool {
@@ -431,7 +432,7 @@ func (p *linkDelayPolicy) matches(src, dst string) bool {
 	return true
 }
 
-func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) core.SimTime {
+func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) seed.SimTime {
 	if p.matches(src, dst) {
 		return p.delay
 	}
@@ -441,10 +442,10 @@ func (p *linkDelayPolicy) Latency(src, dst string, _ []byte) core.SimTime {
 func (p *linkDelayPolicy) ShouldDrop(string, string, []byte) bool { return false }
 
 // policyFor composes the base latency with every declared fault window.
-func defaultClock() func() core.SimTime {
+func defaultClock() func() seed.SimTime {
 	installed := time.Now()
-	return func() core.SimTime {
-		return core.SimTime(time.Since(installed).Milliseconds())
+	return func() seed.SimTime {
+		return seed.SimTime(time.Since(installed).Milliseconds())
 	}
 }
 

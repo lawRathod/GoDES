@@ -7,7 +7,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestOffControlIsIdentity(t *testing.T) {
@@ -130,7 +130,7 @@ func TestQuantumDrawIsStableWithinAQuantum(t *testing.T) {
 
 	// Inside one quantum [100, 200): the same verdict, whatever the event key or instant.
 	first, ok := w.Hit(100, "a")
-	for _, at := range []core.SimTime{101, 137, 199} {
+	for _, at := range []seed.SimTime{101, 137, 199} {
 		again, ok2 := w.Hit(at, "b")
 		if ok2 != ok || again.Kind != first.Kind {
 			t.Fatalf("quantum decision changed at %d: %v/%v then %v/%v", at, first.Kind, ok, again.Kind, ok2)
@@ -140,7 +140,7 @@ func TestQuantumDrawIsStableWithinAQuantum(t *testing.T) {
 	// Across quanta the verdicts do vary.
 	taken := 0
 	for q := int64(0); q < 200; q++ {
-		if _, ok := w.Hit(core.NewSimTime(q*100), "a"); ok {
+		if _, ok := w.Hit(seed.NewSimTime(q*100), "a"); ok {
 			taken++
 		}
 	}
@@ -249,30 +249,30 @@ func mustSched(t *testing.T, seed uint64, fs ...Fault) *Schedule {
 // TestDrawFormulaIsThePublishedOne pins the sampler's decision sequence to the exported two-part draw.
 func TestDrawFormulaIsThePublishedOne(t *testing.T) {
 	const (
-		seed = 4242
-		rate = 350
+		runSeed = 4242
+		rate    = 350
 	)
 	site, kind, key := SiteWrite, Drop, "peer:1"
-	s := mustSched(t, seed, Fault{Site: site, Kind: kind, Key: key, Rate: rate})
+	s := mustSched(t, runSeed, Fault{Site: site, Kind: kind, Key: key, Rate: rate})
 	w := s.At(site)
 
 	name := CoinName(site, kind, key)
 	for ord := uint64(0); ord < 300; ord++ {
 		_, got := w.Hit(0, key)
-		want := CoinFrom(name, seed, ord)%1000 < rate
+		want := CoinFrom(name, runSeed, ord)%1000 < rate
 		if got != want {
 			t.Fatalf("decision %d: sampler said %v, the published formula says %v", ord, got, want)
 		}
 	}
 
 	// Quantum mode draws on the quantum index, with the key deliberately not hashed.
-	q := mustSched(t, seed, Fault{Site: site, Kind: kind, Rate: rate, Draw: DrawQuantum})
+	q := mustSched(t, runSeed, Fault{Site: site, Kind: kind, Rate: rate, Draw: DrawQuantum})
 	qw := q.At(site)
 	qname := CoinName(site, kind, "")
 	for i := uint64(0); i < 100; i++ {
-		at := core.NewSimTime(int64(i) * Quantum.Int64())
+		at := seed.NewSimTime(int64(i) * Quantum.Int64())
 		_, got := qw.Hit(at, "any-key-ignored")
-		want := CoinFrom(qname, seed, i)%1000 < rate
+		want := CoinFrom(qname, runSeed, i)%1000 < rate
 		if got != want {
 			t.Fatalf("quantum %d: sampler said %v, the published formula says %v", i, got, want)
 		}
@@ -434,7 +434,7 @@ func TestMagnitudeJitterSpreadsAndReproduces(t *testing.T) {
 // let a Count bound overrun.
 func TestConcurrentSamplers(t *testing.T) {
 	const (
-		seed      = 909
+		runSeed   = 909
 		workers   = 8
 		perWorker = 200
 		// More attempts than the bound, so a racing check-then-fire would overrun it.
@@ -449,7 +449,7 @@ func TestConcurrentSamplers(t *testing.T) {
 		Fault{Site: SiteIO, Kind: Delay, Rate: 1000, Jitter: 40},
 		Fault{Site: SiteTimer, Kind: Delay, Rate: 1000, Anchor: "open", Jitter: 10},
 	)
-	s, err := New(seed, 0, fs...)
+	s, err := New(runSeed, 0, fs...)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -475,14 +475,14 @@ func TestConcurrentSamplers(t *testing.T) {
 			key := fmt.Sprintf("conn-%d", w)
 			name := CoinName(SiteWrite, Drop, key)
 			mark := fmt.Sprintf("seen-%d", w)
-			s.Mark(mark, core.SimTime(w))
+			s.Mark(mark, seed.SimTime(w))
 			if !s.Marked(mark) {
 				readErr.Add(1)
 			}
 			for i := 0; i < perWorker; i++ {
-				at := core.SimTime(i)
+				at := seed.SimTime(i)
 				_, got := write.Hit(at, key)
-				want := CoinFrom(name, seed, uint64(i))%1000 < 500
+				want := CoinFrom(name, runSeed, uint64(i))%1000 < 500
 				if got != want {
 					mismatch.Add(1)
 				}
