@@ -55,7 +55,7 @@ check-overlay: overlay
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 OVERLAY_CONTRACT_SUITE=1 \
 		$(GO) test -tags dstseed,faultcheck,dstfault \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
-			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestProbeGoldenComparisonRejectsBothDirections|TestLeakScoreboard|TestOverlayContractInventory)$$' \
+			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestProbeGoldenComparisonRejectsBothDirections|TestLeakScoreboard.*|TestOverlayContractInventory)$$' \
 			-count=1 -timeout 600s .
 
 # The generated net hook keeps a re-entrancy guard and a skip counter shared by
