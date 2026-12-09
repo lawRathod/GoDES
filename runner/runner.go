@@ -87,12 +87,6 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	if o.RecordRoot == "" {
 		o.RecordRoot = recordRoot()
 	}
-	// A run-failed row is written from inside the bubble. Prime the build
-	// identity here, outside it, so DST_RECORD_TAGS and DST_RECORD_OVERLAY are
-	// the host's values rather than the node environment's empty ones.
-	if o.RecordRoot != "" {
-		identityOf()
-	}
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
 	}

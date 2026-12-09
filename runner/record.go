@@ -86,6 +86,11 @@ type Record struct {
 	// RecordRoot is DST_RECORD as read outside the bubble. A row written from
 	// inside the bubble needs it because the host variable is not visible there.
 	RecordRoot string `json:"-"`
+	// noIdentity marks a row written from inside the bubble. The build identity
+	// is left empty rather than computed there: the env reads would see the
+	// node's environment, and computing it before the bubble changes the
+	// goroutine ids a bench's timer order depends on.
+	noIdentity bool
 }
 
 type Faults struct {
@@ -279,7 +284,9 @@ func emitRow(r Record) error {
 	if root == "" && r.RunDir == "" {
 		return nil
 	}
-	r.stamp()
+	if !r.noIdentity {
+		r.stamp()
+	}
 	b, err := json.MarshalIndent(r, "", "  ")
 	if err != nil {
 		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
@@ -336,7 +343,9 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		RunDir:       o.RunDir,
 		RecordRoot:   o.RecordRoot,
 		Pinned:       o.Pinned,
+		Toolchain:    runtime.Version(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
+		noIdentity:   true,
 	}
 	verdictsInto(&row, verdicts)
 	row.Envelope = envelope
