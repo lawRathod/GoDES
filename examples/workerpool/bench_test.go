@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lawRathod/GoDES/spotlight/runner"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 // TestBench is the whole of this bench's entry point: one Run, and no lifecycle of its own.

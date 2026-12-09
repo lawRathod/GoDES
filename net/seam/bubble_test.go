@@ -8,12 +8,12 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
 	testAddr    = "sim:1"
-	testLatency = core.SimTime(100) // ms, one way
+	testLatency = seed.SimTime(100) // ms, one way
 )
 
 func TestBubbleTransport(t *testing.T) {
@@ -25,7 +25,7 @@ func TestBubbleTransport(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		reg := New(testLatency)
-		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
+		reg.SetDelivery(func(delay seed.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})
 		if !reg.Install() {

@@ -76,20 +76,20 @@ goldens: overlay
 		$(GO) test -tags dstseed,faultcheck,dstfault \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
 			-run '^TestCrossProcessDeterminism$$' -count=1 -timeout 600s .
-	cd spotlight/runner && DSTGOLDEN_UPDATE=1 \
+	cd runner && DSTGOLDEN_UPDATE=1 \
 		$(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
 	@echo "goldens: rerun the checks and review the diff before committing the tables"
 
 # The primary-toolchain CI leg for the record table. Probe digests run in the
 # overlay job, on every supported toolchain.
 check-record-goldens: overlay
-	cd spotlight/runner && $(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
+	cd runner && $(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
 
 # Temporal's cold build takes 14 to 26 minutes, so its digest is a local
 # reference file, not a CI gate.
 temporal-golden: overlay
-	cd spotlight/runner && \
-		DSTGOLDEN_UPDATE=1 DST_GOLDEN_FILE=spotlight/runner/testdata/record_goldens_temporal.json \
+	cd runner && \
+		DSTGOLDEN_UPDATE=1 DST_GOLDEN_FILE=runner/testdata/record_goldens_temporal.json \
 		$(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 90m .
 
 .PHONY: test
@@ -124,17 +124,18 @@ check-format:
 build:
 	$(GO) build ./...
 
-# The repo is a set of modules. The root module covers cmd/, examples/ and the
-# temporal bench; the rest are nested so their dependency graphs stay separate.
-# runtime_overlay/patch is generated GOROOT source guarded by its own go.mod.
-MODULES := core faults seed export/seam net/fake net/seam \
-           spotlight/runner spotlight/etcd \
+# The root module is the library and its commands (covered by build/vet/test).
+# The rest are nested so their dependency graphs stay separate: the benches keep
+# Temporal and etcd out of the library, and the overlay checks keep their own
+# module. runtime_overlay/patch is generated GOROOT source guarded by its own
+# go.mod and is not listed here.
+MODULES := bench/etcd bench/temporal \
            runtime_overlay/check runtime_overlay/audit
-BENCH_MODULES := spotlight/etcd
-# The shared-state modules: a schedule, the transports that sample it and the
+BENCH_MODULES := bench/etcd
+# The shared-state packages: a schedule, the transports that sample it and the
 # clock primitives. The race detector is slower, so it runs as its own target
 # rather than in test-all.
-RACE_MODULES := core faults net/fake net/seam
+RACE_PACKAGES := ./seed/... ./faults/... ./net/...
 
 .PHONY: build-modules vet-modules test-modules test-race lint-modules bench-modules test-all
 lint-modules:
@@ -150,7 +151,7 @@ test-modules:
 	@set -e; for d in $(MODULES); do echo "== $$d"; (cd $$d && $(GO) test ./...); done
 
 test-race:
-	@set -e; for d in $(RACE_MODULES); do echo "== race: $$d"; (cd $$d && $(GO) test -race ./...); done
+	$(GO) test -race $(RACE_PACKAGES)
 
 # The bench tests carry build tags; compile them without running the heavy cells.
 bench-modules:
@@ -190,7 +191,7 @@ bench:
 # The table `make bench` addresses. Read from cmd/godes, not from a copy of it: --list exists so nothing
 # else keeps per-bench facts that can go stale. JSON for a driver, this for a human.
 bench-list:
-	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s $$'\t'
+	@go tool godes bench list --json | python3 -c 'import json,sys; rows=json.load(sys.stdin); print("BENCH\tDIR\tQUIET TAGS\tFAULT TAGS\tTOOLCHAIN"); [print("\t".join([r["name"], r["dir"], r["quietTags"] or "-", r["faultTags"] or "-", r["toolchain"]])) for r in rows]' | column -t -s "$$(printf '\t')"
 
 bench-check:
 	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(./scripts/bench_check.sh 2>&1 >/dev/null | sed -n 's/^known benches: //p')"; exit 2; }

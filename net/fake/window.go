@@ -1,16 +1,16 @@
 package fake
 
-import "github.com/lawRathod/GoDES/core"
+import "github.com/lawRathod/GoDES/seed"
 
 type WindowPolicy struct {
-	now   func() core.SimTime
-	from  core.SimTime // inclusive
-	until core.SimTime // exclusive; 0 = open-ended from From
+	now   func() seed.SimTime
+	from  seed.SimTime // inclusive
+	until seed.SimTime // exclusive; 0 = open-ended from From
 	inner NetworkPolicy
 }
 
 // NewWindowPolicy wraps inner so it applies only in [from, until).
-func NewWindowPolicy(now func() core.SimTime, from, until core.SimTime, inner NetworkPolicy) *WindowPolicy {
+func NewWindowPolicy(now func() seed.SimTime, from, until seed.SimTime, inner NetworkPolicy) *WindowPolicy {
 	if now == nil || inner == nil {
 		panic("fake: NewWindowPolicy needs a clock and an inner policy")
 	}
@@ -26,7 +26,7 @@ func (p *WindowPolicy) active() bool {
 }
 
 // Latency adds the inner policy's delay only inside the window.
-func (p *WindowPolicy) Latency(src, dst string, payload []byte) core.SimTime {
+func (p *WindowPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	if !p.active() {
 		return 0
 	}

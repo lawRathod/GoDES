@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // Kind is a fault primitive — a mechanism, deliberately not any system's name for a
@@ -131,7 +131,7 @@ func itoa(v int64) string {
 
 // Quantum is the decision grid in ticks (== ms by the project's convention). One hundred
 // matches the monitor cadence the harness schedule already samples on.
-const Quantum core.SimTime = 100
+const Quantum seed.SimTime = 100
 
 // Fault is one declared fault: a primitive at a site, over a window, drawn from a seed.
 type Fault struct {
@@ -142,8 +142,8 @@ type Fault struct {
 	Kind Kind
 	Key  string
 
-	Start  core.SimTime
-	End    core.SimTime
+	Start  seed.SimTime
+	End    seed.SimTime
 	Anchor string
 
 	// Rate is the share of eligible events the fault takes, in permille: 0 is never, 1000 is
@@ -153,8 +153,8 @@ type Fault struct {
 	// Scale is the magnitude in permille for Delay (500 halves, 2000 doubles). 0 means
 	// identity, i.e. 1000. A Scale on an event primitive is refused.
 	Scale  uint64
-	Offset core.SimTime
-	Jitter core.SimTime
+	Offset seed.SimTime
+	Jitter seed.SimTime
 
 	Repeat uint64
 
@@ -167,10 +167,10 @@ type Mag struct {
 	// Scale is permille, already normalised: 1000 is identity.
 	Scale uint64
 	// Offset is ticks, forward only.
-	Offset core.SimTime
+	Offset seed.SimTime
 	// Jitter is ticks, forward only: the extra delay DRAWN for this event, already resolved (a value in
 	// [0, the declared Jitter]). A site adds it to its delay; a site that cannot jitter reads nothing here.
-	Jitter core.SimTime
+	Jitter seed.SimTime
 }
 
 // Coverage is one declared fault's engagement record — the armed-versus-engaged distinction kept explicit,
@@ -184,7 +184,7 @@ type Coverage struct {
 	// the runs it transformed here too, since "did it engage" is the same question.
 	Fired uint64
 	// Recovered is the instant the window was first observed closed after being reached.
-	Recovered core.SimTime
+	Recovered seed.SimTime
 	// Healed is true once Recovered has been recorded.
 	Healed bool
 }

@@ -9,7 +9,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestAddrSpaceEphemeralAllocation(t *testing.T) {
@@ -19,7 +19,7 @@ func TestAddrSpaceEphemeralAllocation(t *testing.T) {
 	)
 	synctest.Test(t, func(t *testing.T) {
 		reg := New(1)
-		reg.SetDelivery(func(delay core.SimTime, deliver func()) {
+		reg.SetDelivery(func(delay seed.SimTime, deliver func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, deliver)
 		})
 		reg.DeclareHost("127.0.0.1")

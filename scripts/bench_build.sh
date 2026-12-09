@@ -3,9 +3,9 @@ set -u
 cd "$(dirname "$0")/.."
 FULL=${1:-}
 LIST=(
-  "spotlight/runner|./...||$PWD/runtime_overlay/patch/overlay.json"
-  "spotlight/etcd|./...||"
-  "spotlight/temporal|./...|integration,dstseam|$PWD/runtime_overlay/patch/overlay.json"
+  "runner|./...||$PWD/runtime_overlay/patch/overlay.json"
+  "bench/etcd|./...||"
+  "bench/temporal|./...|integration,dstseam|$PWD/runtime_overlay/patch/overlay.json"
 )
 fail=0
 for row in "${LIST[@]}"; do

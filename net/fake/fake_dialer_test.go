@@ -4,18 +4,18 @@ import (
 	"context"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestFakeDialerImplementsSignature(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(1))
+	dialer := NewFakeDialer(seed.NewSimTime(1))
 
 	fn := dialer.DialContext
 	_ = fn
 }
 
 func TestFakeDialerDialContextCreatesConn(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(1))
+	dialer := NewFakeDialer(seed.NewSimTime(1))
 
 	conn, err := dialer.DialContext(context.Background(), "target:1")
 	if err != nil {
@@ -45,7 +45,7 @@ func TestFakeDialerDialContextCreatesConn(t *testing.T) {
 // TestFakeDialerAcceptRemovesFromRegistry verifies that Accept removes the
 // server-side connection from the registry, so a second Accept returns nil.
 func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(0))
+	dialer := NewFakeDialer(seed.NewSimTime(0))
 
 	conn, _ := dialer.DialContext(context.Background(), "svc:1")
 	_ = conn
@@ -64,7 +64,7 @@ func TestFakeDialerAcceptRemovesFromRegistry(t *testing.T) {
 // TestFakeDialerDuplicateDialErrors verifies that DialContext returns an
 // error when called twice for the same address before Accept.
 func TestFakeDialerDuplicateDialErrors(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(0))
+	dialer := NewFakeDialer(seed.NewSimTime(0))
 
 	_, err := dialer.DialContext(context.Background(), "dup:1")
 	if err != nil {
@@ -80,7 +80,7 @@ func TestFakeDialerDuplicateDialErrors(t *testing.T) {
 // TestFakeDialerAcceptReturnsNilForNoDialer verifies that Accept on an
 // address that was never dialed returns nil.
 func TestFakeDialerAcceptReturnsNilForNoDialer(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(0))
+	dialer := NewFakeDialer(seed.NewSimTime(0))
 
 	srv := dialer.Accept("never:dialed")
 	if srv != nil {
@@ -92,7 +92,7 @@ func TestFakeDialerAcceptReturnsNilForNoDialer(t *testing.T) {
 // traces across multiple runs.
 func TestFakeDialerDeterminism(t *testing.T) {
 	run := func() []string {
-		dialer := NewFakeDialer(core.NewSimTime(1))
+		dialer := NewFakeDialer(seed.NewSimTime(1))
 
 		c1, _ := dialer.DialContext(context.Background(), "a:1")
 		c2, _ := dialer.DialContext(context.Background(), "b:1")

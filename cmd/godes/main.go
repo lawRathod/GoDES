@@ -51,7 +51,7 @@ examples:
   go tool godes bench temporal -seed 1 -- -run '^TestBenchZombie$'
 
   # etcd: the embedded member on the simulated network
-  go tool godes bench etcd -pinfile spotlight/etcd/pins/thesis-duty.pins -pin rate=180
+  go tool godes bench etcd -pinfile bench/etcd/pins/thesis-duty.pins -pin rate=180
 `
 
 type benchSpec struct {
@@ -63,8 +63,8 @@ type benchSpec struct {
 }
 
 var benches = []benchSpec{
-	{Name: "etcd", Dir: "spotlight/etcd", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
-	{Name: "temporal", Dir: "spotlight/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
+	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
+	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
 }
 
 func main() {
@@ -844,10 +844,10 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, budge
 }
 
 // benchRoot finds the GoDES checkout that supplies the overlay and the registered benches.
-// Order: $GODES_ROOT; a go.mod plus spotlight/ above the current directory; then, for a path
-// target, the target module's own requirement/replace of spotlight/runner.
+// Order: $GODES_ROOT; a go.mod plus runner/ above the current directory; then, for a path
+// target, the target module's own requirement/replace of github.com/lawRathod/GoDES.
 func benchRoot(targetDir string) (string, error) {
-	return resolveBenchRoot(targetDir, os.Getenv, os.Getwd, listRunnerModuleDir)
+	return resolveBenchRoot(targetDir, os.Getenv, os.Getwd, listRootModuleDir)
 }
 
 func resolveBenchRoot(targetDir string, getenv func(string) string, getwd func() (string, error),
@@ -874,21 +874,21 @@ func resolveBenchRoot(targetDir string, getenv func(string) string, getwd func()
 		return root, nil
 	}
 	if targetDir != "" {
-		runnerDir, listErr := listModule(targetDir)
+		moduleDir, listErr := listModule(targetDir)
 		if listErr == nil {
-			if root, ok := rootFromRunnerDir(runnerDir); ok {
+			if root, ok := rootFromModuleDir(moduleDir); ok {
 				return root, nil
 			}
-			listErr = fmt.Errorf("go list returned %q, want a <root>/spotlight/runner directory", runnerDir)
+			listErr = fmt.Errorf("go list returned %q, want a GoDES checkout (go.mod + runner/)", moduleDir)
 		}
-		return "", fmt.Errorf("cannot find the GoDES checkout from %s: set GODES_ROOT, run from inside the checkout, or make the target module require and replace github.com/lawRathod/GoDES/spotlight/runner (go list: %v)", cwd, listErr)
+		return "", fmt.Errorf("cannot find the GoDES checkout from %s: set GODES_ROOT, run from inside the checkout, or make the target module require and replace github.com/lawRathod/GoDES (go list: %v)", cwd, listErr)
 	}
-	return "", errors.New("not inside the GoDES repository (no go.mod + spotlight/ above); set GODES_ROOT or run from inside the checkout")
+	return "", errors.New("not inside the GoDES repository (no go.mod + runner/ above); set GODES_ROOT or run from inside the checkout")
 }
 
 func findRepoRoot(dir string) (string, bool) {
 	for {
-		if fileExists(filepath.Join(dir, "go.mod")) && isDir(filepath.Join(dir, "spotlight")) {
+		if fileExists(filepath.Join(dir, "go.mod")) && isDir(filepath.Join(dir, "runner")) {
 			return dir, true
 		}
 		parent := filepath.Dir(dir)
@@ -899,21 +899,21 @@ func findRepoRoot(dir string) (string, bool) {
 	}
 }
 
-// rootFromRunnerDir turns go list's module directory back into the checkout root. A module from the
+// rootFromModuleDir validates go list's module directory for the GoDES library
+// module: a checkout has a go.mod and the runner package. A module from the
 // module cache has a version suffix on its last element and is refused.
-func rootFromRunnerDir(dir string) (string, bool) {
-	if filepath.Base(dir) != "runner" || filepath.Base(filepath.Dir(dir)) != "spotlight" {
+func rootFromModuleDir(dir string) (string, bool) {
+	if strings.Contains(filepath.Base(dir), "@") {
 		return "", false
 	}
-	root := filepath.Dir(filepath.Dir(dir))
-	if !fileExists(filepath.Join(root, "go.mod")) || !isDir(filepath.Join(root, "spotlight")) {
+	if !fileExists(filepath.Join(dir, "go.mod")) || !isDir(filepath.Join(dir, "runner")) {
 		return "", false
 	}
-	return root, true
+	return dir, true
 }
 
-func listRunnerModuleDir(dir string) (string, error) {
-	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/lawRathod/GoDES/spotlight/runner")
+func listRootModuleDir(dir string) (string, error) {
+	cmd := exec.Command("go", "list", "-m", "-f", "{{.Dir}}", "github.com/lawRathod/GoDES")
 	cmd.Dir = dir
 	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local")})
 	out, err := cmd.Output()

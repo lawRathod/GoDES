@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/lawRathod/GoDES/spotlight/runner"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 // Checks is this bench's invariants, read while the pool is still up. A check recuses (NA) when

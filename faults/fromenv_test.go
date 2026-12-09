@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // env builds a getenv from a map, so a test declares an environment explicitly and the package
@@ -116,7 +116,7 @@ func TestEnvAndGoDeclarationsAgree(t *testing.T) {
 	if len(a) == 0 {
 		t.Fatal("no decisions taken")
 	}
-	_ = core.SimTime(0)
+	_ = seed.SimTime(0)
 }
 
 func mustFaults(t *testing.T, m map[string]string) []Fault {

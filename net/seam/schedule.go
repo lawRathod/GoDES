@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/net/fake"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 type schedulePolicy struct {
@@ -16,7 +16,7 @@ type schedulePolicy struct {
 	// dial is the same schedule seen at the dial site: a refusal is declared there, and the sampler is a
 	// (schedule, site) pair, so the two views are two cheap structs over one schedule.
 	dial faults.Sampler
-	now  func() core.SimTime
+	now  func() seed.SimTime
 	// nominal is the latency the schedule scales. Nil when the bench declared no base latency,
 	// in which case only Delay's offset contributes.
 	nominal fake.NetworkPolicy
@@ -84,7 +84,7 @@ func newSchedulePolicy(cfg Config) *schedulePolicy {
 	}
 }
 
-func (p *schedulePolicy) Latency(src, dst string, payload []byte) core.SimTime {
+func (p *schedulePolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	if p == nil {
 		return 0
 	}

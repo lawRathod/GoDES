@@ -3,8 +3,8 @@ package workerpool
 import (
 	"fmt"
 
-	"github.com/lawRathod/GoDES/core"
-	"github.com/lawRathod/GoDES/spotlight/runner"
+	"github.com/lawRathod/GoDES/runner"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // Config is the world a seed draws: a worker pool, its queue, and the work offered to it.
@@ -45,16 +45,16 @@ func (c Config) DrainMs() int {
 
 // SampleConfig draws this seed's world. It is a pure function of the seed, so a world that fails
 // to come up is still a row in the record.
-func SampleConfig(seed int64) Config {
-	root := uint64(seed)
+func SampleConfig(runSeed int64) Config {
+	root := uint64(runSeed)
 	c := Config{
-		Workers:        pick(core.NewSubstreamRNG(root, "example.workers"), 1, 2, 4),
-		Jobs:           pick(core.NewSubstreamRNG(root, "example.jobs"), 8, 16, 32),
-		QueueCap:       pick(core.NewSubstreamRNG(root, "example.queue_cap"), 1, 4, 8),
-		ServiceMs:      pick(core.NewSubstreamRNG(root, "example.service_ms"), 1, 3, 6),
-		Retries:        pick(core.NewSubstreamRNG(root, "example.retries"), 0, 1, 2),
-		FailEvery:      pick(core.NewSubstreamRNG(root, "example.fail_every"), 2, 3, 4),
-		ArrivalEveryMs: pick(core.NewSubstreamRNG(root, "example.arrival_every_ms"), 0, 1, 2),
+		Workers:        pick(seed.NewSubstreamRNG(root, "example.workers"), 1, 2, 4),
+		Jobs:           pick(seed.NewSubstreamRNG(root, "example.jobs"), 8, 16, 32),
+		QueueCap:       pick(seed.NewSubstreamRNG(root, "example.queue_cap"), 1, 4, 8),
+		ServiceMs:      pick(seed.NewSubstreamRNG(root, "example.service_ms"), 1, 3, 6),
+		Retries:        pick(seed.NewSubstreamRNG(root, "example.retries"), 0, 1, 2),
+		FailEvery:      pick(seed.NewSubstreamRNG(root, "example.fail_every"), 2, 3, 4),
+		ArrivalEveryMs: pick(seed.NewSubstreamRNG(root, "example.arrival_every_ms"), 0, 1, 2),
 	}
 	// Pins force one knob while the rest of the world stays the seed's draw (runner/pins.go).
 	_, _ = runner.ApplyPins(&c)
@@ -63,4 +63,4 @@ func SampleConfig(seed int64) Config {
 
 // pick draws one of xs from a named substream. The substream name is what keeps two knobs from
 // sharing a draw: changing one never shifts another.
-func pick(r core.RNG, xs ...int) int { return xs[r.Int64N(int64(len(xs)))] }
+func pick(r seed.RNG, xs ...int) int { return xs[r.Int64N(int64(len(xs)))] }

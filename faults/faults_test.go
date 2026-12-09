@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // TestSelftest: the fail-closed rules are the contract, so a wrong rule must be detectable
@@ -40,7 +40,7 @@ func TestWindowEdges(t *testing.T) {
 	}
 	w := s.At(SiteWrite)
 	cases := []struct {
-		at   core.SimTime
+		at   seed.SimTime
 		want bool
 	}{
 		{99, false}, {100, true}, {199, true}, {200, false}, {10_000, false},
@@ -55,7 +55,7 @@ func TestWindowEdges(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := open.At(SiteWrite).Hit(core.NewSimTime(1<<40), "p"); !ok {
+	if _, ok := open.At(SiteWrite).Hit(seed.NewSimTime(1<<40), "p"); !ok {
 		t.Fatal("an open-ended window closed")
 	}
 	if _, ok := open.At(SiteWrite).Hit(50, "p"); ok {
@@ -83,7 +83,7 @@ func TestAnchoredWindowAndUnmarked(t *testing.T) {
 		t.Fatalf("want no unmarked anchors after Mark, got %v", got)
 	}
 	for _, c := range []struct {
-		at   core.SimTime
+		at   seed.SimTime
 		want bool
 	}{{509, false}, {510, true}, {519, true}, {520, false}} {
 		if _, ok := w.Hit(c.at, "p"); ok != c.want {

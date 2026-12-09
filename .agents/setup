@@ -119,11 +119,11 @@ fi
 done_step
 
 # --- Go modules -------------------------------------------------------------
-# Mirrors MODULES in the Makefile (the CI build/test set). Root first: it owns
-# the Temporal server graph and is the largest download by far.
+# Mirrors MODULES in the Makefile (the CI build/test set), plus the root module.
+# Root first: it is the library and downloads nothing third-party now; the
+# Temporal bench is the largest download by far.
 step "Go module dependencies"
-for dir in . core faults seed export/seam net/fake net/seam \
-  spotlight/runner spotlight/etcd \
+for dir in . bench/etcd bench/temporal \
   runtime_overlay/check runtime_overlay/audit; do
   printf '    %s\n' "$dir"
   (cd "$dir" && go mod download)

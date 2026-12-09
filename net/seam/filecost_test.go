@@ -3,18 +3,18 @@ package seam
 import (
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // stubCost answers a fixed cost per kind and records what it was asked, so the test can compare the
 // seam's account with the model's own answers.
 type stubCost struct {
-	perKind map[FileOp]core.SimTime
+	perKind map[FileOp]seed.SimTime
 	seen    []FileCall
 	draws   []float64
 }
 
-func (s *stubCost) Cost(c FileCall, draw float64) core.SimTime {
+func (s *stubCost) Cost(c FileCall, draw float64) seed.SimTime {
 	s.seen = append(s.seen, c)
 	s.draws = append(s.draws, draw)
 	return s.perKind[c.Kind]
@@ -38,21 +38,21 @@ func TestNilFileCostIsExactIdentity(t *testing.T) {
 // TestFileCostAccountingMatchesTheModel: what the record reports is the sum of what the handler
 // returned, per kind, and the same sequence of calls gives the same totals.
 func TestFileCostAccountingMatchesTheModel(t *testing.T) {
-	stub := &stubCost{perKind: map[FileOp]core.SimTime{
+	stub := &stubCost{perKind: map[FileOp]seed.SimTime{
 		FileRead: 2, FileWrite: 3, FileFsync: 11,
 	}}
 	r := Build(Config{FileCost: stub})
 	defer r.SetFileCost(nil)
 	r.ResetFileIO()
 
-	total := core.SimTime(0)
+	total := seed.SimTime(0)
 	// runtimeOp is the runtime's wire code for a kind, which is what the hooks pass.
 	runtimeOp := map[FileOp]uint32{FileRead: 1, FileWrite: 3, FileFsync: 5}
 	for _, c := range []struct {
 		op   FileOp
 		fd   uint32
 		n    uint32
-		cost core.SimTime
+		cost seed.SimTime
 	}{
 		// The runtime's op codes: 1 read, 2 pread, 3 write, 4 pwrite, 5 fsync.
 		{FileWrite, 7, 100, 3}, {FileWrite, 7, 100, 3},
@@ -60,7 +60,7 @@ func TestFileCostAccountingMatchesTheModel(t *testing.T) {
 		{FileRead, 7, 50, 2},
 	} {
 		got := fileCharge(runtimeOp[c.op], c.fd, c.n, 0x1234, false)
-		if core.SimTime(got) != c.cost {
+		if seed.SimTime(got) != c.cost {
 			t.Fatalf("%s charged %dms, model says %d", c.op, got, c.cost)
 		}
 		total += c.cost

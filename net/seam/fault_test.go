@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/fake"
 )
 
@@ -100,7 +101,7 @@ func TestConfigPolicyWithoutFaultsIsUsed(t *testing.T) {
 		drop := fake.NewSimpleNetworkPolicy(5, fake.SimpleNetworkConfig{DropRate: 1.0})
 		// Build does not install, so ask the build itself whether the seam exists. Passing
 		// nil closures clears the hooks and answers the question in one step.
-		if !install(nil, nil) {
+		if !rtseam.InstallNet(nil, nil) {
 			return // stock build
 		}
 		routed = true
@@ -146,7 +147,7 @@ func TestConfigPolicyWithoutFaultsIsUsed(t *testing.T) {
 func TestScheduleDeclaredFaultBites(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		if !install(nil, nil) {
+		if !rtseam.InstallNet(nil, nil) {
 			return // stock build
 		}
 		routed = true
@@ -215,7 +216,7 @@ func TestScheduleDeclaredFaultBites(t *testing.T) {
 func TestDropDrawFiresOnARealConn(t *testing.T) {
 	var routed bool
 	synctest.Test(t, func(t *testing.T) {
-		if !install(nil, nil) {
+		if !rtseam.InstallNet(nil, nil) {
 			return // stock build
 		}
 		routed = true

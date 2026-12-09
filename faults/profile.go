@@ -4,7 +4,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
@@ -59,19 +59,19 @@ func Profile(name string) ([]Fault, bool) {
 		}
 		linkFaults := []Fault{}
 		if link > 0 {
-			linkFaults = append(linkFaults, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: core.SimTime(link), Anchor: "drive"})
+			linkFaults = append(linkFaults, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: seed.SimTime(link), Anchor: "drive"})
 		}
 		repeat := uint64(dups) + 1
 		if dups == 0 {
 			// 0 duplicates is the identity: no Duplicate is declared at all, so the cell is a control
 			// with a fully armed schedule -- which is what makes "0 duplicates" comparable to the rest.
 			return append([]Fault{
-				{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: core.SimTime(offset), Key: "timeout-now"},
+				{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: seed.SimTime(offset), Key: "timeout-now"},
 			}, linkFaults...), true
 		}
 		return append([]Fault{
 			{Site: SiteMessage, Kind: Duplicate, Rate: 1000, Repeat: repeat, Key: "timeout-now"},
-			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: core.SimTime(offset), Key: "timeout-now"},
+			{Site: SiteMessage, Kind: Delay, Rate: 1000, Offset: seed.SimTime(offset), Key: "timeout-now"},
 		}, linkFaults...), true
 	}
 
@@ -86,8 +86,8 @@ func Profile(name string) ([]Fault, bool) {
 		if err1 != nil || err2 != nil || err3 != nil || dose < 0 || start < 0 || end <= start {
 			return nil, false
 		}
-		return []Fault{{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: core.SimTime(dose),
-			Start: core.SimTime(start), End: core.SimTime(end)}}, true
+		return []Fault{{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: seed.SimTime(dose),
+			Start: seed.SimTime(start), End: seed.SimTime(end)}}, true
 	}
 
 	switch name {

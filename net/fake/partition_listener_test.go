@@ -6,7 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // TestPartitionCannotSeparateAListenerPair is the certificate for a defect that makes a whole fault primitive inert on any listener-backed target.
@@ -19,7 +19,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 			}
 			return 1
 		}
-		pol := NewPartitionPolicy(func() core.SimTime { return 100 }, PartitionConfig{
+		pol := NewPartitionPolicy(func() seed.SimTime { return 100 }, PartitionConfig{
 			StartMs: 0, EndMs: 10_000, GroupFn: roleGroups,
 		})
 		// The labels the listener path actually assigns for a dial to 127.0.0.1:40000.
@@ -34,7 +34,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 			}
 			return 0
 		}
-		peerPol := NewPartitionPolicy(func() core.SimTime { return 100 }, PartitionConfig{
+		peerPol := NewPartitionPolicy(func() seed.SimTime { return 100 }, PartitionConfig{
 			StartMs: 0, EndMs: 10_000, GroupFn: peerGroups,
 		})
 		if peerPol.ShouldDrop(src, dst, nil) {
@@ -46,7 +46,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 		// End to end, so the claim is not about the policy in isolation: a dial through a registered listener
 		// with that partition armed delivers its message.
 		d := NewFakeDialerWithPolicy(peerPol)
-		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
+		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})
 		l := d.RegisterListener("127.0.0.1:40000")

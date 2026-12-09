@@ -1,0 +1,22 @@
+# World C3 of the etcd case study: three embedded members, a 2.2 MB quota, 200 keys of 4 KiB,
+# a 200 ms auto-compaction retention and a 10 s operator poll. The trigger (burst of 600 writes
+# over 2 s at 30 s) and the rate are the cell's axes.
+#   GODES_EXPERIMENT=metastable-cluster ./scripts/bench.sh etcd -seed 1 \
+#     -pinfile bench/etcd/pins/thesis-c3.pins -pin rate=18 -pin burst_writes=600 \
+#     -pin burst_window_ms=2000 -pin horizon_ms=180000
+quota_bytes=2200000
+value_bytes=4096
+keys=200
+workers=8
+operator_delay_ms=1000
+poll_ms=10000
+retry_ms=250
+horizon_ms=180000
+burst_at_ms=30000
+arrival=exp
+order=followers-first
+auto_compact=200ms
+tick_ms=100
+election_ms=4000
+snapshot_count=10000
+queue_cap=4096

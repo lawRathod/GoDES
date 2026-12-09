@@ -4,13 +4,13 @@ import (
 	"math"
 	"sync"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // NetworkPolicy defines transport-layer transformations applied to messages in the delivery path.
 type NetworkPolicy interface {
 	// Latency returns the delivery delay for a message from src to dst.
-	Latency(src, dst string, payload []byte) core.SimTime
+	Latency(src, dst string, payload []byte) seed.SimTime
 
 	// ShouldDrop returns true if the message should be dropped (not delivered).
 	ShouldDrop(src, dst string, payload []byte) bool
@@ -30,22 +30,22 @@ type FailingPolicy interface {
 
 // SimpleNetworkConfig configures a SimpleNetworkPolicy.
 type SimpleNetworkConfig struct {
-	Latency       core.SimTime // base / mean delivery delay
-	LatencyJitter core.SimTime // stddev (0 = fixed latency)
+	Latency       seed.SimTime // base / mean delivery delay
+	LatencyJitter seed.SimTime // stddev (0 = fixed latency)
 	DropRate      float64      // probability of dropping a message [0.0, 1.0]
 }
 
 // SimpleNetworkPolicy implements NetworkPolicy with a fixed latency and probabilistic dropping.
 type SimpleNetworkPolicy struct {
 	seed     uint64
-	latency  core.SimTime
-	jitter   core.SimTime
+	latency  seed.SimTime
+	jitter   seed.SimTime
 	dropRate float64
 
 	// streams caches the named substreams, as the simulation's Substream did:
 	// a fresh RNG per draw would replay the same values.
 	mu      sync.Mutex
-	streams map[string]core.RNG
+	streams map[string]seed.RNG
 }
 
 // NewSimpleNetworkPolicy creates a SimpleNetworkPolicy with the given config.
@@ -68,14 +68,14 @@ func NewSimpleNetworkPolicy(seed uint64, cfg SimpleNetworkConfig) *SimpleNetwork
 }
 
 // substream returns the named cached stream. Caller holds p.mu.
-func (p *SimpleNetworkPolicy) substream(name string) core.RNG {
+func (p *SimpleNetworkPolicy) substream(name string) seed.RNG {
 	if p.streams == nil {
-		p.streams = make(map[string]core.RNG)
+		p.streams = make(map[string]seed.RNG)
 	}
 	if r, ok := p.streams[name]; ok {
 		return r
 	}
-	r := core.NewSubstreamRNG(p.seed, name)
+	r := seed.NewSubstreamRNG(p.seed, name)
 	p.streams[name] = r
 	return r
 }
@@ -91,7 +91,7 @@ func (p *SimpleNetworkPolicy) PrewarmRNGs() {
 }
 
 // Latency returns the per-message latency. When jitter > 0, uses Box-Muller.
-func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) core.SimTime {
+func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	if p.jitter <= 0 {
 		return p.latency
 	}
@@ -108,7 +108,7 @@ func (p *SimpleNetworkPolicy) Latency(src, dst string, payload []byte) core.SimT
 	if raw < 1 {
 		raw = 1
 	}
-	return core.SimTime(math.Round(raw))
+	return seed.SimTime(math.Round(raw))
 }
 
 // ShouldDrop returns true with probability p.dropRate.

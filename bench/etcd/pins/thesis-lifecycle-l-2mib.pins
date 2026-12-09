@@ -1,0 +1,10 @@
+# World L of the etcd case study: 2 MiB quota, 4 KiB values, a 1 500-write queue and a
+# three-second hold after the fill, then release. The lifecycle cell reports the window the
+# repair leaves (375-379 ms) and the instant the released queue re-crosses the quota (500 ms).
+#   GODES_EXPERIMENT=lifecycle-bench ./scripts/bench.sh etcd -seed 1 \
+#     -pinfile bench/etcd/pins/thesis-lifecycle-l-2mib.pins
+quota_bytes=2097152
+value_bytes=4096
+queue=1500
+hold_ms=3000
+release_ms=10000

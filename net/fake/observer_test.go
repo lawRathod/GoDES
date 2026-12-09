@@ -8,7 +8,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // captureObserver records every WriteObs it receives.
@@ -31,7 +31,7 @@ func (o *captureObserver) snapshot() []WriteObs {
 
 // TestObserverReceivesEveryWrite asserts the observer is called once per successful Write with the conn labels, payload length, and a non-zero wall-clock timestamp.
 func TestObserverReceivesEveryWrite(t *testing.T) {
-	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(1))
+	client, _ := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(1))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 
@@ -66,8 +66,8 @@ func TestObserverReceivesEveryWrite(t *testing.T) {
 
 // TestObserverConnSeqMonotonic asserts each connection numbers its observed writes monotonically from 1, independently of other connections.
 func TestObserverConnSeqMonotonic(t *testing.T) {
-	c1, _ := NewFakeConnPair("a:1", "a:2", core.NewSimTime(0))
-	c2, _ := NewFakeConnPair("b:1", "b:2", core.NewSimTime(0))
+	c1, _ := NewFakeConnPair("a:1", "a:2", seed.NewSimTime(0))
+	c2, _ := NewFakeConnPair("b:1", "b:2", seed.NewSimTime(0))
 	obs1 := &captureObserver{}
 	obs2 := &captureObserver{}
 	c1.SetTransportObserver(obs1)
@@ -103,14 +103,14 @@ func TestObserverConnSeqMonotonic(t *testing.T) {
 func TestObserverQueuedReflectsPending(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
-	client, server := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
+	client, server := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 
 	entered := make(chan struct{}, 8)
 	release := make(chan struct{})
 	delivered := make(chan struct{}, 8)
-	client.deliver = func(_ core.SimTime, fn func()) {
+	client.deliver = func(_ seed.SimTime, fn func()) {
 		entered <- struct{}{}
 		<-release
 		fn()
@@ -180,7 +180,7 @@ func (c *FakeConn) recvBytes() int {
 // TestObserverNilIsZeroCost asserts a nil observer leaves Write behavior
 // untouched: no panic, no observer calls.
 func TestObserverNilIsZeroCost(t *testing.T) {
-	client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
+	client, _ := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
 	obs := &captureObserver{}
 	client.SetTransportObserver(obs)
 	client.SetTransportObserver(nil) // disable again
@@ -194,7 +194,7 @@ func TestObserverNilIsZeroCost(t *testing.T) {
 }
 
 func TestDialerPropagatesObserver(t *testing.T) {
-	dialer := NewFakeDialer(core.NewSimTime(0))
+	dialer := NewFakeDialer(seed.NewSimTime(0))
 	obs := &captureObserver{}
 	dialer.SetTransportObserver(obs)
 
@@ -239,11 +239,11 @@ func TestDialerPropagatesObserver(t *testing.T) {
 // non-decreasing on the virtual clock.
 func TestBubbleTsMsNonDecreasing(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		client, _ := NewFakeConnPair("c:1", "s:1", core.NewSimTime(0))
+		client, _ := NewFakeConnPair("c:1", "s:1", seed.NewSimTime(0))
 		defer client.Close()
 		obs := &captureObserver{}
 		client.SetTransportObserver(obs)
-		client.deliver = func(_ core.SimTime, fn func()) {
+		client.deliver = func(_ seed.SimTime, fn func()) {
 			time.AfterFunc(0, fn)
 		}
 

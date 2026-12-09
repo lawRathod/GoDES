@@ -96,14 +96,15 @@ jobs:
 
       # A schedule and its samplers are shared by one goroutine per connection and by the
       # machine plane's syscall goroutines, so these modules are exercised with the race detector.
-      - name: Race detector (core, faults, net)
+      - name: Race detector (seed, faults, net)
         run: make test-race
 
       # The bench test files carry build tags; compile them without running the heavy cells.
       - name: Compile tagged bench code
         run: make bench-modules
 
-      - name: Integration tests
+      - name: Integration tests (Temporal bench)
         env:
           GOMAXPROCS: 1
+        working-directory: bench/temporal
         run: go test -tags=integration -count=1 -timeout 600s ./...

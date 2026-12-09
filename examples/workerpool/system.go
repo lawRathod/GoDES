@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lawRathod/GoDES/spotlight/runner"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 // retryBackoffMs is the pause before a failed job is attempted again.

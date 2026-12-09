@@ -3,20 +3,20 @@ package fake
 import (
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 // TestWindowPolicy: the inner policy applies only inside [from, until), and the window is keyed
 // on the INJECTED clock — that is what makes a fault window virtual inside a bubble.
 func TestWindowPolicy(t *testing.T) {
-	now := core.SimTime(0)
-	clock := func() core.SimTime { return now }
+	now := seed.SimTime(0)
+	clock := func() seed.SimTime { return now }
 	drop := NewSimpleNetworkPolicy(nil2sim(t), SimpleNetworkConfig{Latency: 7, DropRate: 1.0})
 	p := NewWindowPolicy(clock, 100, 200, drop)
 
 	checks := []struct {
-		at             core.SimTime
-		wantLatency    core.SimTime
+		at             seed.SimTime
+		wantLatency    seed.SimTime
 		wantShouldDrop bool
 	}{
 		{at: 99, wantLatency: 0, wantShouldDrop: false},

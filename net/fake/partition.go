@@ -1,11 +1,11 @@
 package fake
 
 import (
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 type PartitionPolicy struct {
-	now     func() core.SimTime // injected clock (bubble: virtual elapsed)
+	now     func() seed.SimTime // injected clock (bubble: virtual elapsed)
 	startMs int64
 	endMs   int64 // 0 = open-ended from StartMs
 	groupFn func(host string) int
@@ -19,7 +19,7 @@ type PartitionConfig struct {
 }
 
 // NewPartitionPolicy creates a partition policy.
-func NewPartitionPolicy(now func() core.SimTime, cfg PartitionConfig) *PartitionPolicy {
+func NewPartitionPolicy(now func() seed.SimTime, cfg PartitionConfig) *PartitionPolicy {
 	group := cfg.GroupFn
 	if group == nil {
 		group = defaultGroup
@@ -60,7 +60,7 @@ func (p *PartitionPolicy) partitionActive() bool {
 }
 
 // Latency returns zero (partition doesn't add latency, it drops).
-func (p *PartitionPolicy) Latency(src, dst string, payload []byte) core.SimTime {
+func (p *PartitionPolicy) Latency(src, dst string, payload []byte) seed.SimTime {
 	return 0
 }
 

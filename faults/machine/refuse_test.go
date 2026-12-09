@@ -4,8 +4,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
@@ -62,7 +62,7 @@ func TestUnimplementedPrimitivesAreRefused(t *testing.T) {
 		t.Fatalf("want an error naming Options.Sleep, got %v", err)
 	}
 	// With a way to wait it is accepted up to the install, which reports false on a stock build.
-	if _, err := InstallWith(s, Options{Sleep: func(core.SimTime) {}}); err != nil {
+	if _, err := InstallWith(s, Options{Sleep: func(seed.SimTime) {}}); err != nil {
 		t.Fatalf("a Delay with a sleep was refused: %v", err)
 	}
 }

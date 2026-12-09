@@ -6,7 +6,7 @@ import (
 	"testing/synctest"
 	"time"
 
-	"github.com/lawRathod/GoDES/core"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestBubbleWriteBlocksWhenPeerLags(t *testing.T) {
@@ -14,7 +14,7 @@ func TestBubbleWriteBlocksWhenPeerLags(t *testing.T) {
 		d := NewFakeDialer(0)
 		// The seam's bubble path: deliveries are virtual timers, which is also what makes the writer's
 		// wait a channel wait rather than an event-loop spin.
-		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
+		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})
 		l := d.RegisterListener("127.0.0.1:7000")
@@ -85,7 +85,7 @@ func TestBubbleWriteBlocksWhenPeerLags(t *testing.T) {
 func TestBubbleWriteUnblocksOnClose(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		d := NewFakeDialer(0)
-		d.SetBubbleDelivery(func(delay core.SimTime, fn func()) {
+		d.SetBubbleDelivery(func(delay seed.SimTime, fn func()) {
 			time.AfterFunc(time.Duration(delay.Int64())*time.Millisecond, fn)
 		})
 		l := d.RegisterListener("127.0.0.1:7001")

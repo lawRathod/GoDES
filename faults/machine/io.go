@@ -5,8 +5,9 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/lawRathod/GoDES/core"
 	"github.com/lawRathod/GoDES/faults"
+	seam "github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/seed"
 )
 
 const (
@@ -54,7 +55,7 @@ func itoa(v uint64) string {
 // ioFaults realises the machine.io site: Delay as real waiting on the program's clock, Fail as a transient I/O error.
 type ioFaults struct {
 	view         faults.Sampler
-	sleep        func(core.SimTime)
+	sleep        func(seed.SimTime)
 	nanosPerTick int64
 }
 
@@ -75,7 +76,7 @@ func (f *ioFaults) action(op uint32, _ int, now int64) error {
 	if f == nil {
 		return nil
 	}
-	at := core.SimTime((now - baseNanos()) / f.nanosPerTick)
+	at := seed.SimTime((now - seam.FaultBaseNanos()) / f.nanosPerTick)
 	key := opname(op)
 	// Magnitude first: a delay is what makes a dependency slow, and it composes with a failure
 	// rather than replacing it.
@@ -131,4 +132,6 @@ func ioFaultsFor(s *faults.Schedule, opts Options) (*ioFaults, error) {
 const nanosPerTick = 1_000_000
 
 // Now is the machine plane's clock, in the schedule's own unit (milliseconds since the runtime's T0, the instant it first saw the bubble).
-func Now() core.SimTime { return core.SimTime((nowNanos() - baseNanos()) / nanosPerTick) }
+func Now() seed.SimTime {
+	return seed.SimTime((seam.FaultNowNanos() - seam.FaultBaseNanos()) / nanosPerTick)
+}

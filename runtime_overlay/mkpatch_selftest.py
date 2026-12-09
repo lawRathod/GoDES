@@ -185,12 +185,12 @@ def seam_stamp_module(root: pathlib.Path) -> pathlib.Path:
     mod = root / "seamstamp"
     mod.mkdir(parents=True)
     (mod / "go.mod").write_text(
-        "module seamstamp\n\ngo 1.27.3\n\n"
-        "require github.com/lawRathod/GoDES/export/seam v0.0.0\n\n"
-        f"replace github.com/lawRathod/GoDES/export/seam => {REPO / 'export' / 'seam'}\n")
+        "module github.com/lawRathod/GoDES/seamstamp\n\ngo 1.27.3\n\n"
+        "require github.com/lawRathod/GoDES v0.0.0\n\n"
+        f"replace github.com/lawRathod/GoDES => {REPO}\n")
     (mod / "main.go").write_text(
         "package main\n\n"
-        'import _ "github.com/lawRathod/GoDES/export/seam"\n\n'
+        'import _ "github.com/lawRathod/GoDES/internal/seam"\n\n'
         "func main() {}\n")
     return mod
 
@@ -756,8 +756,8 @@ def cross_compile_unsupported_target_fails():
 
 @case
 def dstseam_build_needs_the_overlay():
-    need((REPO / "export" / "seam" / "go.mod").is_file(),
-         f"no export/seam module under {REPO}")
+    need((REPO / "internal" / "seam" / "seam_dstseam.go").is_file(),
+         f"no internal/seam package under {REPO}")
     with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
         root = pathlib.Path(td)
         overlay = real_overlay(root)
