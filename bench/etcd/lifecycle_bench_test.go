@@ -15,7 +15,6 @@ import (
 	clientv3 "go.etcd.io/etcd/client/v3"
 
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestLifecycle(t *testing.T) {
@@ -31,7 +30,7 @@ func TestLifecycle(t *testing.T) {
 		// The episode is the system's own limit (a quota), not an armed fault, so nothing is declared here.
 		RequiresNet: true,
 		FileCost:    lifecycleCostFromEnv(),
-		Horizon:     seed.SimTime(holdMs + releaseMs + 30_000),
+		Horizon:     time.Duration(holdMs+releaseMs+30_000) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {

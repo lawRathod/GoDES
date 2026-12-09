@@ -2,6 +2,7 @@ package etcd
 
 import (
 	"testing"
+	"time"
 
 	"github.com/lawRathod/GoDES/runner"
 	"github.com/lawRathod/GoDES/seed"
@@ -57,10 +58,10 @@ func TestChurnArrivalRefusals(t *testing.T) {
 }
 
 func TestChurnArrivalScheduleDeterministic(t *testing.T) {
-	a := runner.Arrival{Kind: runner.ArrivalExp, Mean: 100}
-	var first []seed.SimTime
+	a := runner.Arrival{Kind: runner.ArrivalExp, Mean: 100 * time.Millisecond}
+	var first []time.Duration
 	for run := 0; run < 5; run++ {
-		sched, err := a.Schedule(60_000, seed.NewSubstreamRNG(7, "arrival"))
+		sched, err := a.Schedule(60_000*time.Millisecond, seed.NewSubstreamRNG(7, "arrival"))
 		if err != nil {
 			t.Fatalf("schedule: %v", err)
 		}
@@ -81,7 +82,7 @@ func TestChurnArrivalScheduleDeterministic(t *testing.T) {
 		}
 	}
 	// A different seed draws a different load: if it did not, the sweep would measure the instrument.
-	other, err := a.Schedule(60_000, seed.NewSubstreamRNG(8, "arrival"))
+	other, err := a.Schedule(60_000*time.Millisecond, seed.NewSubstreamRNG(8, "arrival"))
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
@@ -90,7 +91,7 @@ func TestChurnArrivalScheduleDeterministic(t *testing.T) {
 	}
 	// The substream NAME is part of the derivation, so a schedule drawn for the retry stream cannot be
 	// mistaken for the arrival stream's.
-	renamed, err := a.Schedule(60_000, seed.NewSubstreamRNG(7, "load"))
+	renamed, err := a.Schedule(60_000*time.Millisecond, seed.NewSubstreamRNG(7, "load"))
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}
@@ -99,7 +100,7 @@ func TestChurnArrivalScheduleDeterministic(t *testing.T) {
 	}
 }
 
-func sameSchedule(a, b []seed.SimTime) bool {
+func sameSchedule(a, b []time.Duration) bool {
 	if len(a) != len(b) {
 		return false
 	}

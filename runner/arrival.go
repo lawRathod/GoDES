@@ -33,6 +33,11 @@ func (a Arrival) Validate() error {
 	if a.Mean <= 0 {
 		return fmt.Errorf("runner: arrival mean must be positive, got %v", a.Mean)
 	}
+	if a.Mean < time.Millisecond {
+		// Gaps are quantized to whole milliseconds, so a smaller mean rounds every gap to the 1ms
+		// floor and the requested rate is not the one the run would offer.
+		return fmt.Errorf("runner: arrival mean must be at least 1ms, got %v", a.Mean)
+	}
 	return nil
 }
 

@@ -5,17 +5,17 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/lawRathod/GoDES/net/seam"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // pathCost is a disk model that KEYS ON THE FILE.
 type pathCost struct {
 	// Flat costs, applied to every file, when no per-class pin was declared.
-	Read, Write, Fsync seed.SimTime
+	Read, Write, Fsync time.Duration
 	// Per-class fsync costs, used when PerClass is set.
-	WALFsync, DbFsync seed.SimTime
+	WALFsync, DbFsync time.Duration
 	PerClass          bool
 }
 
@@ -37,7 +37,7 @@ func diskClass(path string) string {
 
 // Cost implements seam.FileCost. Pure in its arguments and draw (this model ignores draw: it charges a
 // fixed cost per kind, and its purpose is attribution, not variance).
-func (p pathCost) Cost(c seam.FileCall, _ float64) seed.SimTime {
+func (p pathCost) Cost(c seam.FileCall, _ float64) time.Duration {
 	if c.Kind != seam.FileFsync {
 		switch c.Kind {
 		case seam.FileRead:
@@ -60,16 +60,16 @@ func (p pathCost) Cost(c seam.FileCall, _ float64) seed.SimTime {
 			ms = 0
 		}
 	}
-	diskAdd(c.Path, ms.Int64())
+	diskAdd(c.Path, ms.Milliseconds())
 	return ms
 }
 
 // Name is what the record says the model was.
 func (p pathCost) Name() string {
 	if p.PerClass {
-		return "by-path(wal=" + itoa64(p.WALFsync.Int64()) + "ms,db=" + itoa64(p.DbFsync.Int64()) + "ms)"
+		return "by-path(wal=" + itoa64(p.WALFsync.Milliseconds()) + "ms,db=" + itoa64(p.DbFsync.Milliseconds()) + "ms)"
 	}
-	return "by-path(all=" + itoa64(p.Fsync.Int64()) + "ms)"
+	return "by-path(all=" + itoa64(p.Fsync.Milliseconds()) + "ms)"
 }
 
 // diskPinsSet reports whether this run declared ANY disk knob, including one pinned to zero.

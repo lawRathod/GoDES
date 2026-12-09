@@ -31,7 +31,7 @@ func TestMetastable(t *testing.T) {
 		Budget:      20 * time.Minute,
 		RequiresNet: true,
 		FileCost:    metastableCostFromPins(),
-		Horizon:     seed.SimTime(w.HorizonMs),
+		Horizon:     time.Duration(w.HorizonMs) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {
@@ -707,8 +707,8 @@ func arrivalPace(mode string, mean time.Duration, runSeed int64, horizon time.Du
 	if mode == "exp" {
 		kind = runner.ArrivalExp
 	}
-	a := runner.Arrival{Kind: kind, Mean: seed.SimTime(mean.Milliseconds())}
-	sched, err := a.Schedule(seed.SimTime(horizon.Milliseconds()), seed.NewSubstreamRNG(uint64(runSeed), "arrival"))
+	a := runner.Arrival{Kind: kind, Mean: time.Duration(mean.Milliseconds()) * time.Millisecond}
+	sched, err := a.Schedule(time.Duration(horizon.Milliseconds())*time.Millisecond, seed.NewSubstreamRNG(uint64(runSeed), "arrival"))
 	if err != nil {
 		panic("metastable: arrival schedule: " + err.Error())
 	}

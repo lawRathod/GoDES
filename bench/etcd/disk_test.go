@@ -11,7 +11,6 @@ import (
 	"github.com/lawRathod/GoDES/faults/machine"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/runner"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestDisk(t *testing.T) {
@@ -27,7 +26,7 @@ func TestDisk(t *testing.T) {
 		// question is what the race costs.
 		RequiresNet: true,
 		FileCost:    SampleConfig(0).FileCost(),
-		Horizon:     seed.SimTime(w.Puts*w.EveryMs + 30_000),
+		Horizon:     time.Duration(w.Puts*w.EveryMs+30_000) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {
@@ -97,7 +96,7 @@ func (s *System) DriveDisk() error {
 
 	s.diskFirstWriteAbs = absoluteMs()
 	s.diskFirstWriteAbs = int64(time.Since(s.runStart).Milliseconds())
-	s.diskIONowStart = int64(machine.Now())
+	s.diskIONowStart = machine.Now().Milliseconds()
 	fsyncsBefore := rtseam.SeamIORead()
 	phases := map[string]*phaseAgg{"pre": {}, "in": {}, "post": {}}
 	phaseOf := func(at int64) string {
@@ -226,7 +225,7 @@ func (s *System) DriveDisk() error {
 	s.diskLag, s.diskDrainMs = lagAtQuiesce, drainMs
 	s.diskRaft, s.diskApplied, s.diskDBSize = raftIndex, applied, dbSize
 	s.diskVirtualMs = elapsedMs()
-	s.diskIONowEnd = int64(machine.Now())
+	s.diskIONowEnd = machine.Now().Milliseconds()
 	// The drain and the ghost count are the cell's two end-state claims, so they go in the series too: the
 	// phase series ends where the load ended, and these two are the residue it left.
 	s.recordSample(s.diskVirtualMs, map[string]float64{

@@ -28,7 +28,7 @@ func TestChurn(t *testing.T) {
 		FileCost:    SampleConfig(0).FileCost(),
 		// The plan's length in VIRTUAL ms: every write, paced if the world paces. Under exponential arrivals
 		// the schedule lives inside the same horizon, so the horizon must still cover the write count.
-		Horizon: seed.SimTime(w.Keys*w.Over*(w.EveryMs+1) + 1000),
+		Horizon: time.Duration(w.Keys*w.Over*(w.EveryMs+1)+1000) * time.Millisecond,
 		Build: func(rt *testing.T, e runner.Env) (*System, error) {
 			s, err := Build(rt, e, w.config())
 			if err != nil {
@@ -36,8 +36,8 @@ func TestChurn(t *testing.T) {
 			}
 			s.churn = w
 			if w.Arrival == "exp" {
-				a := runner.Arrival{Kind: runner.ArrivalExp, Mean: seed.SimTime(w.EveryMs)}
-				sched, aerr := a.Schedule(seed.SimTime(w.Keys*w.Over*w.EveryMs), seed.NewSubstreamRNG(uint64(e.Seed), "arrival"))
+				a := runner.Arrival{Kind: runner.ArrivalExp, Mean: time.Duration(w.EveryMs) * time.Millisecond}
+				sched, aerr := a.Schedule(time.Duration(w.Keys*w.Over*w.EveryMs)*time.Millisecond, seed.NewSubstreamRNG(uint64(e.Seed), "arrival"))
 				if aerr != nil {
 					return nil, fmt.Errorf("churn arrival schedule: %w", aerr)
 				}
@@ -122,8 +122,8 @@ func (s *System) DriveChurn() error {
 	}
 	if len(s.churnArrival) > 0 {
 		for _, at := range s.churnArrival {
-			if wait := at.Sub(time.Since(s.runStart).Milliseconds()); wait > 0 {
-				time.Sleep(time.Duration(wait) * time.Millisecond) // virtual: the clock advances while Drive waits
+			if wait := at - time.Since(s.runStart); wait > 0 {
+				time.Sleep(wait) // virtual: the clock advances while Drive waits
 			}
 			oneWrite(writes % w.Keys) // the rotating key set: churn, not growth
 			if writes >= w.Keys*w.Over {

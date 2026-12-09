@@ -136,7 +136,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		start := time.Now() // VIRTUAL from here on
 		reg, ok := seam.Install(seam.Config{
-			Clock: func() seed.SimTime { return seed.SimTime(time.Since(start).Milliseconds()) },
+			Clock: func() time.Duration { return time.Since(start) },
 		})
 		if !ok {
 			t.Skip("no net seam in this build: run through scripts/bench.sh (needs -tags dstseam and the overlay)")
@@ -172,7 +172,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 		mean := time.Duration(0)
 		if rate > 0 {
 			mean = time.Duration(int64(time.Second/time.Duration(rate)) / int64(time.Millisecond) * int64(time.Millisecond))
-			arrivalLine = runner.Arrival{Kind: arrivalKind, Mean: seed.SimTime(mean.Milliseconds())}.String()
+			arrivalLine = runner.Arrival{Kind: arrivalKind, Mean: time.Duration(mean.Milliseconds()) * time.Millisecond}.String()
 		} else {
 			arrivalLine = "unpaced"
 		}
@@ -181,8 +181,8 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 		if rate > 0 {
 			pace, stopPace = arrivalPace(arrivalKind, mean, runSeed, time.Duration(horizonMs)*time.Millisecond)
 			defer stopPace()
-			if sched, serr := (runner.Arrival{Kind: arrivalKind, Mean: seed.SimTime(mean.Milliseconds())}).
-				Schedule(seed.SimTime(horizonMs), seed.NewSubstreamRNG(uint64(runSeed), "arrival")); serr == nil {
+			if sched, serr := (runner.Arrival{Kind: arrivalKind, Mean: time.Duration(mean.Milliseconds()) * time.Millisecond}).
+				Schedule(time.Duration(horizonMs)*time.Millisecond, seed.NewSubstreamRNG(uint64(runSeed), "arrival")); serr == nil {
 				scheduled = len(sched) // what the world OFFERED, whatever the consumer managed to take
 			}
 		}
