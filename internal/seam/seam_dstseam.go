@@ -2,7 +2,10 @@
 
 package seam
 
-import _ "unsafe" // for go:linkname
+import (
+	"time"
+	_ "unsafe" // for go:linkname
+)
 
 // dstOverlayStamp is defined by the generated runtime overlay. Referencing it
 // from init makes every dstseam build carry the reference, so an overlay map
@@ -162,9 +165,25 @@ func dstNodeGet() uint32
 //go:linkname dstNodeSet runtime.dstNodeSet
 func dstNodeSet(index uint32) uint32
 
+//go:linkname dstNodeIdentitySet runtime.dstNodeIdentitySet
+func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, zoneOffset int32)
+
+//go:linkname dstNodeIdentityReset runtime.dstNodeIdentityReset
+func dstNodeIdentityReset()
+
 func currentNode() uint32 { return dstNodeGet() }
 
 func setNode(index uint32) uint32 { return dstNodeSet(index) }
+
+// registerNodeIdentity publishes a node's fixed identity to the runtime table
+// the os, os/user, runtime.NumCPU and time hooks read.
+func registerNodeIdentity(index uint32, identity NodeIdentity) {
+	dstNodeIdentitySet(index, identity.Hostname, identity.Username, identity.Name,
+		identity.Home, identity.Zone, uint32(identity.UID), uint32(identity.GID),
+		int32(identity.NumCPU), int32(identity.ZoneOffset/time.Second))
+}
+
+func resetNodeIdentities() { dstNodeIdentityReset() }
 
 //go:linkname dstEscEnable runtime.dstEscEnable
 func dstEscEnable(on uint32)

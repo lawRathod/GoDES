@@ -1,0 +1,10 @@
+# os/user/lookup.go
+#
+# Current is the common wrapper: the cgo and pure-Go implementations both sit
+# below it, and LookupId(uid) consults Current before the host lookup, so this
+# one hook covers both build modes and the current-uid lookup.
+
+@@ after	func Current() (*User, error) {
+	if u, ok := dstNodeUser(); ok {
+		return u, nil
+	}

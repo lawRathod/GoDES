@@ -1,0 +1,10 @@
+# runtime/debug.go
+#
+# Only the exported NumCPU is virtualised. numCPUStartup still decides the
+# default GOMAXPROCS, so the scheduler keeps the host's parallelism.
+
+@@ replace		return int(numCPUStartup)
+	if n, ok := dstNodeNumCPU(); ok {
+		return n
+	}
+	return int(numCPUStartup)
