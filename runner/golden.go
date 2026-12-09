@@ -45,6 +45,14 @@ func VolatileRecordFields() []VolatileField {
 // the committed volatile fields. Keys are ordered by encoding/json's map
 // marshalling, so formatting and key order in the file do not matter.
 func CanonicalRecordDigest(data []byte) (string, error) {
+	return CanonicalRecordDigestExcluding(data, nil)
+}
+
+// CanonicalRecordDigestExcluding is CanonicalRecordDigest with additional
+// top-level paths a caller's reference cannot pin. A reference that names one
+// must say why in its own note; the global volatile list stays the same for
+// every table.
+func CanonicalRecordDigestExcluding(data []byte, exclude []string) (string, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.UseNumber()
 	var doc any
@@ -60,6 +68,9 @@ func CanonicalRecordDigest(data []byte) (string, error) {
 	}
 	for _, f := range volatileRecordFields {
 		deletePath(obj, f.Path)
+	}
+	for _, path := range exclude {
+		deletePath(obj, path)
 	}
 	canonical, err := json.Marshal(obj)
 	if err != nil {

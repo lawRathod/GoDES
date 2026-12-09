@@ -181,3 +181,26 @@ func TestRecordGoldenComparisonRejectsBothDirections(t *testing.T) {
 		t.Errorf("comparison rejected identical tables: %v", msgs)
 	}
 }
+
+// TestCanonicalRecordDigestExcludesNamedPaths proves an extra exclusion is
+// effective and that the default digest still covers the field. The temporal
+// reference uses this for the raw-syscall counts: its munmap count moves
+// between runs, so pinning it would make the reference flaky.
+func TestCanonicalRecordDigestExcludesNamedPaths(t *testing.T) {
+	withSyscalls := `{"bench":"temporal","seed":1,"outcome":"ran","syscalls":{"unknown":1,"by_number":[{"nr":11,"count":23144}]}}`
+	without := `{"bench":"temporal","seed":1,"outcome":"ran"}`
+	plain, err := CanonicalRecordDigest([]byte(withSyscalls))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if plain == digestOf(t, without) {
+		t.Fatal("the default digest already ignored syscalls")
+	}
+	excluded, err := CanonicalRecordDigestExcluding([]byte(withSyscalls), []string{"syscalls"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := digestOf(t, without); excluded != want {
+		t.Fatalf("digest excluding syscalls = %s, want %s", excluded, want)
+	}
+}

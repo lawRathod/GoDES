@@ -46,8 +46,13 @@ type Options struct {
 	// RecordRoot is DST_RECORD read before the bubble. A failure row is written
 	// from inside it, where the node environment cannot see the host variable.
 	RecordRoot string
-	Report     func() string
-	Script     func() *Director
+	// RecordTags and RecordOverlay are DST_RECORD_TAGS and DST_RECORD_OVERLAY
+	// read before the bubble. The build identity they name is resolved when a
+	// failure row is written, not here: see Drive.
+	RecordTags    string
+	RecordOverlay string
+	Report        func() string
+	Script        func() *Director
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -86,6 +91,15 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	o.startedAt = time.Now()
 	if o.RecordRoot == "" {
 		o.RecordRoot = recordRoot()
+	}
+	// A run-failed row is written from inside the bubble, where the node
+	// environment hides DST_RECORD_TAGS and DST_RECORD_OVERLAY. Snapshot the
+	// two names here; the row resolves the values itself after the failure.
+	// Doing less is deliberate: any work before synctest.Test can move the
+	// goroutine ids a bench's virtual timer order depends on.
+	if o.RecordRoot != "" {
+		o.RecordTags = os.Getenv("DST_RECORD_TAGS")
+		o.RecordOverlay = os.Getenv("DST_RECORD_OVERLAY")
 	}
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
