@@ -59,6 +59,9 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 	record := fs.String("record", "", "record root (default out/determinism/<bench>)")
 	fs.Usage = func() { fmt.Fprint(stderr, determinismUsage) }
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return &exitErr{code: 2, err: err}
 	}
 	if fs.NArg() != 0 {

@@ -52,11 +52,15 @@ func (c *benchCheckState) fact(name, msg string) {
 func benchCheck(args []string) error { return runBenchCheck(args, os.Stdout, os.Stderr) }
 
 func runBenchCheck(args []string, stdout, stderr io.Writer) error {
-	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" {
+	if len(args) == 0 {
 		fmt.Fprintf(stderr, "usage: godes bench check <bench|dir> [--run] [-faults PROFILE] [-- go-test-flags]\n")
 		fmt.Fprintf(stderr, "known benches: %s\n", benchNames())
 		fmt.Fprintf(stderr, "any package directory with a TestBench also works, e.g. ./examples/workerpool\n")
 		return &exitErr{code: 2, err: errors.New("bench check: want a bench name or directory")}
+	}
+	if args[0] == "-h" || args[0] == "--help" {
+		fmt.Fprint(stdout, benchCheckUsage)
+		return nil
 	}
 	target, err := resolveBenchTarget(args[0])
 	if err != nil {

@@ -39,6 +39,9 @@ func runBenchBuild(args []string, stdout, stderr io.Writer) error {
 	full := fs.Bool("full", false, "compile the test binary instead of vetting")
 	fs.Usage = func() { fmt.Fprint(stderr, benchBuildUsage) }
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return &exitErr{code: 2, err: err}
 	}
 	root, err := benchRoot("")

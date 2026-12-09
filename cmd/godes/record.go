@@ -42,6 +42,9 @@ func runRecordCheck(args []string, stdout, stderr io.Writer) error {
 	strict := fs.Bool("strict", false, "transcript/driver/unit debt is a failure too")
 	fs.Usage = func() { fmt.Fprint(stderr, recordUsage) }
 	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
 		return &exitErr{code: 2, err: err}
 	}
 	root := "out"
