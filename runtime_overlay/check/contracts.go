@@ -184,6 +184,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractIdentityLeak"},
 	},
 	{
+		Recipe:    "hooks/runtime/proc.hook:108",
+		Behaviour: "A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts.",
+		Tests:     []string{"TestContractNodeInheritance", "TestContractNodeSiblings", "TestContractNodeUnlabelled"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:52",
 		Behaviour: "newproc emits a trace spawn event carrying the child seed and goid.",
 		Tests:     []string{"TestContractTraceEvents"},
@@ -255,11 +260,11 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/runtime2.hook:14",
-		Behaviour: "Adds the per-g seed, per-site decision counters, identity slot and switch-delay counter to the g struct.",
+		Behaviour: "Adds the per-g seed, simulated node index, per-site decision counters, identity slot and switch-delay counter to the g struct.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:38",
+		Recipe:    "hooks/runtime/runtime2.hook:43",
 		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock.",
 		Tests:     []string{"TestContractMutexWaitIdle"},
 	},

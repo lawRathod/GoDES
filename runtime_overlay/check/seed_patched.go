@@ -87,6 +87,15 @@ func dstEscOverflow() uint64
 //go:linkname dstSwitchDelayK runtime.dstSwitchDelayK
 func dstSwitchDelayK() uint32
 
+// Node identity: the calling goroutine's simulated node index, set by a node
+// scope and inherited by every goroutine it spawns.
+//
+//go:linkname dstNodeSet runtime.dstNodeSet
+func dstNodeSet(index uint32) uint32
+
+//go:linkname dstNodeGet runtime.dstNodeGet
+func dstNodeGet() uint32
+
 //go:linkname dstDelayTotalN runtime.dstDelayTotalN
 func dstDelayTotalN() uint64
 

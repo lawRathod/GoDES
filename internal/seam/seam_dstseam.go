@@ -156,6 +156,16 @@ func dstIdentLive() uint64
 //go:linkname dstIdentOverflow runtime.dstIdentOverflow
 func dstIdentOverflow() uint64
 
+//go:linkname dstNodeGet runtime.dstNodeGet
+func dstNodeGet() uint32
+
+//go:linkname dstNodeSet runtime.dstNodeSet
+func dstNodeSet(index uint32) uint32
+
+func currentNode() uint32 { return dstNodeGet() }
+
+func setNode(index uint32) uint32 { return dstNodeSet(index) }
+
 //go:linkname dstEscEnable runtime.dstEscEnable
 func dstEscEnable(on uint32)
 
