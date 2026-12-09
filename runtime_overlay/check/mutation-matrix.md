@@ -104,7 +104,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 60 contracts in the overlay build, 1 of them visible on stock, 59 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 61 contracts in the overlay build, 1 of them visible on stock, 60 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -162,6 +162,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 60 contracts
 | `TestContractSyscallGetuid` | absent (overlay-only) | present |
 | `TestContractSyscallIdentityCrossProcess` | absent (overlay-only) | present |
 | `TestContractSyscallRawIdentity` | absent (overlay-only) | present |
+| `TestContractSyscallStockOutsideBubble` | absent (overlay-only) | present |
 | `TestContractSyscallTime` | absent (overlay-only) | present |
 | `TestContractSyscallUname` | absent (overlay-only) | present |
 | `TestContractSyscallUnknownReport` | absent (overlay-only) | present |
