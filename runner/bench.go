@@ -59,6 +59,22 @@ type Env struct {
 	RunDir   string
 }
 
+// WithNode runs fn with the calling goroutine labelled name, so every goroutine
+// fn starts belongs to that simulated node, directly or transitively. The label
+// is identity only: it feeds no draw, scheduling or fault decision. The
+// previous label is restored when fn returns, which keeps the harness and the
+// node's own goroutines apart.
+func WithNode(name string, fn func()) {
+	prev := rtseam.SetNode(name)
+	defer rtseam.SetNodeIndex(prev)
+	fn()
+}
+
+// Node is the bench-facing form of WithNode: a bench that has the run's Env
+// starts a node's goroutines with env.Node("n1", fn). A system that labels a
+// service deep inside its own startup calls WithNode directly.
+func (e Env) Node(name string, fn func()) { WithNode(name, fn) }
+
 // Bench is one system under the runner's lifecycle.
 type Bench[S any] struct {
 	// Name labels the run in a budget abort and in the report line.
@@ -505,6 +521,11 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	sched *faults.Schedule, episode RegimeWindow) Record {
 	t.Helper()
 
+	// Node labels belong to the run that declares them. The table is
+	// process-wide (the runtime's identity is), so start each arm's record
+	// from an empty one.
+	rtseam.ResetNodes()
+
 	var runStart time.Time
 	var (
 		reg    *seam.Registry
@@ -927,6 +948,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		Regime:        regime,
 		WallMs:        wall.Milliseconds(),
 		HorizonMs:     b.Horizon.Milliseconds(),
+		Nodes:         nodeRecords(),
 
 		Pinned: PinNames(),
 	}
@@ -946,6 +968,19 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 	r.Envelope = envelope
 	r.Fingerprint = fingerprintOf(r)
 	return r
+}
+
+// nodeRecords is the seam's node table in the record's own type.
+func nodeRecords() []NodeRecord {
+	nodes := rtseam.Nodes()
+	if len(nodes) == 0 {
+		return nil
+	}
+	out := make([]NodeRecord, len(nodes))
+	for i, n := range nodes {
+		out[i] = NodeRecord{Name: n.Name, Index: n.Index}
+	}
+	return out
 }
 
 // fingerprintOf is the identity of what a run CONCLUDED: the bench's declared envelope, and the verdicts.
