@@ -164,9 +164,11 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	// bench's failure modes were found in messages below the threshold first chosen.
 	embedCfg.LogLevel = "debug"
 
-	node, err := embed.StartEtcd(embedCfg)
-	if err != nil {
-		return nil, fmt.Errorf("etcd: StartEtcd: %w", err)
+	var node *embed.Etcd
+	var startErr error
+	e.Node("etcd", func() { node, startErr = embed.StartEtcd(embedCfg) })
+	if startErr != nil {
+		return nil, fmt.Errorf("etcd: StartEtcd: %w", startErr)
 	}
 	select {
 	case <-node.Server.ReadyNotify():
