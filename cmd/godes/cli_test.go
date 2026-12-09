@@ -148,6 +148,37 @@ func TestSweepWorkerpoolResumes(t *testing.T) {
 	}
 }
 
+// TestSweepDeadCellWritesADriverRow is the failing control for resumability:
+// a cell that produces no record is reported, written as a driver row, and
+// classified as debt by the record audit rather than hidden.
+func TestSweepDeadCellWritesADriverRow(t *testing.T) {
+	requireOverlay(t)
+	root := t.TempDir()
+	args := []string{"-bench", repoPath(t, "cmd/godes/testdata/skipbench"), "-seeds", "1", "-profiles", "quiet",
+		"-record", root, "-budget", "30s", "-cell-timeout", "1m"}
+
+	var out bytes.Buffer
+	err := runSweep(args, &out, &out)
+	if err == nil {
+		t.Fatalf("sweep accepted a bench that produced no record:\n%s", out.String())
+	}
+	if !strings.Contains(out.String(), "failed=1") {
+		t.Fatalf("sweep did not count the dead cell:\n%s", out.String())
+	}
+
+	var auditOut bytes.Buffer
+	if err := runRecordCheck([]string{root}, &auditOut, &auditOut); err != nil {
+		t.Fatalf("record check treated a driver row as a malformed row: %v\n%s", err, auditOut.String())
+	}
+	if !strings.Contains(auditOut.String(), "driver_debt=1") {
+		t.Fatalf("record check did not classify the driver row:\n%s", auditOut.String())
+	}
+	var strictOut bytes.Buffer
+	if err := runRecordCheck([]string{root, "--strict"}, &strictOut, &strictOut); err == nil {
+		t.Fatalf("--strict accepted driver debt:\n%s", strictOut.String())
+	}
+}
+
 // TestSweepOrder pins the deterministic order: bench, pin set, profile, seed.
 func TestSweepOrder(t *testing.T) {
 	benches := []sweepBench{{Arg: "etcd", Name: "etcd"}, {Arg: "/x/w", Name: "w"}}
@@ -167,6 +198,48 @@ func TestSweepOrder(t *testing.T) {
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+// TestSweepSpecsParse keeps the committed etcd experiment declarations valid
+// without running their (long) cells: the benches, pin files and pin syntax
+// are all resolved here.
+func TestSweepSpecsParse(t *testing.T) {
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rel := range []string{
+		"bench/etcd/experiments/metastable/t1-2mib.json",
+		"bench/etcd/experiments/metastable/t1-16mib.json",
+		"bench/etcd/experiments/recovery/storm.json",
+	} {
+		b, err := os.ReadFile(root + "/" + rel)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var spec sweepSpec
+		dec := json.NewDecoder(bytes.NewReader(b))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&spec); err != nil {
+			t.Fatalf("%s: %v", rel, err)
+		}
+		if len(spec.Benches) == 0 || spec.Seeds == "" || spec.Record == "" {
+			t.Errorf("%s: declaration is missing benches, seeds or record", rel)
+		}
+		if _, err := resolveSweepBenches(spec.Benches); err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+		if _, err := resolvePinFiles(root, spec.PinFiles); err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+		shapes, err := sweepShapes(spec, nil, false)
+		if err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+		if len(shapes) == 0 {
+			t.Errorf("%s: no shapes", rel)
+		}
 	}
 }
 

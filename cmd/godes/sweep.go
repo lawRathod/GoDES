@@ -309,7 +309,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		}
 		if len(got) > 0 {
 			ok++
-			if err := writeSweepMarker(recordRoot, cell); err != nil {
+			if err := writeSweepMarker(recordRoot, cell, got); err != nil {
 				return err
 			}
 			fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s exit=%d %s\n",
@@ -442,13 +442,18 @@ func sweepProfiles(in []string) ([]string, bool, error) {
 		}
 	}
 	added := hasFault && !seen[faults.ProfileQuiet]
-	if added {
-		out = append([]string{faults.ProfileQuiet}, out...)
-	} else {
-		// Quiet first, so a reader sees the control before the armed cells.
-		sort.SliceStable(out, func(i, j int) bool { return out[i] == faults.ProfileQuiet && out[j] != faults.ProfileQuiet })
+	var ordered []string
+	for _, p := range out {
+		if p == faults.ProfileQuiet {
+			ordered = append(ordered, p)
+		}
 	}
-	return out, added, nil
+	for _, p := range out {
+		if p != faults.ProfileQuiet {
+			ordered = append(ordered, p)
+		}
+	}
+	return ordered, added, nil
 }
 
 func sweepShapes(spec sweepSpec, cliPins []string, cliPinsSet bool) ([]sweepShape, error) {
@@ -618,8 +623,24 @@ func shapeLabel(cell sweepCell) string {
 }
 
 func sweepDone(root string, cell sweepCell, env map[string]string, pins map[string]string, rows []sweepRow) bool {
-	if fileExists(sweepMarkerPath(root, cell)) {
-		return true
+	if marker := sweepMarkerPath(root, cell); fileExists(marker) {
+		if b, err := os.ReadFile(marker); err == nil {
+			var done struct {
+				Rows []string `json:"rows"`
+			}
+			if json.Unmarshal(b, &done) == nil && len(done.Rows) > 0 {
+				all := true
+				for _, path := range done.Rows {
+					if !fileExists(path) {
+						all = false
+						break
+					}
+				}
+				if all {
+					return true
+				}
+			}
+		}
 	}
 	// A cell with environment-only identity cannot be matched from its record:
 	// the record does not carry the environment. Require the marker for those.
@@ -635,12 +656,19 @@ func sweepMarkerPath(root string, cell sweepCell) string {
 		sanitizeToken(cell.Profile), fmt.Sprintf("s%d", cell.Seed))
 }
 
-func writeSweepMarker(root string, cell sweepCell) error {
+func writeSweepMarker(root string, cell sweepCell, rows []sweepRow) error {
 	path := sweepMarkerPath(root, cell)
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(path, []byte(time.Now().UTC().Format(time.RFC3339)+"\n"), 0o644)
+	var produced []string
+	for _, row := range rows {
+		produced = append(produced, row.Path)
+	}
+	return writeJSONFile(path, map[string]any{
+		"at":   time.Now().UTC().Format(time.RFC3339),
+		"rows": produced,
+	})
 }
 
 func sanitizeToken(s string) string {

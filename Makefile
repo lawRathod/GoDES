@@ -205,7 +205,7 @@ bench-list:
 	@go tool godes bench list
 
 bench-check:
-	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(go tool godes bench list | awk 'NR>1 && NF {print $$1}' | paste -sd' ' -)"; exit 2; }
+	@[ -n "$(BENCH)" ] || { echo 'make bench-check: BENCH is required, e.g. make bench-check BENCH=etcd'; echo '                  (a bare word -- `make bench-check etcd` -- is a second make GOAL, not an argument)'; echo "                  benches: $$(go tool godes bench list | awk 'NR>1 && NF==5 {print $$1}' | paste -sd' ' -)"; exit 2; }
 	@go tool godes bench check $(BENCH) $(ARGS)
 
 bench-build:

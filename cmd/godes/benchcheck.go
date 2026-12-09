@@ -60,7 +60,7 @@ func runBenchCheck(args []string, stdout, stderr io.Writer) error {
 	}
 	target, err := resolveBenchTarget(args[0])
 	if err != nil {
-		return fmt.Errorf("bench check: %w", err)
+		return fmt.Errorf("bench check: %s", strings.TrimPrefix(err.Error(), "bench run: "))
 	}
 	runCell := false
 	faults := ""
@@ -309,7 +309,7 @@ func vetBenchArm(root, dir, pkg, tags string) error {
 
 var (
 	runTokenRE   = regexp.MustCompile(`arm=[^ ]+|checks=[^ ]+ [^ ]+ [^ ]+|applied=[0-9]+|leaders=[0-9]+`)
-	faultTokenRE = regexp.MustCompile(`net=[^ ]+|faults=[^ ]+|transport=[^ ]+|machine=[^ ]+|unreached=[^ ]*[^ ]*`)
+	faultTokenRE = regexp.MustCompile(`net=[^ ]+|faults=[^ ]+|transport=[^ ]+|machine=[^ ]+|unreached=[^ ]+`)
 )
 
 func checkOneCell(root, runArg, faults string, extra []string, determinism bool, state *benchCheckState) error {
