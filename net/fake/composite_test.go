@@ -47,6 +47,6 @@ func TestCompositePolicy(t *testing.T) {
 // TestCompositePolicyPrewarmsMembers pins the determinism requirement: composing policies
 // must not defer a member's substream creation to first use (wall-clock order).
 func TestCompositePolicyPrewarmsMembers(t *testing.T) {
-	m := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 1 * time.Millisecond, LatencyJitter: 1})
+	m := NewSimpleNetworkPolicy(42, SimpleNetworkConfig{Latency: 1 * time.Millisecond, LatencyJitter: time.Millisecond})
 	NewCompositePolicy(m).PrewarmRNGs() // must not panic, and must reach the member
 }

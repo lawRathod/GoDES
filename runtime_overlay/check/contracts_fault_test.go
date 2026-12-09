@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 func TestContractFaultDeadlineScale(t *testing.T) {
@@ -207,7 +206,7 @@ func TestContractFaultIORead(t *testing.T) {
 		t.Fatal(err)
 	}
 	installIO(t,
-		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20},
+		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20 * time.Millisecond},
 		faults.Fault{Site: faults.SiteIO, Kind: faults.Fail, Key: "read", Rate: 1000},
 	)
 	var err error
@@ -237,7 +236,7 @@ func TestContractFaultIOPread(t *testing.T) {
 	}
 	defer f.Close()
 	installIO(t,
-		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20},
+		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20 * time.Millisecond},
 		faults.Fault{Site: faults.SiteIO, Kind: faults.Fail, Key: "pread", Rate: 1000},
 	)
 	var readErr error
@@ -259,7 +258,7 @@ func TestContractFaultIOWrite(t *testing.T) {
 	declareContract(t, "faulthooks/internal/poll/fd_unix.hook:20")
 	path := filepath.Join(t.TempDir(), "io.txt")
 	installIO(t,
-		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20},
+		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20 * time.Millisecond},
 		faults.Fault{Site: faults.SiteIO, Kind: faults.Fail, Key: "read", Rate: 1000},
 	)
 	var writeErr error
@@ -286,7 +285,7 @@ func TestContractFaultIOPwrite(t *testing.T) {
 	}
 	defer f.Close()
 	installIO(t,
-		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20},
+		faults.Fault{Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 20 * time.Millisecond},
 		faults.Fault{Site: faults.SiteIO, Kind: faults.Fail, Key: "read", Rate: 1000},
 	)
 	var writeErr error

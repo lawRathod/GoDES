@@ -18,7 +18,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 			return 1
 		}
 		pol := NewPartitionPolicy(func() time.Duration { return 100 * time.Millisecond }, PartitionConfig{
-			Start: 0 * time.Millisecond, End: 10 * 10 * time.Millisecond, GroupFn: roleGroups,
+			Start: 0 * time.Millisecond, End: 10 * time.Millisecond, GroupFn: roleGroups,
 		})
 		// The labels the listener path actually assigns for a dial to 127.0.0.1:40000.
 		src, dst := "client-to-127.0.0.1:40000", "server-127.0.0.1:40000"
@@ -33,7 +33,7 @@ func TestPartitionCannotSeparateAListenerPair(t *testing.T) {
 			return 0
 		}
 		peerPol := NewPartitionPolicy(func() time.Duration { return 100 * time.Millisecond }, PartitionConfig{
-			Start: 0 * time.Millisecond, End: 10 * 10 * time.Millisecond, GroupFn: peerGroups,
+			Start: 0 * time.Millisecond, End: 10 * time.Millisecond, GroupFn: peerGroups,
 		})
 		if peerPol.ShouldDrop(src, dst, nil) {
 			t.Fatal("unexpected: a peer-address group split dropped a listener-pair message")

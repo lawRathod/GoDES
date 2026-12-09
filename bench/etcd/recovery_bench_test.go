@@ -106,8 +106,8 @@ func (s *System) RunRecovery() error {
 func (s *System) RecoveryPlan() ([]runner.Step, error) {
 	return []runner.Step{
 		{At: 0, Do: func() { s.mark("fill") }},
-		{At: 1, Do: func() { s.mark("recover") }},
-		{At: 2, Do: func() { s.mark("release") }},
+		{At: time.Millisecond, Do: func() { s.mark("recover") }},
+		{At: 2 * time.Millisecond, Do: func() { s.mark("release") }},
 	}, nil
 }
 

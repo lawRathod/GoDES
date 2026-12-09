@@ -95,7 +95,7 @@ func (p *schedulePolicy) Latency(src, dst string, payload []byte) time.Duration 
 	out := m.Offset + m.Jitter
 	if m.Scale != 0 && m.Scale != 1000 && p.nominal != nil {
 		nominal := p.nominal.Latency(src, dst, payload)
-		out += nominal * time.Duration(m.Scale) / 1000
+		out += time.Duration(nominal.Milliseconds()*int64(m.Scale)/1000) * time.Millisecond
 	}
 	return out
 }

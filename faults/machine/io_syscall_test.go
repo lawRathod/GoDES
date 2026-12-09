@@ -17,7 +17,7 @@ import (
 // The syscall-layer site, tested directly instead of inferred from a bench.
 func TestSyscallAndFDPathsBothReachTheAction(t *testing.T) {
 	sched, err := faults.New(42, 0, faults.Fault{
-		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: 1, Key: "fsync"})
+		Site: faults.SiteIO, Kind: faults.Delay, Rate: 1000, Offset: time.Millisecond, Key: "fsync"})
 	if err != nil {
 		t.Fatalf("schedule: %v", err)
 	}

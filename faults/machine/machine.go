@@ -39,7 +39,7 @@ func machineSite(s faults.Site) bool {
 // site maps one declared fault onto the machine site the runtime implements.
 func site(f faults.Fault) (kind uint64, err error) {
 	if f.Jitter != 0 {
-		return 0, fmt.Errorf("machine: %s at %s declares Jitter=%d, which only the transport draws "+
+		return 0, fmt.Errorf("machine: %s at %s declares Jitter=%v, which only the transport draws "+
 			"(a machine-site delay is a window transform; see faults.Fault.Jitter)", f.Kind, f.Site, f.Jitter)
 	}
 	if f.Anchor != "" {
@@ -56,7 +56,7 @@ func site(f faults.Fault) (kind uint64, err error) {
 				"(the scale would be ignored); use Offset only", f.Scale)
 		}
 		if f.Offset <= 0 {
-			return 0, fmt.Errorf("machine: clock skew declares Offset=%d, which is no jump at all; "+
+			return 0, fmt.Errorf("machine: clock skew declares Offset=%v, which is no jump at all; "+
 				"a forward offset > 0 is the whole mechanism", f.Offset)
 		}
 		return kindClockSkew, nil

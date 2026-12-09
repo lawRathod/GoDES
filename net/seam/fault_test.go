@@ -105,7 +105,7 @@ func TestConfigPolicyWithoutFaultsIsUsed(t *testing.T) {
 			return // stock build
 		}
 		routed = true
-		world := Build(Config{Policy: drop, Latency: 1})
+		world := Build(Config{Policy: drop, Latency: time.Millisecond})
 
 		ln, err := world.Listen("sim:policy")
 		if err != nil {
@@ -159,7 +159,7 @@ func TestScheduleDeclaredFaultBites(t *testing.T) {
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: time.Millisecond, Schedule: sched})
 		if !ok {
 			t.Fatal("Install reported no seam")
 		}
@@ -231,7 +231,7 @@ func TestDropDrawFiresOnARealConn(t *testing.T) {
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: time.Millisecond, Schedule: sched})
 		if !ok {
 			t.Fatal("Install reported no seam")
 		}
@@ -310,7 +310,7 @@ func TestDialRefusalWindow(t *testing.T) {
 		if err != nil {
 			t.Fatalf("faults.New: %v", err)
 		}
-		reg, ok := Install(Config{Latency: 1, Schedule: sched})
+		reg, ok := Install(Config{Latency: time.Millisecond, Schedule: sched})
 		if !ok {
 			return // stock build: no seam to test
 		}

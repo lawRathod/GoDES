@@ -240,7 +240,7 @@ func (f Fault) Validate() error {
 	}
 	if magnitude(f.Kind) {
 		if f.Offset < 0 {
-			return fmt.Errorf("%w: %s Offset=%d", ErrBadOffset, f.Kind, f.Offset)
+			return fmt.Errorf("%w: %s Offset=%v", ErrBadOffset, f.Kind, f.Offset)
 		}
 	} else if f.Offset != 0 {
 		return fmt.Errorf("%w: %s has Offset=%v", ErrBadOffset, f.Kind, f.Offset)

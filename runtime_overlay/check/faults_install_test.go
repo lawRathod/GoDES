@@ -9,7 +9,6 @@ import (
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
-	"github.com/lawRathod/GoDES/seed"
 )
 
 // installSchedule arms a machine-plane schedule for one contract and disarms it
