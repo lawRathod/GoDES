@@ -7,7 +7,7 @@ mkdir -p "$BASE_TMP/logs"
 export TMPDIR="$BASE_TMP/cell.$$"
 mkdir -p "$TMPDIR"
 trap 'rm -rf "$TMPDIR"' EXIT
-pins=(-pinfile spotlight/etcd/pins/metastable-t1-2mib.pins -pin rate="$r" -pin arm="$arm")
+pins=(-pinfile bench/etcd/pins/metastable-t1-2mib.pins -pin rate="$r" -pin arm="$arm")
 [ -n "${DST_QUOTA:-}" ] && pins+=(-pin quota_bytes="$DST_QUOTA")
 [ -n "${DST_OPERATOR_DELAY_MS:-}" ] && pins+=(-pin operator_delay_ms="$DST_OPERATOR_DELAY_MS")
 [ -n "${DST_HORIZON_MS:-}" ] && pins+=(-pin horizon_ms="$DST_HORIZON_MS")

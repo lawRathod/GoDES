@@ -18,6 +18,7 @@ require (
 	go.temporal.io/server v1.32.0
 	google.golang.org/grpc v1.83.2
 )
+
 require (
 	cel.dev/expr v0.25.2 // indirect
 	cloud.google.com/go v0.123.0 // indirect

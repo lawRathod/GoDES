@@ -87,7 +87,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 	rate := envInt("DST_RATE", 27) // arrivals/s; 27 = 10 * 4096/1536, the 4 KiB world's payload bytes/s
 	// ONE seed feeds both draws: the seam's simulation (no faults here, so it is inert until an arm installs
 	// them) and the arrival process. A run is reproducible from it, which is the property a seed sweep checks.
-	seed := int64(envInt("DST_SEED", 1))
+	runSeed := int64(envInt("DST_SEED", 1))
 	keys := envInt("DST_KEYS", 0)
 	// arrivalKind is the inter-arrival process (runner.Arrival): "exp" = Poisson, "const" = fixed cadence.
 	arrivalKind := os.Getenv("DST_ARRIVAL")
@@ -179,10 +179,10 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 		var pace <-chan time.Time
 		stopPace := func() {}
 		if rate > 0 {
-			pace, stopPace = arrivalPace(arrivalKind, mean, seed, time.Duration(horizonMs)*time.Millisecond)
+			pace, stopPace = arrivalPace(arrivalKind, mean, runSeed, time.Duration(horizonMs)*time.Millisecond)
 			defer stopPace()
 			if sched, serr := (runner.Arrival{Kind: arrivalKind, Mean: seed.SimTime(mean.Milliseconds())}).
-				Schedule(seed.SimTime(horizonMs), seed.NewSubstreamRNG(uint64(seed), "arrival")); serr == nil {
+				Schedule(seed.SimTime(horizonMs), seed.NewSubstreamRNG(uint64(runSeed), "arrival")); serr == nil {
 				scheduled = len(sched) // what the world OFFERED, whatever the consumer managed to take
 			}
 		}
@@ -321,8 +321,8 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 
 		// Everything the run learned, printed while the bubble still holds the members.
 		fmt.Printf("NOSPACE seed=%d keys=%d autocompact=%q arrival=%s mode=%s simtime_ms=%d scheduled=%d delivered=%d sent=%d accepted=%d refused=%d rate=%d value_bytes=%d quotas=%v spread_pct=%d\n",
-			seed, keys, autoCompact, arrivalLine, arrivalMode(), horizonMs, scheduled, arrivalsSeen, sent, accepted, refused, rate, valueBytes, quotas, spreadPct)
-		csvRow(seed, arrivalMode(), arrivalLine, rate, keys, autoCompact, valueBytes, quotas[0], horizonMs,
+			runSeed, keys, autoCompact, arrivalLine, arrivalMode(), horizonMs, scheduled, arrivalsSeen, sent, accepted, refused, rate, valueBytes, quotas, spreadPct)
+		csvRow(runSeed, arrivalMode(), arrivalLine, rate, keys, autoCompact, valueBytes, quotas[0], horizonMs,
 			scheduled, arrivalsSeen, accepted, refused, firstRefusalAtMs, refused > 0)
 		if firstRefusal != "" {
 			fmt.Printf("NOSPACE put_latency_sim_ms=%d (one accepted write, virtual)\n", firstPutSimMs)
@@ -371,10 +371,10 @@ func arrivalMode() string {
 
 // csvRow appends one run's row to $DST_CSV, and csvTrace one arrival's row to $DST_TRACE_CSV. Both are opt-in:
 // an unset variable writes nothing, so an ordinary run leaves no files behind.
-func csvRow(seed int64, mode, arrival string, rate, keys int, autoCompact string, valueBytes int, quota int64,
+func csvRow(runSeed int64, mode, arrival string, rate, keys int, autoCompact string, valueBytes int, quota int64,
 	horizonMs int64, scheduled, delivered, accepted, refused int, firstRefusalMs int64, fired bool) {
 	appendCSV("DST_CSV", fmt.Sprintf("%s,%d,%s,%d,%d,%s,%d,%d,%d,%d,%d,%d,%d,%d,%t\n",
-		mode, seed, arrival, rate, keys, autoCompact, valueBytes, quota, horizonMs,
+		mode, runSeed, arrival, rate, keys, autoCompact, valueBytes, quota, horizonMs,
 		scheduled, delivered, accepted, refused, firstRefusalMs, fired))
 }
 

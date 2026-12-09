@@ -17,8 +17,8 @@ var runEpoch = time.Now()
 
 // programSubstream is workflow i's own draw stream, so program i cannot move when the
 // program of another workflow changes.
-func programSubstream(seed int64, i int) seed.RNG {
-	return seed.NewSubstreamRNG(uint64(seed), fmt.Sprintf("temporal.program.%d", i))
+func programSubstream(runSeed int64, i int) seed.RNG {
+	return seed.NewSubstreamRNG(uint64(runSeed), fmt.Sprintf("temporal.program.%d", i))
 }
 
 func ProgramWorkflow(ctx workflow.Context, prog []Op, s2sMs, s2cMs, stcMs int64) (int64, error) {

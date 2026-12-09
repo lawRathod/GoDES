@@ -12,7 +12,7 @@ index d43ac4f07..9e60ddf82 100644
 +		// etcd unhostable over the seam, so the connection is served WITHOUT keepalive instead.
 +		// Keepalive is a kernel nicety, not part of etcd's protocol; a real TCP conn still
 +		// takes the branch above unchanged. Recorded in
-+		// GoDES/spotlight/etcd/patch/etcd-keepalive-over-seam.patch.
++		// GoDES/bench/etcd/patch/etcd-keepalive-over-seam.patch.
 +		return c, nil
  	}
  	// detection time: tcp_keepalive_time + tcp_keepalive_probes + tcp_keepalive_intvl

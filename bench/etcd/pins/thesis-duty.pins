@@ -2,7 +2,7 @@
 # rotation, an operator that reacts one second after the alarm, no trigger. The cell axis is
 # `rate` (5-180 writes/s); the thesis Table tab:EtcdCycle compares predicted and measured duty.
 #   GODES_EXPERIMENT=metastable-bench ./scripts/bench.sh etcd -seed 1 \
-#     -pinfile spotlight/etcd/pins/thesis-duty.pins -pin rate=180 -pin horizon_ms=300000
+#     -pinfile bench/etcd/pins/thesis-duty.pins -pin rate=180 -pin horizon_ms=300000
 quota_bytes=2097152
 value_bytes=4096
 keys=200

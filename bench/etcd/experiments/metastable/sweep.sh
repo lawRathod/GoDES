@@ -12,7 +12,7 @@ run() { # rate arm
   missing=$(comm -23 <(seq 1 "$N") <(echo "$have" | sort -n))
   n=$(echo "$missing" | grep -c . || true)
   echo "sweep $arm r=$r: $(echo "$have" | grep -c . || true) have, $n to run $(date +%H:%M:%S)"
-  [ "$n" -gt 0 ] && echo "$missing" | xargs -P 4 -I{} ./spotlight/etcd/experiments/metastable/cell.sh "$r" "$arm" {}
+  [ "$n" -gt 0 ] && echo "$missing" | xargs -P 4 -I{} ./bench/etcd/experiments/metastable/cell.sh "$r" "$arm" {}
   echo "sweep $arm r=$r: complete $(date +%H:%M:%S)"
 }
 for r in 10 20 30 36; do run "$r" sync; done

@@ -4,7 +4,7 @@
 set -u
 N=${1:-20}
 cd "$(dirname "$0")/../../../.." || exit 1
-CELL=./spotlight/etcd/experiments/metastable/cell2.sh
+CELL=./bench/etcd/experiments/metastable/cell2.sh
 seeds_have() { # rate arm cap burst -> seed list with a row
   local pat="out/etcd/metastable-$2-r$1-q*-burst*-cap*-s*"
   local pat2="out/etcd/metastable-$2-r$1-q*-cap*-s*"

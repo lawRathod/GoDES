@@ -5,7 +5,7 @@
 # arrival rate cycles through refusal -> remediation for the whole horizon.
 #
 # A cell varies: rate and arm. Everything else is this file.
-#   spotlight/etcd/experiments/metastable/sweep.sh 20
+#   bench/etcd/experiments/metastable/sweep.sh 20
 #
 # Overridable from the environment by the caller: DST_QUOTA -> quota_bytes, DST_OPERATOR_DELAY_MS.
 quota_bytes=2097152

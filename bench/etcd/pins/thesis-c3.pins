@@ -2,7 +2,7 @@
 # a 200 ms auto-compaction retention and a 10 s operator poll. The trigger (burst of 600 writes
 # over 2 s at 30 s) and the rate are the cell's axes.
 #   GODES_EXPERIMENT=metastable-cluster ./scripts/bench.sh etcd -seed 1 \
-#     -pinfile spotlight/etcd/pins/thesis-c3.pins -pin rate=18 -pin burst_writes=600 \
+#     -pinfile bench/etcd/pins/thesis-c3.pins -pin rate=18 -pin burst_writes=600 \
 #     -pin burst_window_ms=2000 -pin horizon_ms=180000
 quota_bytes=2200000
 value_bytes=4096

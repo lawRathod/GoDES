@@ -63,8 +63,8 @@ func registerFanout(r worker.Registry) {
 }
 
 // fanoutSubstream is arrival i's own child-count draw, so one arrival cannot move another's shape.
-func fanoutSubstream(seed int64, i int) seed.RNG {
-	return seed.NewSubstreamRNG(uint64(seed), fmt.Sprintf("temporal.fanout.%d", i))
+func fanoutSubstream(runSeed int64, i int) seed.RNG {
+	return seed.NewSubstreamRNG(uint64(runSeed), fmt.Sprintf("temporal.fanout.%d", i))
 }
 
 // NestedWorkflow starts `children` child workflows, each of which starts `grandchildren` of its own, each of which runs one activity.

@@ -699,16 +699,16 @@ func (m *metastableState) backlog() int64 {
 	return n
 }
 
-func arrivalPace(mode string, mean time.Duration, seed int64, horizon time.Duration) (<-chan time.Time, func()) {
+func arrivalPace(mode string, mean time.Duration, runSeed int64, horizon time.Duration) (<-chan time.Time, func()) {
 	if os.Getenv("DST_ARRIVAL_MODE") != "schedule" {
-		return arrivalTicks(mode, mean, seed)
+		return arrivalTicks(mode, mean, runSeed)
 	}
 	kind := runner.ArrivalConst
 	if mode == "exp" {
 		kind = runner.ArrivalExp
 	}
 	a := runner.Arrival{Kind: kind, Mean: seed.SimTime(mean.Milliseconds())}
-	sched, err := a.Schedule(seed.SimTime(horizon.Milliseconds()), seed.NewSubstreamRNG(uint64(seed), "arrival"))
+	sched, err := a.Schedule(seed.SimTime(horizon.Milliseconds()), seed.NewSubstreamRNG(uint64(runSeed), "arrival"))
 	if err != nil {
 		panic("metastable: arrival schedule: " + err.Error())
 	}
