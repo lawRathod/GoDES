@@ -97,10 +97,8 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	// two names here; the row resolves the values itself after the failure.
 	// Doing less is deliberate: any work before synctest.Test can move the
 	// goroutine ids a bench's virtual timer order depends on.
-	if o.RecordRoot != "" {
-		o.RecordTags = os.Getenv("DST_RECORD_TAGS")
-		o.RecordOverlay = os.Getenv("DST_RECORD_OVERLAY")
-	}
+	o.RecordTags = os.Getenv("DST_RECORD_TAGS")
+	o.RecordOverlay = os.Getenv("DST_RECORD_OVERLAY")
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
 	}
