@@ -59,15 +59,16 @@ check-overlay: overlay
 			-count=1 -timeout 600s .
 
 # The generated net hook keeps a re-entrancy guard and a skip counter shared by
-# all goroutines. Build the concurrent-dial contract with the race detector so
-# an unsynchronised guard is a test failure, not a latent race.
+# all goroutines, and the node identity table is shared runtime state. Build the
+# concurrent-dial and identity contracts with the race detector so an
+# unsynchronised table is a test failure, not a latent race.
 .PHONY: check-overlay-race
 check-overlay-race: overlay
 	cd runtime_overlay/check && \
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
 		$(GO) test -race -tags dstseed,faultcheck,dstfault \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
-			-run '^(TestContractNetDialConcurrent|TestContractNetDialRoutes|TestContractNetListenRoutes)$$' \
+			-run '^(TestContractNode(Hostname|User|NumCPU|TimeLocal|IdentityAcrossProcesses)|TestContractNetDialConcurrent|TestContractNetDialRoutes|TestContractNetListenRoutes)$$' \
 			-count=1 -timeout 300s .
 
 # One recipe at a time: omit it, build, run the contracts, require a declared
