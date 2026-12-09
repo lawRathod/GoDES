@@ -99,6 +99,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		}
 	}()
 
+	// The syscall report is per arm, like the lock and I/O counters: a second
+	// arm must not inherit the first one's traps.
+	rtseam.SyscallReset()
 	if rtseam.SeamPresent() {
 		rtseam.SeamLockReset()
 		// The durability counter is per run too: a second arm must not inherit the first one's fsyncs,

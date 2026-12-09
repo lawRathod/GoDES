@@ -347,6 +347,41 @@ func dstFillRand(b []byte) bool {
 	return true
 }
 
+//go:linkname dstFillRandNode
+//go:nosplit
+func dstFillRandNode(b []byte) bool {
+	if dstSeedState == 0 || len(b) == 0 {
+		return false
+	}
+	g := getg()
+	var actor uint64
+	if g != nil {
+		dstLazyStamp(g)
+		// A node is identity, but its entropy is part of what the node is:
+		// two nodes running the same code must not draw the same bytes.
+		actor = g.dstSeed ^ dstMix(uint64(g.dstNode)+1)
+	} else {
+		dstUnstampedDraws++
+		actor = dstSeedState ^ 0xD1B54A32D192ED03
+	}
+	for i := 0; i < len(b); {
+		var o uint32
+		if g == nil {
+			o, dstGlobalCrypto = dstGlobalCrypto, dstGlobalCrypto+1
+		} else {
+			dstStampedDraws++
+			o, g.dstCrypto = g.dstCrypto, g.dstCrypto+1
+		}
+		v := dstDraw(actor, dstSiteCrypto, o)
+		for k := 0; k < 8 && i < len(b); k++ {
+			b[i] = byte(v)
+			v >>= 8
+			i++
+		}
+	}
+	return true
+}
+
 // ---- switch-delay injection (DSSWEEP) ----  The second search axis: DSTSEED chooses the interleaving, DSSWEEP widens the window.
 
 var (

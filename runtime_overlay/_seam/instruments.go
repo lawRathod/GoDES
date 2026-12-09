@@ -243,6 +243,33 @@ func dstEscInBubble(g *g) bool {
 	return false
 }
 
+// dstInBubbleProbe is the syscall layer's bubble test. It is the same rule as
+// dstEscInBubble, exposed through a push linkname so package syscall can ask
+// without importing the runtime's internals.
+//
+//go:linkname dstInBubbleProbe
+//go:nosplit
+func dstInBubbleProbe() bool { return dstEscInBubble(getg()) }
+
+// dstBubbleNanos is the bubble's wall clock in nanoseconds since the Unix
+// epoch. A bubble starts at synctestBaseTime and only its timers advance it,
+// so every caller in a bubble sees the same time as time.Now and nanotime.
+//
+//go:linkname dstBubbleNanos
+//go:nosplit
+func dstBubbleNanos() (int64, bool) {
+	g := getg()
+	if g != nil {
+		if b := g.bubble; b != nil {
+			return b.now, true
+		}
+		if g.m != nil && g.m.curg != nil && g.m.curg.bubble != nil {
+			return g.m.curg.bubble.now, true
+		}
+	}
+	return 0, false
+}
+
 //go:nosplit
 func dstEscSyscall(pc uintptr) {
 	if dstEscOn == 0 || !dstEscInBubble(getg()) {

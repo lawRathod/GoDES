@@ -9,8 +9,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/lawRathod/GoDES/seed"
-
 	"github.com/lawRathod/GoDES/runner"
 )
 

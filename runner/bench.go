@@ -152,6 +152,26 @@ func (e Env) Node(name string, fn func(), opts ...NodeOptions) {
 	WithNodeOptions(name, merged, fn)
 }
 
+// NodeConfig is what a simulated node reports to raw syscalls and what its
+// goroutines see as their environment. Zero values keep the defaults: pid
+// 1000+index, the other ids 1000, uname's nodename the node's name, and an
+// empty environment.
+type NodeConfig = rtseam.NodeConfig
+
+// ConfigureNode declares name's identity and environment without entering it.
+// It is the declaration half of NodeWith, for a bench that labels a service
+// from inside the service's own startup.
+func (e Env) ConfigureNode(name string, cfg NodeConfig) { rtseam.ConfigureNode(name, cfg) }
+
+// NodeWith declares name's identity and environment, then runs fn with the
+// calling goroutine labelled name and every goroutine fn starts labelled too.
+// The host environment is never visible inside; cfg.Env is the node's whole
+// environment.
+func (e Env) NodeWith(name string, cfg NodeConfig, fn func()) {
+	rtseam.ConfigureNode(name, cfg)
+	WithNode(name, fn)
+}
+
 // Bench is one system under the runner's lifecycle.
 type Bench[S any] struct {
 	// Name labels the run in a budget abort and in the report line.
@@ -786,6 +806,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		return runErr
 	})
 
+	if v := strictSyscallVerdict(); v != nil {
+		verdicts = append(verdicts, *v)
+	}
+
 	outcome := "ran"
 	switch {
 	case wedged:
@@ -1026,6 +1050,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		WallMs:        wall.Milliseconds(),
 		HorizonMs:     b.Horizon.Milliseconds(),
 		Nodes:         nodeRecords(),
+		Syscalls:      rtseam.SyscallSnapshot(),
 
 		Pinned: PinNames(),
 	}

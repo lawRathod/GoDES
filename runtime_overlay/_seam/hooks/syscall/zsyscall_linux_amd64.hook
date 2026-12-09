@@ -1,0 +1,41 @@
+# syscall/zsyscall_linux_amd64.go
+#
+# The generated identity wrappers use rawSyscallNoError, an assembly entry
+# point that never reaches RawSyscall6. Each one asks the node first; the
+# RawSyscall6 recipe still covers callers (x/sys/unix) that go through
+# Syscall/RawSyscall instead.
+
+@@ after[goos=linux,goarch=amd64]	func Getpid() (pid int) {
+	if pid, ok := dstVirtualID(SYS_GETPID); ok {
+		return int(pid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Getppid() (ppid int) {
+	if ppid, ok := dstVirtualID(SYS_GETPPID); ok {
+		return int(ppid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Gettid() (tid int) {
+	if tid, ok := dstVirtualID(SYS_GETTID); ok {
+		return int(tid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Getuid() (uid int) {
+	if uid, ok := dstVirtualID(SYS_GETUID); ok {
+		return int(uid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Geteuid() (euid int) {
+	if euid, ok := dstVirtualID(SYS_GETEUID); ok {
+		return int(euid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Getgid() (gid int) {
+	if gid, ok := dstVirtualID(SYS_GETGID); ok {
+		return int(gid)
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Getegid() (egid int) {
+	if egid, ok := dstVirtualID(SYS_GETEGID); ok {
+		return int(egid)
+	}

@@ -1,0 +1,32 @@
+# syscall/env_unix.go
+#
+# The environment half of the syscall seam. Inside a bubble, Getenv, Setenv,
+# Unsetenv and Environ read and write the calling goroutine's node's declared
+# environment, never the process environment. Outside a bubble the stock
+# functions run unchanged.
+#
+# The hooks sit before copyenv(): a bubble must not even build the host
+# environment's key index, and must not take its lock.
+
+@@ after[goos=linux,goarch=amd64]	func Getenv(key string) (value string, found bool) {
+	if value, found, ok := dstGetenv(key); ok {
+		return value, found
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Setenv(key, value string) error {
+	if errno, ok := dstSetenv(key, value); ok {
+		if errno != 0 {
+			return errno
+		}
+		return nil
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Unsetenv(key string) error {
+	if dstUnsetenv(key) {
+		return nil
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Environ() []string {
+	if env, ok := dstEnviron(); ok {
+		return env
+	}

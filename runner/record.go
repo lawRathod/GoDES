@@ -17,6 +17,7 @@ import (
 
 	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/faults/machine"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 )
 
 // armedOf names what a schedule armed, nil-safely: the quiet arm has no schedule at all, and a row must be
@@ -53,6 +54,10 @@ type Record struct {
 	// seam registered it. Index 0 is the unlabelled harness and is implicit;
 	// a run that declared no node leaves the field out.
 	Nodes []NodeRecord `json:"nodes,omitempty"`
+	// Syscalls is the raw-syscall report: every trap inside the bubble that
+	// the seam did not virtualise, counted by number. A run with no raw
+	// syscalls omits it.
+	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
 	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
 	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
 	HorizonMs int64          `json:"horizon_ms,omitempty"`
@@ -318,6 +323,7 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Regime:       regime,
 		Exp:          o.exp(),
 		Nodes:        nodeRecords(),
+		Syscalls:     rtseam.SyscallSnapshot(),
 		RunDir:       o.RunDir,
 		Pinned:       PinNames(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
@@ -387,13 +393,15 @@ func rowKey(r Record) string {
 // emitAbort is the budget path's writer.
 func emitAbort(o Options) {
 	if err := emitRow(Record{
-		Bench:   o.BenchName,
-		Seed:    o.BenchSeed,
-		Arm:     o.BenchArm,
-		Profile: o.BenchProfile,
-		Outcome: "budget-aborted",
-		Exp:     o.exp(),
-		RunDir:  o.RunDir,
+		Bench:    o.BenchName,
+		Seed:     o.BenchSeed,
+		Arm:      o.BenchArm,
+		Profile:  o.BenchProfile,
+		Outcome:  "budget-aborted",
+		Exp:      o.exp(),
+		RunDir:   o.RunDir,
+		Nodes:    nodeRecords(),
+		Syscalls: rtseam.SyscallSnapshot(),
 		// Which step it died in: the abort is written from OUTSIDE the bubble, where the bench's own
 		// snapshot cannot be read safely or correctly. See Record.Phase.
 		Phase: o.phaseName(),
