@@ -82,3 +82,60 @@ func TestContractNodePause(t *testing.T) {
 		}
 	}
 }
+
+// TestContractNodePauseThenWedge proves the leniency is only while the window
+// is open. n2 blocks on a channel at 10ms while n1 is paused from 5ms to 100ms;
+// that alone is not a wedge, because the thaw timer can still advance the
+// bubble. At 200ms n1's sleeper wakes and blocks too, and the detector must flag
+// the real deadlock, naming both nodes and no "node paused" wait.
+func TestContractNodePauseThenWedge(t *testing.T) {
+	declareContract(t,
+		"faulthooks/runtime/proc.hook:19",
+		"hooks/runtime/runtime2.hook:55",
+	)
+	bindClockNodes(t)
+	wedged := runner.Drive(t, runner.Options{Name: "node-pause-then-wedge", Budget: time.Minute}, func(bt *testing.T) error {
+		never := make(chan struct{})
+		runner.WithNode("n2", func() {
+			go func() {
+				time.Sleep(10 * time.Millisecond)
+				<-never
+			}()
+		})
+		runner.WithNode("n1", func() {
+			go func() {
+				time.Sleep(200 * time.Millisecond)
+				<-never
+			}()
+		})
+		go func() {
+			time.Sleep(5 * time.Millisecond)
+			dstNodeFreeze(1)
+			time.Sleep(95 * time.Millisecond)
+			dstNodeThaw(1)
+		}()
+		select {}
+	})
+	if !wedged {
+		t.Fatal("a real deadlock after the pause was not flagged")
+	}
+	w := runner.WedgeAtDeadlock()
+	if w == nil {
+		t.Fatal("the run wedged but captured no block")
+	}
+	if w.AtMs != 200 {
+		t.Fatalf("wedge captured at %dms, want 200ms: the pause window's thaw was mistaken for the deadlock", w.AtMs)
+	}
+	byNode := map[string]bool{}
+	for _, n := range w.Nodes {
+		byNode[n.Node] = true
+		for _, g := range n.Goroutines {
+			if g.Wait == "node paused" {
+				t.Fatalf("a paused goroutine was named as the wedge: %+v", g)
+			}
+		}
+	}
+	if !byNode["n1"] || !byNode["n2"] {
+		t.Fatalf("wedge names nodes %v, want both n1 and n2", byNode)
+	}
+}

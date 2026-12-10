@@ -75,7 +75,7 @@ deletion.
 | `hooks/runtime/proc.hook:110` | runqputbatch's local-queue shuffle runs under the seam, not only under race mode. | TestContractRunQueueShuffle |
 | `hooks/runtime/proc.hook:116` | runqputbatch's local-queue shuffle draws from the seeded stream. | TestContractRunQueueShuffle |
 | `faulthooks/runtime/proc.hook:14` | A run-queue put selected by the strand fault drops the goroutine, so the work it owed never completes. | TestContractFaultStrand |
-| `faulthooks/runtime/proc.hook:19` | Before the scheduler executes a goroutine, one whose node has an open pause window is moved off the run queue to the node's held list with the node-paused wait reason; the thaw makes every held goroutine runnable, so a paused node runs nothing inside its window and resumes exactly at its end. | TestContractNodePause<br>TestContractScheduledNodePause<br>TestContractNodeFaultDeterminism |
+| `faulthooks/runtime/proc.hook:19` | Before the scheduler executes a goroutine, one whose node has an open pause window is moved off the run queue to the node's held list with the node-paused wait reason; the thaw makes every held goroutine runnable, so a paused node runs nothing inside its window and resumes exactly at its end. | TestContractNodePause<br>TestContractScheduledNodePause<br>TestContractNodeFaultDeterminism<br>TestContractNodePauseThenWedge |
 | `hooks/runtime/rand.hook:28` | runtime.rand draws from the seeded stream; math/rand's global source consumes it. | TestContractMathRandSeed |
 | `hooks/runtime/rand.hook:32` | maps_rand draws from the seeded stream, so map iteration order is reproducible. | TestContractMapSeed |
 | `hooks/runtime/rand.hook:48` | bootstrapRand inside maps.AlgInit derives the map hash key from DSTSEED instead of host entropy, so map bucket placement is reproducible across processes. | TestContractMapHashCrossProcess |
@@ -83,7 +83,7 @@ deletion.
 | `hooks/runtime/rand.hook:40` | runtime.cheaprandu64 draws from the seeded stream (go1.27 shape). | TestContractCheapRandSeed |
 | `hooks/runtime/rand.hook:44` | runtime.cheaprand64 draws from the seeded stream (go<1.27 shape). | allowlisted: version-guarded off on go1.27.x; the go1.27 recipe at line 40 carries the same intent on this toolchain |
 | `hooks/runtime/runtime2.hook:14` | Adds the per-g seed, simulated node index, per-site decision counters, identity slot, switch-delay counter and the node-pause hold list fields to the g struct. | build-only |
-| `hooks/runtime/runtime2.hook:55` | Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock; a goroutine held by a node.pause window is idle too, so a bubble whose only work is paused advances to the window's thaw instead of deadlocking. | TestContractMutexWaitIdle<br>TestContractNodePause<br>TestContractScheduledNodePause<br>TestContractNodeFaultDeterminism |
+| `hooks/runtime/runtime2.hook:55` | Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock; a goroutine held by a node.pause window is idle too, so a bubble whose only work is paused advances to the window's thaw instead of deadlocking. | TestContractMutexWaitIdle<br>TestContractNodePause<br>TestContractScheduledNodePause<br>TestContractNodeFaultDeterminism<br>TestContractNodePauseThenWedge |
 | `hooks/runtime/runtime2.hook:65` | Declares the node-paused wait reason, the label a frozen goroutine carries in a wedge block and in synctest's idle test. | build-only |
 | `hooks/runtime/runtime2.hook:71` | Names the node-paused wait reason "node paused" for the wedge block. | build-only |
 | `hooks/runtime/select.hook:19` | select's case choice draws from the seeded stream. | TestContractSelectSeed |
@@ -216,6 +216,7 @@ deletion.
 | `TestContractNodeInheritance` | `hooks/runtime/proc.hook:131` |
 | `TestContractNodeNumCPU` | `hooks/runtime/debug.hook:6` |
 | `TestContractNodePause` | `faulthooks/runtime/proc.hook:19`<br>`hooks/runtime/runtime2.hook:55` |
+| `TestContractNodePauseThenWedge` | `faulthooks/runtime/proc.hook:19`<br>`hooks/runtime/runtime2.hook:55` |
 | `TestContractNodeSiblings` | `hooks/runtime/proc.hook:131` |
 | `TestContractNodeTimeLocal` | `hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:131` |

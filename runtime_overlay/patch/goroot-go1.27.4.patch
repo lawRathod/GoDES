@@ -1126,9 +1126,9 @@
  
  // isIdleInSynctest indicates that a goroutine is considered idle by synctest.Wait.
  var isIdleInSynctest = [len(waitReasonStrings)]bool{
-+	waitReasonSyncMutexLock:         true,
-+	waitReasonSyncRWMutexLock:       true,
-+	waitReasonSyncRWMutexRLock:      true,
++	waitReasonSyncMutexLock:    true,
++	waitReasonSyncRWMutexLock:  true,
++	waitReasonSyncRWMutexRLock: true,
 +	// A goroutine held by a node.pause window is idle as far as synctest is
 +	// concerned: it cannot run, and the pause's thaw timer is what advances
 +	// the bubble. Without this, a paused node would look like a busy

@@ -107,9 +107,17 @@ func startNodeDirector(e Env, s *faults.Schedule, control func() map[string]Node
 		if f.Anchor != "" {
 			anchor := f.Anchor
 			s.OnMark(func(name string, at time.Duration) {
-				if name == anchor {
-					d.arm(w, f.Start)
+				if name != anchor {
+					return
 				}
+				// The mark is on the bench's clock; move its Start offset onto
+				// the director's clock. A mark that is already older than Start
+				// (it happened during Build) fires now, late but visible.
+				delay := at + f.Start - time.Since(d.start)
+				if delay < 0 {
+					delay = 0
+				}
+				d.arm(w, delay)
 			})
 			continue
 		}

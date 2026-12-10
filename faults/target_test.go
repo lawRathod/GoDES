@@ -48,6 +48,32 @@ func TestTargetedClockRefusesOverlappingDrift(t *testing.T) {
 	}
 }
 
+// TestNodeFaultWindows: a node can crash or pause once at a time. Overlapping
+// windows on one node are refused at construction; abutting ones and the same
+// kind on another node are allowed.
+func TestNodeFaultWindows(t *testing.T) {
+	a := Fault{Site: SiteNode, Kind: CrashHost, Node: "n1", Rate: 1000,
+		Start: time.Second, End: 2 * time.Second}
+	b := Fault{Site: SiteNode, Kind: Pause, Node: "n1", Rate: 1000,
+		Start: 1500 * time.Millisecond, End: 3 * time.Second}
+	if _, err := NewFor(1, 0, []string{"n1", "n2"}, a, b); !errors.Is(err, ErrBadNodeFault) {
+		t.Fatalf("overlapping node windows = %v, want ErrBadNodeFault", err)
+	}
+	b.Start, b.End = 2*time.Second, 3*time.Second
+	if _, err := NewFor(1, 0, []string{"n1", "n2"}, a, b); err != nil {
+		t.Fatalf("abutting node windows were refused: %v", err)
+	}
+	b.Node = "n2"
+	b.Start, b.End = 1500*time.Millisecond, 3*time.Second
+	if _, err := NewFor(1, 0, []string{"n1", "n2"}, a, b); err != nil {
+		t.Fatalf("the same instants on another node were refused: %v", err)
+	}
+	c := Fault{Site: SiteNode, Kind: CrashProcess, Node: "n1", Rate: 1000}
+	if _, err := NewFor(1, 0, []string{"n1"}, c); !errors.Is(err, ErrBadNodeFault) {
+		t.Fatalf("node fault without End = %v, want ErrBadNodeFault", err)
+	}
+}
+
 // TestNodeClocksStatesTheDeclaration: the record's view is derived from the
 // fault declarations, and a step at 0 is the node's constant offset.
 func TestNodeClocksStatesTheDeclaration(t *testing.T) {
