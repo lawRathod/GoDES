@@ -28,6 +28,15 @@ func (k WedgeKind) String() string {
 	}
 }
 
+// The numeric status codes a WedgeRow carries. They mirror the runtime's
+// wedge table; StatusName renders them.
+const (
+	WedgeWaiting  uint8 = 1
+	WedgeRunnable uint8 = 2
+	WedgeRunning  uint8 = 3
+	WedgeSyscall  uint8 = 4
+)
+
 // WedgeRow is one goroutine in a captured wedge block. Reason and Status are
 // the runtime's numeric codes; use WedgeReason and WedgeStatusName to render
 // them, or the fields the runner writes for you.

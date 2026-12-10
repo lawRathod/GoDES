@@ -325,12 +325,11 @@ func TestContractCPURecord(t *testing.T) {
 		Drive: func(*testing.T, *struct{}) error {
 			a, b := fake.NewFakeConnPair("alpha:1", "beta:1", time.Millisecond)
 			done := make(chan error, 2)
-			// The check build carries internal/seam's stock node labels (it is
-			// built without the dstseam tag), so each goroutine also sets the
-			// index the runner registered for its node: alpha 1, beta 2.
+			// The check build carries internal/seam's dstseam half, so
+			// WithNodeOptions must be what labels each goroutine: alpha 1,
+			// beta 2. A regression there sends both rows to the harness.
 			runner.WithNodeOptions("alpha", runner.NodeOptions{NumCPU: 2}, func() {
 				go func() {
-					dstNodeSet(1)
 					for i := 0; i < 5; i++ {
 						time.Sleep(10 * time.Millisecond)
 					}
@@ -344,7 +343,6 @@ func TestContractCPURecord(t *testing.T) {
 			})
 			runner.WithNodeOptions("beta", runner.NodeOptions{NumCPU: 4}, func() {
 				go func() {
-					dstNodeSet(2)
 					_, err := b.Write(make([]byte, 100))
 					done <- err
 				}()

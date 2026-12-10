@@ -117,18 +117,22 @@ func wedgeFromCapture(capture rtseam.WedgeCapture) *Wedge {
 	}
 	byNode := map[uint32][]WedgeGoroutine{}
 	for _, row := range capture.Rows {
-		in := wedgeFunc(row.BlockPC)
-		wait := rtseam.WedgeReason(row.Reason)
-		byNode[row.Node] = append(byNode[row.Node], WedgeGoroutine{
-			Goroutine:   row.Goroutine,
-			State:       rtseam.WedgeStatusName(row.Status),
-			Wait:        wait,
-			On:          wedgeOn(wait, in),
-			In:          in,
-			BlockedMs:   row.Blocked.Milliseconds(),
-			BlockedAtMs: row.BlockedAt.Milliseconds(),
-			Spawn:       wedgeSite(row.SpawnPC),
-		})
+		g := WedgeGoroutine{
+			Goroutine: row.Goroutine,
+			State:     rtseam.WedgeStatusName(row.Status),
+			Spawn:     wedgeSite(row.SpawnPC),
+		}
+		// A wait reason and a park site only describe a goroutine that is
+		// waiting; a spinner is named by its state and spawn site instead.
+		if row.Status == rtseam.WedgeWaiting {
+			in := wedgeFunc(row.BlockPC)
+			g.Wait = rtseam.WedgeReason(row.Reason)
+			g.On = wedgeOn(g.Wait, in)
+			g.In = in
+			g.BlockedMs = row.Blocked.Milliseconds()
+			g.BlockedAtMs = row.BlockedAt.Milliseconds()
+		}
+		byNode[row.Node] = append(byNode[row.Node], g)
 	}
 	indexes := make([]uint32, 0, len(byNode))
 	for index := range byNode {
@@ -163,6 +167,8 @@ func wedgeFallback(reason string) *Wedge {
 
 // wedgeVerdict is the no_wedge check. A wedge fails the run by default; a
 // bench that declares it expects to stall turns the same evidence into NA.
+// The check is emitted only when a wedge is detected, so a healthy run's
+// checks, fingerprint and record stay byte-identical.
 func wedgeVerdict(w *Wedge, expectsStall bool) Verdict {
 	summary := wedgeSummary(w)
 	if expectsStall {
