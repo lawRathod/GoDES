@@ -76,6 +76,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -197,7 +198,60 @@ func (d *Disk) Crash(node string) error {
 	if err != nil {
 		return err
 	}
+	m.MarkCrashed()
 	return m.crash()
+}
+
+// MarkCrashed freezes node's live image at this instant without rolling it back. It is
+// lock-free and may be called from inside a [Faults] hook, which already holds the mount:
+// after it returns every operation on the mount fails with ErrCrashed, so no later write or
+// sync can become durable. The durable image is restored by [Disk.Rollback]; [Disk.Crash] is
+// the two together.
+func (d *Disk) MarkCrashed(node string) error {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return err
+	}
+	m.MarkCrashed()
+	return nil
+}
+
+// Rollback rolls node's live namespace and file images back to their durable image. It waits
+// for any operation already inside the mount to finish, then discards everything that operation
+// wrote, so a crash taken while a write was in flight cannot leak that write into the durable
+// state. [Disk.Crash] marks and rolls back in one call; the split exists for a crash that must
+// happen at a fault hook's exact instant and only then be unwound.
+func (d *Disk) Rollback(node string) error {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return err
+	}
+	return m.crash()
+}
+
+// Freeze captures node's durable image at this instant and makes every later file and
+// directory sync return success without committing anything. A process that is still shutting
+// down can keep writing and syncing, but none of it can change the captured image or reach a
+// durable state. [Disk.Restore] puts the captured image back and leaves the mount down until
+// [Disk.Restart]. This is the crash primitive a real server can be stopped under: it never
+// hands the server an I/O error it would turn into a process exit, while the durability
+// boundary is still the instant of the freeze.
+func (d *Disk) Freeze(node string) (*Snapshot, error) {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return nil, err
+	}
+	return m.freeze()
+}
+
+// Restore replaces node's mount with a frozen durable image and leaves it down. Every handle
+// from before the freeze is stale; [Disk.Restart] makes the image live again.
+func (d *Disk) Restore(node string, s *Snapshot) error {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return err
+	}
+	return m.restore(s)
 }
 
 // Restart brings node back: the durable image is the new baseline, so its live and durable
@@ -209,6 +263,8 @@ func (d *Disk) Restart(node string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(false)
+	m.frozen.Store(false)
 	m.down = false
 	return nil
 }
@@ -247,12 +303,43 @@ type Mount struct {
 	node    string
 	scratch string
 	faults  Faults
-	down    bool
-	gen     uint64 // bumped by every crash; handles from an older gen are stale
-	nextID  uint64 // inode and directory numbers share one counter
-	inodes  map[uint64]*inode
-	dirs    map[uint64]*dirNode
-	root    uint64
+	// crashed is the instant a crash was marked. It is atomic because a [Faults] hook may
+	// mark the mount while it already holds mu. down is the same fact after Rollback, when
+	// the durable image has been restored and the mount is still refusing operations.
+	crashed atomic.Bool
+	// frozen is the crash instant while the process is still being stopped: syncs return
+	// success but commit nothing, so a graceful shutdown cannot flush a post-crash write into
+	// the durable image. The frozen snapshot itself is taken under mu by Disk.Freeze.
+	frozen atomic.Bool
+	down   bool
+	gen    uint64 // bumped by every crash; handles from an older gen are stale
+	nextID uint64 // inode and directory numbers share one counter
+	inodes map[uint64]*inode
+	dirs   map[uint64]*dirNode
+	root   uint64
+}
+
+// Snapshot is the durable image of one mount at the instant it was frozen: names, file bytes,
+// permissions and mtimes, with no host paths, descriptors or inode numbers. It is opaque to the
+// caller and is restored by [Disk.Restore].
+type Snapshot struct {
+	node  string
+	root  uint64
+	dirs  map[uint64]dirSnapshot
+	files map[uint64]fileSnapshot
+}
+
+type dirSnapshot struct {
+	perm  fs.FileMode
+	mtime int64
+	dur   map[string]dirent
+}
+
+type fileSnapshot struct {
+	ino   uint64
+	perm  fs.FileMode
+	mtime int64
+	data  []byte
 }
 
 // dirNode is one directory: its live entries and the entries its last SyncDir committed.
@@ -329,11 +416,16 @@ func split(p string) []string {
 func (m *Mount) host(p string) string { return filepath.Join(m.scratch, filepath.FromSlash(p)) }
 
 func (m *Mount) up() error {
-	if m.down {
+	if m.crashed.Load() || m.down {
 		return ErrCrashed
 	}
 	return nil
 }
+
+// MarkCrashed freezes this mount at the current instant. It takes no lock, so a fault hook
+// that already holds the mount may call it; after it returns every operation reports
+// [ErrCrashed] until a later [Disk.Rollback] and [Disk.Restart].
+func (m *Mount) MarkCrashed() { m.crashed.Store(true) }
 
 // lookup resolves logical path p ("." is the root) in the live or the durable namespace.
 func (m *Mount) lookup(p string, durable bool) (dirent, error) {
@@ -530,6 +622,9 @@ func (m *Mount) Sync(name string) error {
 }
 
 func (m *Mount) syncInode(n *inode, p string) error {
+	if m.frozen.Load() {
+		return nil // the crash instant is already frozen: success, no commit
+	}
 	if m.faults.LoseSync != nil && m.faults.LoseSync(p) {
 		return nil
 	}
@@ -548,6 +643,9 @@ func (m *Mount) SyncDir(dir string) error {
 }
 
 func (m *Mount) syncDir(d string) error {
+	if m.frozen.Load() {
+		return nil // the crash instant is already frozen: success, no commit
+	}
 	if m.faults.LoseDirSync != nil && m.faults.LoseDirSync(d) {
 		return nil
 	}
@@ -781,10 +879,88 @@ func (m *Mount) tree(durable bool) map[string]dirent {
 	return out
 }
 
+// freeze captures the durable image and makes every later sync a no-op. The caller holds no
+// mount lock; a write already inside the mount finishes first, so the captured image is exactly
+// the durable state at the instant the freeze returned.
+func (m *Mount) freeze() (*Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := &Snapshot{node: m.node, root: m.root, dirs: map[uint64]dirSnapshot{}, files: map[uint64]fileSnapshot{}}
+	root, ok := m.dirs[m.root]
+	if !ok {
+		return nil, errors.New("vfs: mount has no root directory")
+	}
+	s.dirs[m.root] = dirSnapshot{perm: root.perm, mtime: root.mtime, dur: maps.Clone(root.dur)}
+	for _, e := range m.tree(true) {
+		if e.dir {
+			d := m.dirs[e.id]
+			if d == nil {
+				continue
+			}
+			s.dirs[e.id] = dirSnapshot{perm: d.perm, mtime: d.mtime, dur: maps.Clone(d.dur)}
+			continue
+		}
+		n := m.inodes[e.id]
+		if n == nil {
+			continue
+		}
+		img, err := n.durableImage()
+		if err != nil {
+			return nil, err
+		}
+		s.files[e.id] = fileSnapshot{ino: e.id, perm: n.perm, mtime: n.durMtime, data: img}
+	}
+	m.frozen.Store(true)
+	return s, nil
+}
+
+// restore replaces this mount with a frozen image on fresh kernel objects and leaves it down.
+func (m *Mount) restore(s *Snapshot) error {
+	if s == nil {
+		return errors.New("vfs: nil snapshot")
+	}
+	if s.node != m.node {
+		return fmt.Errorf("vfs: snapshot of node %q cannot restore node %q", s.node, m.node)
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	var errs []error
+	for _, n := range m.inodes {
+		errs = append(errs, n.f.Close())
+	}
+	m.inodes = map[uint64]*inode{}
+	m.dirs = map[uint64]*dirNode{}
+	m.root = s.root
+	for id, d := range s.dirs {
+		m.dirs[id] = &dirNode{id: id, perm: d.perm, mtime: d.mtime, live: maps.Clone(d.dur), dur: maps.Clone(d.dur)}
+	}
+	for id, f := range s.files {
+		kf, err := newKernelFile(m.scratch)
+		if err != nil {
+			return errors.Join(append(errs, err)...)
+		}
+		if len(f.data) > 0 {
+			if err := fdWriteAt(int(kf.Fd()), f.data, 0); err != nil {
+				_ = kf.Close()
+				return errors.Join(append(errs, err)...)
+			}
+		}
+		m.inodes[id] = &inode{ino: id, f: kf, durSize: int64(len(f.data)), perm: f.perm, mtime: f.mtime, durMtime: f.mtime}
+	}
+	m.gen++
+	m.down = true
+	m.crashed.Store(true)
+	m.frozen.Store(false)
+	errs = append(errs, m.rebuildMirror())
+	return errors.Join(errs...)
+}
+
 // crash rolls the mount back to its durable namespace and images on fresh kernel objects.
 func (m *Mount) crash() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(true)
+	m.frozen.Store(false)
 	m.gen++
 	m.down = true
 	keepDirs := map[uint64]bool{m.root: true}
@@ -836,6 +1012,7 @@ func (m *Mount) crash() error {
 func (m *Mount) close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(true)
 	var errs []error
 	for _, n := range m.inodes {
 		errs = append(errs, n.f.Close())

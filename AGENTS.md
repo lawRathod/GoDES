@@ -11,9 +11,11 @@ only; benches own their dependency graphs.
 - Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
   bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a directory tree, a
-  durability boundary, crash and restart, a state digest, the synthetic `/proc/self` view, and
-  the `Interposer` the overlay's `os`, `internal/poll` and `syscall` hooks route a bubble's file
-  and `/proc` calls to), `runner/` (bench harness, record.json, goldens),
+  durability boundary, a freeze/restore crash boundary, crash and restart, a state digest, the
+  synthetic `/proc/self` view, and the `Interposer` the overlay's `os`, `internal/poll` and
+  `syscall` hooks route a bubble's file and `/proc` calls to), `runner/` (bench harness,
+  record.json, goldens; `Env.Mount`, `Env.Crash`, `Env.Restart`, `Env.ArmDiskFaults` and
+  `Env.VFSDigest`),
   `internal/seam/` (the only `go:linkname` layer: probe, overlay stamp, net install, file cost,
   machine faults, and the node table with its identity and syscall report in `node.go`,
   `node_syscall_*.go` and `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
@@ -74,9 +76,10 @@ backwards: fix a violation rather than listing it.
 - Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
   fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
   [--full]` vets or compiles the bench modules.
-- `go tool godes bench determinism <bench|dir> -n N` runs the same cell in N separate processes and
-  compares the canonical record digest (every record field except `runner.VolatileRecordFields`) and
-  the `SEAMTRACE` event streams.
+- `go tool godes bench determinism <bench|dir> -n N [-seeds 1,2,3] [-run REGEX]` runs the same cell
+  in N separate processes for each seed and compares the canonical record digest (every record
+  field except `runner.VolatileRecordFields`) and the `SEAMTRACE` event streams. Run a crash proof
+  with `-run` and `-seeds`; the `crash-proofs` CI job does exactly that.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
   scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `pct:K`), one process and one record per run, in a
   deterministic order (bench, pin set, quiet-first profile, fifo-first policy, ascending seed).
@@ -135,6 +138,9 @@ backwards: fix a violation rather than listing it.
   exists outside `runtime_overlay`.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
+- `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds
+  1, 2 and 3, comparing records and traces; the `crash-proofs` CI job executes it. A crash cell's
+  `details.vfs_digest` is the per-seed disk state, so the cross-process comparison covers it.
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is
   caught by a contract. Both need the overlay, and CI runs them on every supported toolchain.
 - A new check needs a failing control in the bench's `checks_test.go`.

@@ -387,13 +387,16 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 	defer m.mu.Unlock()
 	// A descriptor from before a crash refers to a kernel object the mount no longer owns:
 	// its writes and stats reach that object, and its syncs fail.
-	stale := h.gen != m.gen || m.down
+	stale := h.gen != m.gen || m.down || m.crashed.Load()
 	if h.n == nil {
 		d := m.dirs[h.dirID]
 		switch {
 		case op == opSync && (stale || d == nil):
 			return r, 0, 0, 0, 0, true, syscall.EIO
 		case op == opSync:
+			if m.frozen.Load() {
+				return r, 0, 0, 0, 0, true, nil
+			}
 			if m.faults.LoseDirSync == nil || !m.faults.LoseDirSync(h.path) {
 				d.dur = maps.Clone(d.live)
 			}

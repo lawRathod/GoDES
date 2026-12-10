@@ -82,6 +82,74 @@ func (e Env) Mount(node string) (string, error) {
 	return e.disk.mount(node)
 }
 
+// Crash cuts node's power at this instant, then stops it and rolls its disk back:
+//
+//  1. Freeze captures the mount's durable image and makes every later file and directory sync
+//     return success without committing anything, so a graceful shutdown cannot flush a
+//     post-crash write into the surviving image;
+//  2. the net seam closes the node's listeners and every connection in which either endpoint
+//     belongs to it, so peers see a dead transport rather than a graceful close;
+//  3. stop, when non-nil, closes or abandons the node's process state (an embedded etcd server,
+//     for example). Its shutdown path may write and sync; the freeze discards all of it;
+//  4. the frozen durable image is restored, and the mount stays down until [Env.Restart].
+//
+// The freeze takes the mount lock, so a write already inside it finishes first; the captured
+// image is the durable state at the instant the freeze returned, and the later restore replaces
+// it. The node's addresses are released in step 2, so a fresh server can bind them again.
+func (e Env) Crash(node string, stop func()) error {
+	if e.disk == nil {
+		return fmt.Errorf("runner: Env.Crash(%q): this Env was not made by the runner", node)
+	}
+	if e.Net == nil {
+		return fmt.Errorf("runner: Env.Crash(%q): no net seam; a crash needs the simulated transport", node)
+	}
+	if node == "" {
+		return fmt.Errorf("runner: Env.Crash: the unlabelled harness has no node to crash")
+	}
+	snap, err := e.disk.freeze(node)
+	if err != nil {
+		return err
+	}
+	e.Net.CrashNode(node)
+	if stop != nil {
+		stop()
+	}
+	return e.disk.restore(node, snap)
+}
+
+// Restart brings node back after [Env.Crash]: the durable image becomes the live baseline
+// again, and the node's goroutines may bind their addresses and open its files. The bench
+// starts the fresh server itself, over the same mount.
+func (e Env) Restart(node string) error {
+	if e.disk == nil {
+		return fmt.Errorf("runner: Env.Restart(%q): this Env was not made by the runner", node)
+	}
+	return e.disk.restart(node)
+}
+
+// VFSDigest is the simulated disk's digest over every mount: logical names and file contents,
+// never host scratch paths, descriptors or inode numbers. A test can put it in its Details so
+// two processes that ran the same seed are compared on the disk state too.
+func (e Env) VFSDigest() (string, error) {
+	if e.disk == nil {
+		return "", fmt.Errorf("runner: Env.VFSDigest: this Env was not made by the runner")
+	}
+	return e.disk.digest()
+}
+
+// ArmDiskFaults installs sched's vfs.disk faults on node's mount, replacing whatever was
+// armed there at mount time. It is for a bench that must arm a disk fault at a chosen point in
+// its drive rather than at bring-up. When a file sync is lost, onLostSync runs with the logical
+// path of the sync while the mount lock is still held and must not block or call Env.Crash. A
+// drive goroutine may receive a signal from it and call Env.Crash, which freezes the durable
+// image at that instant, stops the node, and restores the frozen image.
+func (e Env) ArmDiskFaults(node string, sched *faults.Schedule, onLostSync func(path string)) error {
+	if e.disk == nil {
+		return fmt.Errorf("runner: Env.ArmDiskFaults(%q): this Env was not made by the runner", node)
+	}
+	return e.disk.armFaults(node, sched, onLostSync)
+}
+
 func (a *armDisk) mount(node string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -131,6 +199,75 @@ func vfsFaultsOf(s *faults.Schedule) []string {
 func validateDiskFaults(s *faults.Schedule) error {
 	_, err := vfs.ScheduleFaults(s, nil)
 	return err
+}
+
+// freeze captures node's durable image and makes its later syncs no-ops.
+func (a *armDisk) freeze(node string) (*vfs.Snapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return nil, fmt.Errorf("runner: freeze %q: this run mounted no disk", node)
+	}
+	return a.disk.Freeze(node)
+}
+
+// restore puts a frozen image back and leaves the mount down.
+func (a *armDisk) restore(node string, snap *vfs.Snapshot) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return fmt.Errorf("runner: restore %q: this run mounted no disk", node)
+	}
+	return a.disk.Restore(node, snap)
+}
+
+// restart clears the crashed state after a restore.
+func (a *armDisk) restart(node string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return fmt.Errorf("runner: restart %q: this run mounted no disk", node)
+	}
+	return a.disk.Restart(node)
+}
+
+// digest is the disk state a process can compare with another process's.
+func (a *armDisk) digest() (string, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return "", fmt.Errorf("runner: digest: this run mounted no disk")
+	}
+	return a.disk.Digest()
+}
+
+// armFaults replaces node's mount hooks with sched's disk faults. A lost sync reports its path
+// to the drive goroutine, which decides when to freeze and stop the node.
+func (a *armDisk) armFaults(node string, sched *faults.Schedule, onLostSync func(path string)) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return fmt.Errorf("runner: arm disk faults on %q: this run mounted no disk", node)
+	}
+	m, err := a.disk.Lookup(node)
+	if err != nil {
+		return err
+	}
+	fa, err := vfs.ScheduleFaults(sched, a.clock)
+	if err != nil {
+		return err
+	}
+	if base := fa.LoseSync; base != nil {
+		fa.LoseSync = func(p string) bool {
+			hit := base(p)
+			if hit && onLostSync != nil {
+				onLostSync(p)
+			}
+			return hit
+		}
+	}
+	m.SetFaults(fa)
+	return nil
 }
 
 // close uninstalls the interposer, removes the disk and returns the record block; nil when the

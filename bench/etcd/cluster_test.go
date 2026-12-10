@@ -2,7 +2,9 @@ package etcd
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -21,6 +23,7 @@ import (
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/seam"
 	"github.com/lawRathod/GoDES/runner"
+	"github.com/lawRathod/GoDES/vfs"
 )
 
 func TestClusterExperiment(t *testing.T) {
@@ -53,26 +56,50 @@ func (m *clusterMember) selfLeads() (uint64, bool) {
 
 func (m *clusterMember) restart(t *testing.T) {
 	t.Helper()
+	if err := m.start(); err != nil {
+		t.Fatalf("etcd: restart %s: %v", m.name, err)
+	}
+}
+
+// start brings this member's server and client up over m.cfg.Dir. It is the restart half of
+// restart, without the testing.T fatal, for a driver that decides what a failed restart means.
+func (m *clusterMember) start() error {
+	// A restarted member already has a WAL. "new" would ask etcd to bootstrap it again, which
+	// is exactly the "already been bootstrapped" failure; the cluster it joins is the one its
+	// durable directory already names.
+	m.cfg.ClusterState = embed.ClusterStateFlagExisting
 	var node *embed.Etcd
 	var startErr error
 	runner.WithNode(m.name, func() { node, startErr = embed.StartEtcd(m.cfg) })
 	if startErr != nil {
-		t.Fatalf("etcd: restart %s: %v", m.name, startErr)
+		return startErr
 	}
 	m.e = node
 	select {
 	case <-node.Server.ReadyNotify():
 	case <-time.After(20 * time.Second): // virtual
-		t.Fatalf("etcd: restarted %s never became ready", m.name)
+		node.Close()
+		m.e = nil
+		return fmt.Errorf("%s never became ready", m.name)
+	}
+	var syncErr error
+	runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir) })
+	if syncErr != nil {
+		node.Close()
+		m.e = nil
+		return fmt.Errorf("sync %s's data dir: %w", m.name, syncErr)
 	}
 	cli, err := clientv3.New(clientv3.Config{
 		Endpoints:   []string{"http://" + node.Clients[0].Addr().String()},
 		DialTimeout: 10 * time.Second,
 	})
 	if err != nil {
-		t.Fatalf("etcd: client %s: %v", m.name, err)
+		node.Close()
+		m.e = nil
+		return fmt.Errorf("client %s: %w", m.name, err)
 	}
 	m.cli = cli
+	return nil
 }
 
 // buildCluster starts n members on their own simulated addresses and waits for each to be ready.
@@ -84,6 +111,16 @@ type clusterCfg struct {
 	TickMs        int
 	ElectionMs    int
 	SnapshotCount int
+	// LogLevel is etcd's log level; "" keeps the historic "error". A crash cell can ask for
+	// "info" while its behavior is being worked out.
+	LogLevel string
+	// PortBase is the first client port; member i uses PortBase+10i for clients and
+	// PortBase+3+10i for peers. Zero keeps the historic 40000.
+	PortBase int
+	// Dirs names each member's data directory. Nil gives every member a fresh t.TempDir, so
+	// a test can never inherit a previous run's WAL or member directory. A runner bench
+	// supplies Dirs from Env.Mount, one simulated disk per node.
+	Dirs func(name string) (string, error)
 }
 
 func (c clusterCfg) withDefaults() clusterCfg {
@@ -106,12 +143,16 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 	t.Helper()
 	cl := cfgIn.withDefaults()
 	n, quotaBytes := cl.N, cl.QuotaBytes
+	portBase := cl.PortBase
+	if portBase == 0 {
+		portBase = 40000
+	}
 	t.Helper()
 	members := make([]*clusterMember, 0, n)
 	var initial []string
 	for i := 0; i < n; i++ {
-		client := fmt.Sprintf("127.0.0.1:%d", 40000+10*i)
-		peer := fmt.Sprintf("127.0.0.1:%d", 40003+10*i)
+		client := fmt.Sprintf("127.0.0.1:%d", portBase+10*i)
+		peer := fmt.Sprintf("127.0.0.1:%d", portBase+3+10*i)
 		members = append(members, &clusterMember{
 			name:   fmt.Sprintf("m%d", i),
 			client: client,
@@ -121,21 +162,21 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 	}
 	cluster := strings.Join(initial, ",")
 
-	// Data on a REAL disk, not /tmp: three members on tmpfs hold their WAL and db in RAM, and the
-	// previous run of this driver took the WSL VM down.
-	base := filepath.Join(os.Getenv("HOME"), ".cache", "godes", "etcdcluster")
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		t.Fatalf("cluster data dir: %v", err)
-	}
-
 	for i, m := range members {
 		cfg := embed.NewConfig()
 		cfg.Name = m.name
-		dir, err := os.MkdirTemp(base, "m-")
-		if err != nil {
-			t.Fatalf("member dir: %v", err)
+		var dir string
+		var err error
+		if cl.Dirs != nil {
+			dir, err = cl.Dirs(m.name)
+		} else {
+			// A fresh directory per member: never a shared base under $HOME where a previous
+			// run's member directory could make etcd say it "has already been bootstrapped".
+			dir = t.TempDir()
 		}
-		t.Cleanup(func() { _ = os.RemoveAll(dir) })
+		if err != nil {
+			t.Fatalf("member %s data dir: %v", m.name, err)
+		}
 		cfg.Dir = dir
 		clientURL := []url.URL{{Scheme: "http", Host: m.client}}
 		peerURL := []url.URL{{Scheme: "http", Host: m.peer}}
@@ -155,6 +196,9 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 			cfg.SnapshotCatchUpEntries = uint64(catchup)
 		}
 		cfg.LogLevel = "error"
+		if cl.LogLevel != "" {
+			cfg.LogLevel = cl.LogLevel
+		}
 		memberQuota := quotaBytes
 		if i < len(cl.Quotas) && cl.Quotas[i] > 0 {
 			memberQuota = cl.Quotas[i]
@@ -162,6 +206,17 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 		cfg.QuotaBackendBytes = 64 << 20
 		if memberQuota > 0 {
 			cfg.QuotaBackendBytes = memberQuota
+		}
+		// etcd fsyncs each WAL segment's parent (member/) after the rename, but it never
+		// fsyncs the data dir that names member/. On a strict disk a crash can therefore
+		// lose member/ and make etcd treat a restart as a new bootstrap. The data dir is
+		// host state the process was given, so create its member/ and member/snap/ skeleton
+		// and sync those names before etcd starts; the proof then measures key durability,
+		// not whether the root directory happened to be durable.
+		var prepErr error
+		runner.WithNode(m.name, func() { prepErr = prepareDataDir(cfg.Dir) })
+		if prepErr != nil {
+			t.Fatalf("etcd: prepare data dir %s: %v", m.name, prepErr)
 		}
 		var node *embed.Etcd
 		var startErr error
@@ -179,6 +234,11 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 		case <-m.e.Server.ReadyNotify():
 		case <-time.After(20 * time.Second):
 			t.Fatalf("etcd: %s never became ready", m.name)
+		}
+		var syncErr error
+		runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir) })
+		if syncErr != nil {
+			t.Fatalf("etcd: sync %s's initial data dir: %v", m.name, syncErr)
 		}
 		cli, err := clientv3.New(clientv3.Config{
 			Endpoints:   []string{"http://" + m.e.Clients[0].Addr().String()},
@@ -199,6 +259,45 @@ func (m *clusterMember) stop() {
 	if m.e != nil {
 		m.e.Close()
 	}
+}
+
+// prepareDataDir makes the member/ and member/snap/ names durable before etcd writes inside
+// them. The directory creation is host state the caller supplied, not a record write, so the
+// crash proof does not depend on etcd fsyncing the root entry (it does not).
+func prepareDataDir(dir string) error {
+	member := filepath.Join(dir, "member")
+	if err := os.MkdirAll(filepath.Join(member, "snap"), 0o700); err != nil {
+		return err
+	}
+	return syncDataDir(dir)
+}
+
+// syncDataDir commits the names etcd created while bootstrapping: the data dir, member/,
+// member/wal/ and member/snap/. etcd fsyncs the WAL file's bytes and each later WAL segment's
+// parent, but its initial wal.tmp directory is renamed without fsyncing the file name inside
+// it, and bbolt creates snap/db without a parent-directory sync. Syncing these directories
+// after bring-up makes the initial namespace durable without committing any record data: a
+// crash still loses every unsynced write.
+func syncDataDir(dir string) error {
+	paths := []string{dir, filepath.Join(dir, "member"), filepath.Join(dir, "member", "wal"), filepath.Join(dir, "member", "snap")}
+	for _, p := range paths {
+		f, err := os.Open(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		syncErr := f.Sync()
+		closeErr := f.Close()
+		if syncErr != nil {
+			return syncErr
+		}
+		if closeErr != nil {
+			return closeErr
+		}
+	}
+	return nil
 }
 
 // status is this member's own view; nil when it cannot answer, which is itself a reading.
@@ -242,7 +341,21 @@ func runClusterExperiment(t *testing.T) {
 	fmt.Printf("CLUSTERDOSE dose_ms=%d window_ms=%d:%d run_ms=%d writers=%d armed=%v\n",
 		dose, winStart, winEnd, runMs, writers, armed)
 
-	members := buildCluster(t, clusterCfg{N: 3})
+	// Every member's data dir is its own mount on one simulated disk. A fresh base per run
+	// means no leftover member directory can make etcd say it has already been bootstrapped.
+	disk := vfs.NewAt(filepath.Join(t.TempDir(), "disk"))
+	ip, err := vfs.Install(disk, nil)
+	if err != nil {
+		t.Fatalf("vfs: %v", err)
+	}
+	defer func() { ip.Uninstall(); _ = disk.Close() }()
+	members := buildCluster(t, clusterCfg{N: 3, Dirs: func(name string) (string, error) {
+		m, err := disk.Mount(name)
+		if err != nil {
+			return "", err
+		}
+		return m.Dir(), nil
+	}})
 	stopAll := func() {
 		for _, m := range members {
 			m.stop()
@@ -559,6 +672,10 @@ func victimName(m *clusterMember) string {
 // waitLeader polls the members' own status until they agree on a non-zero leader.
 func waitLeader(t *testing.T, members []*clusterMember, within time.Duration) *clusterMember {
 	t.Helper()
+	quorum := len(members)/2 + 1
+	if quorum < 1 {
+		quorum = 1
+	}
 	deadline := time.Now().Add(within)
 	for time.Now().Before(deadline) {
 		counts := map[uint64]int{}
@@ -579,7 +696,7 @@ func waitLeader(t *testing.T, members []*clusterMember, within time.Duration) *c
 				ids = append(ids, id)
 			}
 			sort.Slice(ids, func(i, j int) bool { return counts[ids[i]] > counts[ids[j]] })
-			if counts[ids[0]] >= 2 { // a quorum agrees
+			if counts[ids[0]] >= quorum {
 				// The leader is the member whose own MemberID matches, if we can see it; otherwise the
 				// first member that reports this leader (its client still routes to the leader's API).
 				for _, m := range members {

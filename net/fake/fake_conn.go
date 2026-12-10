@@ -58,6 +58,11 @@ type FakeConn struct {
 
 	streamDrop bool
 
+	// node is the simulated node that owns this endpoint: the dialing goroutine for a client
+	// connection, the listener's owner for a server connection. CloseNode uses it to cut one
+	// node's connections without touching another's. "" is the unlabelled harness.
+	node string
+
 	// arrivals counts the messages delivered into readBuf that no Read has
 	// charged yet. The CPU ledger charges a delivery to the node that reads
 	// it, so the receiver pays for its own deliveries.

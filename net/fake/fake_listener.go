@@ -12,8 +12,12 @@ type FakeListener struct {
 	acceptCh chan net.Conn // server-side conns delivered here
 	closeCh  chan struct{} // signals close
 	closed   bool
-	onClose  func()
-	mu       sync.Mutex
+	// owner is the simulated node whose goroutine registered the listener; "" is the
+	// unlabelled harness. CloseNode uses it to cut one node's endpoints without touching
+	// another's.
+	owner   string
+	onClose func()
+	mu      sync.Mutex
 }
 
 // newFakeListener creates a FakeListener for the given address.
@@ -74,6 +78,21 @@ func (l *FakeListener) Close() error {
 		hook()
 	}
 	return nil
+}
+
+// SetOwner names the simulated node that owns this listener. It must be set before the
+// listener is used by a node.
+func (l *FakeListener) SetOwner(node string) {
+	l.mu.Lock()
+	l.owner = node
+	l.mu.Unlock()
+}
+
+// Owner is the simulated node that registered this listener; "" is the unlabelled harness.
+func (l *FakeListener) Owner() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.owner
 }
 
 // SetCloseHook installs the function Close calls once the listener has released its address. It must

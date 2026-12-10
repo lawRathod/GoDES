@@ -20,14 +20,16 @@ import (
 	"github.com/lawRathod/GoDES/runner"
 )
 
-const determinismUsage = `godes bench determinism <bench|dir> [-n N] [-budget DUR] [-record DIR]
+const determinismUsage = `godes bench determinism <bench|dir> [-n N] [-seeds 1,2,3] [-run REGEX] [-budget DUR] [-record DIR]
 
 Run the same cell in N separate processes and compare the runner's canonical
 record digest -- every field except runner.VolatileRecordFields -- for each arm.
 The record digest already covers verdicts and evidence, so one comparison is
 both. SEAMTRACE (events, hash) lines are compared positionally as well.
 
-  -n N          number of runs (default 10)
+  -n N          number of runs per seed (default 10)
+  -seeds LIST   comma-separated seeds, each run in its own N processes (default 1)
+  -run REGEX    go test -run selection passed to every process (default ^TestBench$)
   -budget DUR   wall budget passed to each cell (default 300s)
   -record DIR   record root (default out/determinism/<bench>); it is replaced
 `
@@ -54,7 +56,9 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 	targetArg, args := takePositional(args)
 	fs := flag.NewFlagSet("bench determinism", flag.ContinueOnError)
 	fs.SetOutput(stderr)
-	n := fs.Int("n", 10, "number of separate processes")
+	n := fs.Int("n", 10, "number of separate processes per seed")
+	seedsFlag := fs.String("seeds", "1", "comma-separated seeds")
+	runFlag := fs.String("run", "^TestBench$", "go test -run selection")
 	budget := fs.String("budget", "300s", "wall budget per cell")
 	record := fs.String("record", "", "record root (default out/determinism/<bench>)")
 	fs.Usage = func() { fmt.Fprint(stderr, determinismUsage) }
@@ -72,6 +76,10 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 	}
 	if *n < 2 {
 		return &exitErr{code: 2, err: errors.New("bench determinism: -n must be at least 2")}
+	}
+	seeds, err := parseDetSeeds(*seedsFlag)
+	if err != nil {
+		return &exitErr{code: 2, err: err}
 	}
 	if d, err := time.ParseDuration(*budget); err != nil || d <= 0 {
 		return &exitErr{code: 2, err: fmt.Errorf("bench determinism: -budget %q is not a positive duration", *budget)}
@@ -119,49 +127,91 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 		testTimeout = bud + time.Minute
 	}
 
-	var (
-		records [][]detRecord
-		events  [][]detEvent
-		outputs []string
-	)
-	for i := 1; i <= *n; i++ {
-		runRoot := filepath.Join(base, fmt.Sprintf("run-%d", i))
-		cmdArgs := []string{"tool", "godes", "bench", runArg,
-			"-seed", "1", "-budget", *budget, "-record", runRoot,
-			"--", "-timeout", testTimeout.String()}
-		ctx, cancel := context.WithTimeout(context.Background(), bud+2*time.Minute)
-		cmd := exec.CommandContext(ctx, "go", cmdArgs...)
-		cmd.Dir = root
-		var out bytes.Buffer
-		cmd.Stdout, cmd.Stderr = &out, &out
-		runErr := cmd.Run()
-		cancel()
+	var failures []string
+	totalRecords, totalArms, totalTraces := 0, 0, 0
+	for _, seed := range seeds {
+		var (
+			records [][]detRecord
+			events  [][]detEvent
+		)
+		seedBase := filepath.Join(base, fmt.Sprintf("seed-%d", seed))
+		if err := os.MkdirAll(seedBase, 0o755); err != nil {
+			return fmt.Errorf("bench determinism: create %s: %w", seedBase, err)
+		}
+		for i := 1; i <= *n; i++ {
+			runRoot := filepath.Join(seedBase, fmt.Sprintf("run-%d", i))
+			cmdArgs := []string{"tool", "godes", "bench", runArg,
+				"-seed", strconv.FormatInt(seed, 10), "-budget", *budget, "-record", runRoot,
+				"--", "-timeout", testTimeout.String()}
+			if *runFlag != "" {
+				cmdArgs = append(cmdArgs, "-run", *runFlag)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), bud+2*time.Minute)
+			cmd := exec.CommandContext(ctx, "go", cmdArgs...)
+			cmd.Dir = root
+			var out bytes.Buffer
+			cmd.Stdout, cmd.Stderr = &out, &out
+			runErr := cmd.Run()
+			cancel()
 
-		text := out.String()
-		outputs = append(outputs, text)
-		_ = os.WriteFile(filepath.Join(base, fmt.Sprintf("run-%d.log", i)), []byte(text), 0o644)
-		recs, err := loadDetRecords(runRoot)
-		if err != nil {
-			return fmt.Errorf("bench determinism: run %d: %w", i, err)
+			text := out.String()
+			_ = os.WriteFile(filepath.Join(seedBase, fmt.Sprintf("run-%d.log", i)), []byte(text), 0o644)
+			recs, err := loadDetRecords(runRoot)
+			if err != nil {
+				return fmt.Errorf("bench determinism: seed %d run %d: %w", seed, i, err)
+			}
+			if len(recs) == 0 {
+				return fmt.Errorf("bench determinism: seed %d run %d produced no record (exit %v): %s", seed, i, runErr, tailLines(text, 6))
+			}
+			if runErr != nil {
+				fmt.Fprintf(stdout, "  warn  seed %d run %d exited %v; its records are present and are compared\n", seed, i, runErr)
+			}
+			records = append(records, recs)
+			events = append(events, parseSeamTrace(text))
 		}
-		if len(recs) == 0 {
-			return fmt.Errorf("bench determinism: run %d produced no record (exit %v): %s", i, runErr, tailLines(text, 6))
+		fmt.Fprintf(stdout, "determinism: seed=%d processes=%d\n", seed, *n)
+		if err := compareDetRecords(records, stdout); err != nil {
+			failures = append(failures, fmt.Sprintf("seed %d: %v", seed, err))
+			continue
 		}
-		if runErr != nil {
-			fmt.Fprintf(stdout, "  warn  run %d exited %v; its records are present and are compared\n", i, runErr)
+		if err := compareDetEvents(events, stdout); err != nil {
+			failures = append(failures, fmt.Sprintf("seed %d: %v", seed, err))
+			continue
 		}
-		records = append(records, recs)
-		events = append(events, parseSeamTrace(text))
+		totalRecords += countDetRecords(records)
+		totalArms += countDetKeys(records)
+		if len(events) > 0 {
+			totalTraces += len(events[0])
+		}
 	}
-	if err := compareDetRecords(records, stdout); err != nil {
-		return err
+	if len(failures) > 0 {
+		return &exitErr{code: 1, err: fmt.Errorf("determinism: %s", strings.Join(failures, "; "))}
 	}
-	if err := compareDetEvents(events, stdout); err != nil {
-		return err
-	}
-	fmt.Fprintf(stdout, "determinism: bench=%s runs=%d records=%d arms=%d traces=%d PASS\n",
-		name, *n, countDetRecords(records), countDetKeys(records), len(events[0]))
+	fmt.Fprintf(stdout, "determinism: bench=%s seeds=%s runs=%d records=%d arms=%d traces=%d PASS\n",
+		name, *seedsFlag, *n, totalRecords, totalArms, totalTraces)
 	return nil
+}
+
+// parseDetSeeds parses the comma-separated seed list; an empty list means seed 1.
+func parseDetSeeds(spec string) ([]int64, error) {
+	if strings.TrimSpace(spec) == "" {
+		return []int64{1}, nil
+	}
+	parts := strings.Split(spec, ",")
+	out := make([]int64, 0, len(parts))
+	seen := map[int64]bool{}
+	for _, part := range parts {
+		v, err := strconv.ParseInt(strings.TrimSpace(part), 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("bench determinism: seed %q is not an integer", part)
+		}
+		if seen[v] {
+			return nil, fmt.Errorf("bench determinism: seed %d is listed twice", v)
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	return out, nil
 }
 
 func loadDetRecords(root string) ([]detRecord, error) {

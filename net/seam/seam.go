@@ -153,6 +153,15 @@ func (r *Registry) Uninstall() { rtseam.InstallNet(nil, nil) }
 // Installed reports whether this registry's closures are live.
 func (r *Registry) Installed() bool { return r.installed }
 
+// CrashNode makes node unreachable at the transport: it closes every listener the node
+// registered and every connection in which either endpoint belongs to it. Peers see a dead
+// transport, not a graceful close, and the node's addresses are released so a restart can bind
+// them again. The count is the number of listeners and endpoints closed.
+func (r *Registry) CrashNode(node string) int {
+	r.initMaps()
+	return r.dialer.CloseNode(node)
+}
+
 // dial is the closure the seam calls from (*Dialer).DialContext.
 func (r *Registry) dial(ctx context.Context, _, address string) (net.Conn, error, bool) {
 	if !r.simulated(address) {
@@ -206,6 +215,7 @@ func (r *Registry) bindLocked(address string) (string, *fake.FakeListener, error
 		address = net.JoinHostPort(host, strconv.Itoa(p))
 	}
 	l := r.dialer.RegisterListener(address)
+	l.SetOwner(rtseam.NodeName())
 	r.listeners[address] = l
 	r.addrs[address] = struct{}{}
 	// The address is released when the listener closes, so a service that restarts can bind its own

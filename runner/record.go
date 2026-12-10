@@ -76,8 +76,11 @@ type Record struct {
 	Deadlines map[string]int `json:"deadlines,omitempty"`
 	Regime    *Regime        `json:"regime,omitempty"`
 	Series    []Series       `json:"series,omitempty"`
-	Phases    []Phase        `json:"phases,omitempty"`
-	Wedge     string         `json:"wedge,omitempty"`
+	// Samples is the stated reason a bench has no series ("n/a: ..."), so a reader can tell
+	// "no channel" from "an unfed channel". A bench with series leaves it empty.
+	Samples string  `json:"samples,omitempty"`
+	Phases  []Phase `json:"phases,omitempty"`
+	Wedge   string  `json:"wedge,omitempty"`
 
 	Faults Faults `json:"faults"`
 

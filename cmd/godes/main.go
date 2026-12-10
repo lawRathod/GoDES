@@ -23,7 +23,7 @@ usage:
   godes bench run <bench|dir> [flags] [-- go-test-flags]
   godes bench check <bench|dir> [--run] [-faults PROFILE] [-- go-test-flags]
   godes bench build [<bench|dir>] [--full]
-  godes bench determinism <bench|dir> [-n N] [-budget DUR] [-record DIR]
+  godes bench determinism <bench|dir> [-n N] [-seeds LIST] [-run REGEX] [-budget DUR] [-record DIR]
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
