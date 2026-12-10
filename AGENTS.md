@@ -167,10 +167,12 @@ backwards: fix a violation rather than listing it.
   through plain `net.Conn` calls, plus the same cells in 3 processes per seed. It needs the overlay
   because the node labels come from the seam.
 - `make check-etcd-partition` runs the three-member etcd directed partition (the leader's outbound
-  links dropped) once for each of seeds 1, 2 and 3. The record's targeted rows say both links reached
-  and fired; the bench's checks say whether leadership moved and every acknowledged key survived.
-  The run is not a determinism cell: the faulted raft message stream's `SEAMTRACE` order varies even
-  when the record, timings and checks agree.
+  links dropped) as a determinism cell: three processes for each of seeds 1, 2 and 3. The record's
+  targeted rows say both links reached and fired; the bench's checks say whether leadership moved and
+  every acknowledged key survived; and the compared `SEAMTRACE` covers the faulted drive. The trace
+  stops when the bench's `Drive` returns: etcd's own `Close` stops its server contexts by iterating
+  maps, and that teardown tail is the system's, not the partition's (the record, checks and `Stop`
+  still run in full).
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is
   caught by a contract. Both need the overlay, and CI runs them on every supported toolchain.
 - A new check needs a failing control in the bench's `checks_test.go`.

@@ -152,7 +152,8 @@ jobs:
 
       # The same three-member etcd world, now with the leader's outbound links
       # dropped: the followers elect a new leader and every acknowledged key
-      # must survive the heal. One run per seed; the record carries the targeted
-      # rows and etcd's own checks.
+      # must survive the heal. A determinism cell runs three processes per seed;
+      # the compared trace covers the faulted drive, not etcd's map-ordered
+      # teardown tail. The record carries the targeted rows and etcd's checks.
       - name: Directed partition on etcd
         run: make check-etcd-partition

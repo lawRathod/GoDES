@@ -127,19 +127,18 @@ check-net-faults: overlay
 
 # The directed partition on real three-member etcd: m0's outbound links are
 # dropped for five virtual seconds, the followers elect a new leader, and every
-# acknowledged key must survive the heal. One process per seed; the record
-# carries both targeted rows and etcd's own checks. The records' conclusions
-# agree across processes, but the faulted raft message stream's SEAMTRACE order
-# is not claimed deterministic, so this is not a determinism cell.
+# acknowledged key must survive the heal. This is a determinism cell: three
+# processes per seed, comparing the record and the trace of the faulted drive.
+# The compared trace ends when the bench's Drive returns; etcd's own Close stops
+# its server contexts by iterating maps, and that teardown tail is the system's,
+# not the partition's (the record, checks and Stop still run in full).
 .PHONY: check-etcd-partition
 check-etcd-partition: overlay
 	rm -rf out/check-etcd-partition
-	@set -e; for seed in 1 2 3; do \
-		echo "== etcd partition seed $$seed"; \
-		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
-			$(GO) tool godes bench etcd -seed $$seed -record out/check-etcd-partition \
-			-- -run '^TestPartitionLeaderOutbound$$'; \
-	done
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
+		-run '^TestPartitionLeaderOutbound$$' -budget 10m \
+		-record out/check-etcd-partition
 	$(GO) tool godes record check out/check-etcd-partition
 
 # Temporal's cold build takes 14 to 26 minutes, so its digest is a local

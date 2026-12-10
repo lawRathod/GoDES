@@ -18,6 +18,8 @@ func seamCoverage() (stamped, unstamped uint64) { return 0, 0 }
 
 func seamTraceEnable() {}
 
+func seamTraceDisable() {}
+
 func seamTraceReset() {}
 
 func seamTraceStats() (events, hash uint64) { return 0, 0 }

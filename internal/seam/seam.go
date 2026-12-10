@@ -344,6 +344,12 @@ func SeamTraceReset() { seamTraceReset() }
 // SeamTraceEnable turns the schedule trace on for this process.
 func SeamTraceEnable() { seamTraceEnable() }
 
+// SeamTraceDisable stops adding events to the schedule trace. A bench that
+// ends in a system's own non-reproducible teardown tail can stop the trace at
+// the end of the window it owns, so the stream it compares is the one it
+// controls.
+func SeamTraceDisable() { seamTraceDisable() }
+
 // SeamTraceStats returns the recorded event count and the order-sensitive hash over every recorded event.
 func SeamTraceStats() (events, hash uint64) { return seamTraceStats() }
 

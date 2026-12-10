@@ -91,6 +91,8 @@ func seamCoverage() (stamped, unstamped uint64) { return dstCoverage() }
 
 func seamTraceEnable() { dstTraceEnable(1) }
 
+func seamTraceDisable() { dstTraceEnable(0) }
+
 func seamTraceReset() { dstTraceReset() }
 
 func seamTraceStats() (events, hash uint64) { return dstTraceStats() }
