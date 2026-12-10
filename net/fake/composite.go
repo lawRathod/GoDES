@@ -65,3 +65,122 @@ func (p *CompositePolicy) PrewarmRNGs() {
 		}
 	}
 }
+
+// LatencyLink sums the members' latencies. A member that knows the link's
+// nodes is asked with them; every other member sees the labels it always did.
+func (p *CompositePolicy) LatencyLink(l Link, payload []byte) time.Duration {
+	var total time.Duration
+	for _, m := range p.members {
+		if lp, ok := m.(LinkPolicy); ok {
+			total += lp.LatencyLink(l, payload)
+			continue
+		}
+		total += m.Latency(l.Src, l.Dst, payload)
+	}
+	return total
+}
+
+// ShouldDropLink reports true when any member drops the message.
+func (p *CompositePolicy) ShouldDropLink(l Link, payload []byte) bool {
+	for _, m := range p.members {
+		if lp, ok := m.(LinkPolicy); ok {
+			if lp.ShouldDropLink(l, payload) {
+				return true
+			}
+			continue
+		}
+		if m.ShouldDrop(l.Src, l.Dst, payload) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldDuplicateLink reports true when any member duplicates the message.
+func (p *CompositePolicy) ShouldDuplicateLink(l Link, payload []byte) bool {
+	for _, m := range p.members {
+		if lp, ok := m.(LinkPolicy); ok {
+			if lp.ShouldDuplicateLink(l, payload) {
+				return true
+			}
+			continue
+		}
+		if d, ok := m.(DuplicatingPolicy); ok && d.ShouldDuplicate(l.Src, l.Dst, payload) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldFailLink reports true when any member refuses this connect.
+func (p *CompositePolicy) ShouldFailLink(l Link, payload []byte) bool {
+	for _, m := range p.members {
+		if lp, ok := m.(LinkPolicy); ok {
+			if lp.ShouldFailLink(l, payload) {
+				return true
+			}
+			continue
+		}
+		if f, ok := m.(FailingPolicy); ok && f.ShouldFail(l.Src, l.Dst, payload) {
+			return true
+		}
+	}
+	return false
+}
+
+// ShouldBlackhole reports true when any member drops the connect's SYN.
+func (p *CompositePolicy) ShouldBlackhole(l Link, payload []byte) bool {
+	for _, m := range p.members {
+		if b, ok := m.(BlackholePolicy); ok && b.ShouldBlackhole(l, payload) {
+			return true
+		}
+	}
+	return false
+}
+
+// NextReset returns the earliest reset instant any member schedules for this
+// link, as a delay from now.
+func (p *CompositePolicy) NextReset(l Link) (time.Duration, bool) {
+	var (
+		best  time.Duration
+		found bool
+	)
+	for _, m := range p.members {
+		r, ok := m.(ResettingPolicy)
+		if !ok {
+			continue
+		}
+		if d, ok := r.NextReset(l); ok && (!found || d < best) {
+			best, found = d, true
+		}
+	}
+	return best, found
+}
+
+// Reset records the instant at each member that takes this route, and reports
+// whether any did.
+func (p *CompositePolicy) Reset(l Link) bool {
+	fired := false
+	for _, m := range p.members {
+		if r, ok := m.(ResettingPolicy); ok && r.Reset(l) {
+			fired = true
+		}
+	}
+	return fired
+}
+
+// LinkRate returns the tightest rate any member declares: two limits compose
+// to the smaller one, and 0 is unlimited.
+func (p *CompositePolicy) LinkRate(l Link) uint64 {
+	var best uint64
+	for _, m := range p.members {
+		b, ok := m.(BandwidthPolicy)
+		if !ok {
+			continue
+		}
+		if rate := b.LinkRate(l); rate > 0 && (best == 0 || rate < best) {
+			best = rate
+		}
+	}
+	return best
+}

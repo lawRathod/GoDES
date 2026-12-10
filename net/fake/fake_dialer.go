@@ -15,12 +15,41 @@ import (
 
 func serverLabel(addr string) string { return "server-" + addr }
 
+// refuseAddr is a connect that reached the destination and was refused.
 func refuseAddr(addr string) error {
 	return &net.OpError{
 		Op:  "dial",
 		Net: "tcp",
 		Err: fmt.Errorf("fake: connect to %q refused: %w", addr, syscall.ECONNREFUSED),
 	}
+}
+
+// blackholedAddr is a connect whose SYN was dropped and which therefore ran
+// out its context: the timeout a target sees on a partitioned link, not the
+// refusal it sees from a closed port.
+func blackholedAddr(addr string, err error) error {
+	return &net.OpError{
+		Op:  "dial",
+		Net: "tcp",
+		Err: fmt.Errorf("fake: connect to %q blackholed: %w", addr, err),
+	}
+}
+
+// shouldFail is the dial refusal, with the link's nodes when the policy knows
+// how to use them.
+func (d *FakeDialer) shouldFail(l Link) bool {
+	if lp, ok := d.policy.(LinkPolicy); ok {
+		return lp.ShouldFailLink(l, nil)
+	}
+	fp, ok := d.policy.(FailingPolicy)
+	return ok && fp.ShouldFail(l.Src, l.Dst, nil)
+}
+
+// shouldBlackhole reports whether this connect's SYN is dropped. The dial then
+// waits for its context instead of reaching the listener.
+func (d *FakeDialer) shouldBlackhole(l Link) bool {
+	bp, ok := d.policy.(BlackholePolicy)
+	return ok && bp.ShouldBlackhole(l, nil)
 }
 
 // FakeDialer implements a gRPC-compatible context dialer that returns FakeConn instances instead of real TCP connections.
@@ -47,6 +76,11 @@ type FakeDialer struct {
 	// node's connections. Closed endpoints are pruned on each dial.
 	conns     []*FakeConn
 	dialCount atomic.Int64
+
+	// serials is one shared wire per directional link, so every connection
+	// between the same two ends queues behind the same bandwidth window.
+	serialMu sync.Mutex
+	serials  map[string]*serialQueue
 }
 
 // NewFakeDialer creates a FakeDialer. latency is the base delivery delay
@@ -113,56 +147,80 @@ func (d *FakeDialer) RegisterListener(addr string) *FakeListener {
 
 func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, error) {
 	d.dialCount.Add(1)
-	if d.policy != nil {
-		if fp, ok := d.policy.(FailingPolicy); ok && fp.ShouldFail("", serverLabel(addr), nil) {
-			return nil, refuseAddr(addr)
-		}
-	}
 	d.mu.Lock()
 	obs := d.observer
+	listener, hasListener := d.listeners[addr]
+	d.mu.Unlock()
 
-	// Listener-based path: deliver to registered listener.
-	if listener, ok := d.listeners[addr]; ok {
-		d.mu.Unlock()
+	// Listener-based path: deliver to registered listener. The dialing
+	// goroutine is the source node; the listener's owner is the destination,
+	// which is how a link fault reaches a real host:port.
+	if hasListener {
+		clientNode := rtseam.NodeName()
+		link := Link{Src: "", Dst: serverLabel(addr), From: clientNode, To: listener.Owner()}
+		if d.shouldFail(link) {
+			return nil, refuseAddr(addr)
+		}
+		if d.shouldBlackhole(link) {
+			<-ctx.Done()
+			err := ctx.Err()
+			if err == nil {
+				err = context.Canceled
+			}
+			return nil, blackholedAddr(addr, err)
+		}
 
-		clientLabel := fmt.Sprintf("client-to-%s", addr)
-		serverLabel := fmt.Sprintf("server-%s", addr)
-		var client, server *FakeConn
-		if d.policy != nil {
-			client, server = NewFakeConnPairWithPolicy(clientLabel, serverLabel, d.policy)
-		} else {
-			client, server = NewFakeConnPair(clientLabel, serverLabel, d.latency)
-		}
-		client.deliver = d.deliver
-		server.deliver = d.deliver
-		if d.streamDropEnabled() {
-			client.streamDrop, server.streamDrop = true, true
-		}
-		if obs != nil {
-			client.observer = obs
-			server.observer = obs
-		}
-		// The client belongs to the goroutine that dialled; the server belongs to the node
-		// that registered the listener. A node crash closes either endpoint and the pair
-		// with it.
-		client.node, server.node = rtseam.NodeName(), listener.Owner()
+		client, server := d.pair(addr, obs)
+		client.setNode(clientNode)
+		server.setNode(listener.Owner())
+		d.attachSerials(client, server)
+		client.armReset()
+		server.armReset()
 		if !listener.sendConn(server) {
 			_ = client.Close()
 			return nil, fmt.Errorf("fake: listener for %q is closed", addr)
 		}
 		d.mu.Lock()
-		d.trackLocked(clientLabel, client)
+		d.trackLocked(client.LocalAddr().String(), client)
 		d.trackPairLocked(client, server)
 		d.mu.Unlock()
 		return client, nil
 	}
 
 	// Legacy registry path.
-	if _, exists := d.registry[addr]; exists {
-		d.mu.Unlock()
+	link := Link{Src: "", Dst: serverLabel(addr)}
+	if d.shouldFail(link) {
+		return nil, refuseAddr(addr)
+	}
+	d.mu.Lock()
+	_, pending := d.registry[addr]
+	d.mu.Unlock()
+	if pending {
 		return nil, fmt.Errorf("fake: address %q already has a pending connection", addr)
 	}
 
+	client, server := d.pair(addr, obs)
+	client.setNode(rtseam.NodeName())
+	d.attachSerials(client, server)
+	client.armReset()
+	server.armReset()
+
+	d.mu.Lock()
+	if _, exists := d.registry[addr]; exists {
+		d.mu.Unlock()
+		_ = client.Close()
+		return nil, fmt.Errorf("fake: address %q already has a pending connection", addr)
+	}
+	d.registry[addr] = server
+	d.trackLocked(client.LocalAddr().String(), client)
+	d.trackPairLocked(client, server)
+	d.mu.Unlock()
+	return client, nil
+}
+
+// pair builds the two endpoints of one dial with this dialer's policy,
+// delivery, stream-drop declaration and observer.
+func (d *FakeDialer) pair(addr string, obs TransportObserver) (*FakeConn, *FakeConn) {
 	clientLabel := fmt.Sprintf("client-to-%s", addr)
 	serverLabel := fmt.Sprintf("server-%s", addr)
 	var client, server *FakeConn
@@ -173,21 +231,47 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	}
 	client.deliver = d.deliver
 	server.deliver = d.deliver
-
+	if d.streamDropEnabled() {
+		client.streamDrop, server.streamDrop = true, true
+	}
 	if obs != nil {
 		client.observer = obs
 		server.observer = obs
 	}
-	// Read under the lock this path already holds: streamDropEnabled would take it again and wedge.
-	if d.streamDrop {
-		client.streamDrop, server.streamDrop = true, true
+	return client, server
+}
+
+// attachSerials gives both endpoints the shared wire for their direction, so
+// every connection between the same two link ends queues behind the same
+// bytes. A link with no node labels falls back to the endpoint labels.
+func (d *FakeDialer) attachSerials(client, server *FakeConn) {
+	client.serial = d.serialFor(serialKey(client.linkFor()))
+	server.serial = d.serialFor(serialKey(server.linkFor()))
+}
+
+func (d *FakeDialer) serialFor(key string) *serialQueue {
+	d.serialMu.Lock()
+	defer d.serialMu.Unlock()
+	if d.serials == nil {
+		d.serials = map[string]*serialQueue{}
 	}
-	client.node, server.node = rtseam.NodeName(), ""
-	d.registry[addr] = server
-	d.trackLocked(clientLabel, client)
-	d.trackPairLocked(client, server)
-	d.mu.Unlock()
-	return client, nil
+	q, ok := d.serials[key]
+	if !ok {
+		q = &serialQueue{}
+		d.serials[key] = q
+	}
+	return q
+}
+
+func serialKey(l Link) string {
+	from, to := l.From, l.To
+	if from == "" {
+		from = l.Src
+	}
+	if to == "" {
+		to = l.Dst
+	}
+	return from + "\x00" + to
 }
 
 // SetBubbleDelivery installs the primitive that realizes a message's delay.
@@ -253,7 +337,7 @@ func (d *FakeDialer) CloseNode(node string) int {
 	}
 	var conns []*FakeConn
 	for _, c := range d.conns {
-		if c.node == node && !c.closedState() {
+		if c.nodeName() == node && !c.closedState() {
 			conns = append(conns, c)
 		}
 	}

@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
@@ -20,6 +21,13 @@ func (deadlineError) Temporary() bool { return false }
 
 // ErrDeadlineExceeded is returned when a deadline is exceeded.
 var ErrDeadlineExceeded error = deadlineError{}
+
+// resetError is what a reset connection reports on reads and writes: the
+// syscall error a peer sees after an RST, wrapped in a *net.OpError so callers
+// can use errors.Is/Timeout the way they do on a real socket.
+func resetError(op string) error {
+	return &net.OpError{Op: op, Net: "fake", Err: syscall.ECONNRESET}
+}
 
 // FakeConn implements net.Conn for the deterministic transport layer.
 type FakeConn struct {
@@ -63,10 +71,28 @@ type FakeConn struct {
 	// node's connections without touching another's. "" is the unlabelled harness.
 	node string
 
+	// reset is set by a scheduled reset: reads and writes report ECONNRESET until the
+	// connection is closed. resetArmed prevents a second timer for the same endpoint when
+	// its node is named after construction.
+	reset      bool
+	resetArmed bool
+
+	// serial is this direction's wire. Connections between the same two link
+	// ends share it, so two flows cannot each claim the full rate; serialQueue
+	// guards its clock.
+	serial *serialQueue
+
 	// arrivals counts the messages delivered into readBuf that no Read has
 	// charged yet. The CPU ledger charges a delivery to the node that reads
 	// it, so the receiver pays for its own deliveries.
 	arrivals uint64
+}
+
+// serialQueue is one direction of a link's wire: when its next byte can start
+// crossing, shared by every connection that uses that direction.
+type serialQueue struct {
+	mu   sync.Mutex
+	free time.Time
 }
 
 // streamSlot is one write waiting for its turn in the stream: its delivery closure, and whether its
@@ -86,6 +112,7 @@ func NewFakeConnPair(localA, localB string, latency time.Duration) (*FakeConn, *
 		readCh:     make(chan struct{}, 1),
 		writeCh:    make(chan struct{}, 1),
 		latency:    latency,
+		serial:     &serialQueue{},
 	}
 	b := &FakeConn{
 		deliver:    bubbleDeliver,
@@ -94,6 +121,7 @@ func NewFakeConnPair(localA, localB string, latency time.Duration) (*FakeConn, *
 		readCh:     make(chan struct{}, 1),
 		writeCh:    make(chan struct{}, 1),
 		latency:    latency,
+		serial:     &serialQueue{},
 	}
 	a.peer = b
 	b.peer = a
@@ -109,6 +137,7 @@ func newFakeConnWithPolicy(local, remote string, policy NetworkPolicy) *FakeConn
 		readCh:     make(chan struct{}, 1),
 		writeCh:    make(chan struct{}, 1),
 		policy:     policy,
+		serial:     &serialQueue{},
 	}
 }
 
@@ -126,6 +155,10 @@ func NewFakeConnPairWithPolicy(localA, localB string, policy NetworkPolicy) (*Fa
 func (c *FakeConn) Read(b []byte) (int, error) {
 	c.mu.Lock()
 	for {
+		if c.reset {
+			c.mu.Unlock()
+			return 0, resetError("read")
+		}
 		if c.readBuf.Len() > 0 {
 			n, err := c.readBuf.Read(b)
 			arrivals := c.arrivals
@@ -156,6 +189,10 @@ func (c *FakeConn) Write(b []byte) (int, error) {
 	c.mu.Lock()
 	c.writeSeq++
 	seq := c.writeSeq
+	if c.reset {
+		c.mu.Unlock()
+		return 0, resetError("write")
+	}
 	if c.closed {
 		c.mu.Unlock()
 		return 0, io.EOF
@@ -172,6 +209,9 @@ func (c *FakeConn) Write(b []byte) (int, error) {
 
 	off, queued := 0, 0
 	for off < len(data) {
+		if c.resetEither() {
+			return off, resetError("write")
+		}
 		avail := c.sendWindow()
 		if avail <= 0 {
 			if err := c.waitWritable(); err != nil {
@@ -198,6 +238,11 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 	if c.policy != nil {
 		delay = 0 // policy decides timing at delivery
 	}
+	// Reserve the link's wire now, in write order: the delivery pump may run
+	// later and on another goroutine, and a shared rate must queue the bytes
+	// in the order the connections handed them over.
+	link := c.linkFor()
+	serial := c.reserveSerial(link, len(data))
 	// FIFO: preserve write order (timers with the same deadline fire in
 	// non-creation order, corrupting the HTTP/2 handshake).
 	c.deliverMu.Lock()
@@ -212,7 +257,7 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 		}
 		src := c.localAddr.String()
 		dst := c.remoteAddr.String()
-		if c.policy.ShouldDrop(src, dst, data) {
+		if c.shouldDrop(link, data) {
 			c.notifyDrop(src, dst, len(data))
 			atomic.AddInt64(&c.inflightBytes, -int64(len(data))) // dropped: the window frees up
 			c.signalPeerWritable()
@@ -221,13 +266,13 @@ func (c *FakeConn) acceptChunk(data []byte) (queued int) {
 			}
 			return // dropped
 		}
-		lat := c.policy.Latency(src, dst, data)
+		lat := c.latencyFor(link, data) + serial
 		if lat > 0 {
 			c.notifyLatency(src, dst, lat)
 		}
 		c.deliverInOrder(lat, func() {
 			atomic.AddInt64(&c.inflightBytes, -int64(len(data)))
-			c.deliverMaybeDuplicate(data, src, dst)
+			c.deliverMaybeDuplicate(data, link)
 		})
 	})
 	c.ensurePumpLocked()
@@ -273,6 +318,59 @@ func (c *FakeConn) deliverInOrder(lat time.Duration, fn func()) {
 	c.deliver(lat, arrive)
 }
 
+// shouldDrop is the policy's drop question. A policy that knows the link's
+// nodes gets them; every other policy sees exactly the labels it always did.
+func (c *FakeConn) shouldDrop(l Link, data []byte) bool {
+	if lp, ok := c.policy.(LinkPolicy); ok {
+		return lp.ShouldDropLink(l, data)
+	}
+	return c.policy.ShouldDrop(l.Src, l.Dst, data)
+}
+
+// latencyFor is the policy's latency for this message. A bandwidth delay is
+// reserved separately, when the bytes are handed to the link.
+func (c *FakeConn) latencyFor(l Link, data []byte) time.Duration {
+	if lp, ok := c.policy.(LinkPolicy); ok {
+		return lp.LatencyLink(l, data)
+	}
+	return c.policy.Latency(l.Src, l.Dst, data)
+}
+
+// reserveSerial takes this message's place on the link's shared wire and
+// returns how long it waits, including its own serialization. A policy with no
+// bandwidth window answers without asking the schedule, so an untargeted run's
+// decision count does not move.
+func (c *FakeConn) reserveSerial(l Link, n int) time.Duration {
+	bp, ok := c.policy.(BandwidthPolicy)
+	if !ok {
+		return 0
+	}
+	bps := bp.LinkRate(l)
+	if bps == 0 {
+		return 0
+	}
+	return c.serialDelay(n, bps)
+}
+
+// serialDelay is when these bytes can finish crossing the link if the bytes
+// already queued go first: a FIFO wire at bps bytes per second, shared by
+// every connection on this direction of the link.
+func (c *FakeConn) serialDelay(n int, bps uint64) time.Duration {
+	if n <= 0 || bps == 0 || c.serial == nil {
+		return 0
+	}
+	wire := time.Duration((uint64(n)*uint64(time.Second) + bps - 1) / bps)
+	now := time.Now()
+	c.serial.mu.Lock()
+	start := c.serial.free
+	if start.Before(now) {
+		start = now
+	}
+	c.serial.free = start.Add(wire)
+	c.serial.mu.Unlock()
+	return start.Add(wire).Sub(now)
+}
+
 // tearDown closes BOTH ends of the connection: a stream that lost bytes cannot be resumed, and the only thing a peer can do with it is start over.
 func (c *FakeConn) tearDown() {
 	_ = c.Close()
@@ -281,16 +379,25 @@ func (c *FakeConn) tearDown() {
 	}
 }
 
-// deliverMaybeDuplicate delivers data to the peer and, if the policy implements DuplicatingPolicy and says yes for this message, delivers it a second time.
-func (c *FakeConn) deliverMaybeDuplicate(data []byte, src, dst string) {
+// deliverMaybeDuplicate delivers data to the peer and, if the policy says yes for this message, delivers it a second time.
+func (c *FakeConn) deliverMaybeDuplicate(data []byte, l Link) {
 	c.peer.deliverData(data)
-	d, ok := c.policy.(DuplicatingPolicy)
-	if !ok || !d.ShouldDuplicate(src, dst, data) {
+	if !c.shouldDuplicate(l, data) {
 		return
 	}
 	dup := make([]byte, len(data))
 	copy(dup, data)
 	c.peer.deliverData(dup)
+}
+
+// shouldDuplicate is the duplication question with the same link context the
+// drop and latency questions use.
+func (c *FakeConn) shouldDuplicate(l Link, data []byte) bool {
+	if lp, ok := c.policy.(LinkPolicy); ok {
+		return lp.ShouldDuplicateLink(l, data)
+	}
+	d, ok := c.policy.(DuplicatingPolicy)
+	return ok && d.ShouldDuplicate(l.Src, l.Dst, data)
 }
 
 // notifyLatency reports the latency a message's delivery carries, to an observer that asked for it.
@@ -438,6 +545,9 @@ func (c *FakeConn) Close() error {
 func (c *FakeConn) deliverData(data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.reset {
+		return // the stream is gone; a message still in flight cannot un-reset it
+	}
 	c.readBuf.Write(data)
 	c.arrivals++
 	c.signalWakeup()
@@ -545,6 +655,9 @@ func (c *FakeConn) sendWindow() int64 {
 // waitWritable parks until writeSpace says yes, the conn closes, or the write deadline fires.
 func (c *FakeConn) waitWritable() error {
 	for {
+		if c.resetEither() {
+			return resetError("write")
+		}
 		if c.sendWindow() > 0 {
 			return nil
 		}
@@ -594,6 +707,102 @@ func (c *FakeConn) closedEither() bool {
 	theirs := c.peer.closed
 	c.peer.mu.Unlock()
 	return theirs
+}
+
+// resetEither reports whether this conn or its peer was reset.
+func (c *FakeConn) resetEither() bool {
+	c.mu.Lock()
+	mine := c.reset
+	c.mu.Unlock()
+	if mine {
+		return true
+	}
+	if c.peer == nil {
+		return false
+	}
+	c.peer.mu.Lock()
+	theirs := c.peer.reset
+	c.peer.mu.Unlock()
+	return theirs
+}
+
+// SetNode names the simulated node this endpoint belongs to. The dialer sets
+// it for connections it creates; a hand-built pair names its ends here. Naming
+// an end also arms any scheduled reset for both ends, because a reset's route
+// needs the far end's name too.
+func (c *FakeConn) SetNode(node string) {
+	c.mu.Lock()
+	c.node = node
+	c.mu.Unlock()
+	c.armReset()
+	if c.peer != nil {
+		c.peer.armReset()
+	}
+}
+
+// armReset schedules this endpoint's next reset instant, if a reset policy has
+// one ahead on its outbound route. One timer per endpoint is enough: a reset
+// takes the pair, and each direction's window arms its own sender.
+func (c *FakeConn) armReset() {
+	rp, ok := c.policy.(ResettingPolicy)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	armed := c.resetArmed || c.closed || c.reset
+	c.mu.Unlock()
+	if armed {
+		return
+	}
+	link := c.linkFor()
+	delay, ok := rp.NextReset(link)
+	if !ok {
+		return
+	}
+	c.mu.Lock()
+	if c.resetArmed || c.closed || c.reset {
+		c.mu.Unlock()
+		return
+	}
+	c.resetArmed = true
+	c.mu.Unlock()
+	if delay < 0 {
+		delay = 0
+	}
+	c.deliver(delay, func() {
+		if c.closedEither() {
+			return // the connection was gone before the instant: it is not one this reset takes
+		}
+		if rp.Reset(c.linkFor()) {
+			c.resetPair()
+		}
+	})
+}
+
+// resetPair marks both ends reset and wakes their blocked readers and writers.
+// It is idempotent, so the two endpoints' timers may both fire.
+func (c *FakeConn) resetPair() {
+	c.markReset()
+	if c.peer != nil {
+		c.peer.markReset()
+	}
+}
+
+// markReset makes this endpoint's reads and writes report ECONNRESET and wakes
+// anything parked on it.
+func (c *FakeConn) markReset() {
+	c.mu.Lock()
+	if c.reset {
+		c.mu.Unlock()
+		return
+	}
+	c.reset = true
+	c.signalWakeup()
+	c.mu.Unlock()
+	select {
+	case c.writeCh <- struct{}{}:
+	default:
+	}
 }
 
 // checkReadDeadline returns ErrDeadlineExceeded if a read deadline is set and has expired.
