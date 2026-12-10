@@ -291,8 +291,7 @@ var (
 	// schedule's caller supplies the declared names, so the refusal happens when
 	// the fault is armed rather than when the targeted goroutine first runs.
 	ErrUnknownNode = errors.New("faults: fault targets a node the run did not declare")
-	// ErrBadPeer is a Peer on a site that has no destination, or a Peer without a
-	// source node.
+	// ErrBadPeer is a Peer on a site that has no destination.
 	ErrBadPeer = errors.New("faults: Peer is a link site's destination node")
 	// ErrBadClockTarget is a clock fault whose shape the per-node clock model
 	// cannot express: a drawing or counted clock fault, an anchored one, or a
