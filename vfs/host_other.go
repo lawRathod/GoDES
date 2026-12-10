@@ -32,3 +32,13 @@ func hostRmdir(string) error { return errors.ErrUnsupported }
 func hostRemoveAll(p string) error { return os.RemoveAll(p) }
 
 func hostClearDir(string) error { return errors.ErrUnsupported }
+
+func fdSize(int) (int64, error) { return 0, errors.ErrUnsupported }
+
+func fdReadAt(int, []byte, int64) error { return errors.ErrUnsupported }
+
+func fdWriteAt(int, []byte, int64) error { return errors.ErrUnsupported }
+
+func fdTruncate(int, int64) error { return errors.ErrUnsupported }
+
+func fdSeek(int, int64, int) (int64, error) { return 0, errors.ErrUnsupported }

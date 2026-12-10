@@ -14,6 +14,9 @@ import (
 // The frozen syscall package names neither on linux/amd64; both values are the kernel ABI
 // (memfd_create is 319 on x86-64, other architectures take the O_TMPFILE path; O_TMPFILE is __O_TMPFILE|O_DIRECTORY on every Linux port).
 const (
+	_AT_FDCWD            = -0x64
+	_AT_SYMLINK_NOFOLLOW = 0x100
+
 	sysMemfdCreate = 319
 	mfdCloexec     = 0x1
 	oTmpfile       = 0x410000
@@ -100,12 +103,17 @@ func hostRmdir(p string) error {
 
 // hostRemoveAll removes p and everything below it; a missing p is not an error.
 func hostRemoveAll(p string) error {
+	pp, err := syscall.BytePtrFromString(p)
+	if err != nil {
+		return err
+	}
 	var st syscall.Stat_t
-	if err := syscall.Lstat(p, &st); err != nil {
-		if err == syscall.ENOENT {
+	cwd := _AT_FDCWD
+	if _, _, e := syscall.RawSyscall6(syscall.SYS_NEWFSTATAT, uintptr(cwd), uintptr(unsafe.Pointer(pp)), uintptr(unsafe.Pointer(&st)), _AT_SYMLINK_NOFOLLOW, 0, 0); e != 0 {
+		if e == syscall.ENOENT {
 			return nil
 		}
-		return &os.PathError{Op: "lstat", Path: p, Err: err}
+		return &os.PathError{Op: "lstat", Path: p, Err: e}
 	}
 	if st.Mode&syscall.S_IFMT != syscall.S_IFDIR {
 		return hostUnlink(p)
@@ -125,11 +133,12 @@ func hostClearDir(dir string) error {
 	var names []string
 	buf := make([]byte, 8192)
 	for {
-		n, err := syscall.ReadDirent(fd, buf)
-		if err != nil {
+		r, _, e := syscall.RawSyscall(syscall.SYS_GETDENTS64, uintptr(fd), uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)))
+		if e != 0 {
 			_ = syscall.Close(fd)
-			return &os.PathError{Op: "readdirent", Path: dir, Err: err}
+			return &os.PathError{Op: "getdents", Path: dir, Err: e}
 		}
+		n := int(r)
 		if n <= 0 {
 			break
 		}
@@ -153,4 +162,73 @@ func reopenFD(owner *os.File, flag int) (int, error) {
 // openHostDir opens a mirrored directory for reading its entries and for fsync.
 func openHostDir(p string) (int, error) {
 	return syscall.Open(p, syscall.O_RDONLY|syscall.O_DIRECTORY|syscall.O_CLOEXEC, 0)
+}
+
+// The inode's own I/O uses RawSyscall, not syscall.Fstat, Pread or Pwrite. With the fault
+// overlay, syscall.Syscall calls a hook before the trap that may grow (and so move) the goroutine
+// stack after the caller has turned a pointer into a uintptr, so a stack-allocated Stat_t or
+// buffer would be filled at its old address. RawSyscall carries no such hook, and these calls on
+// a memfd never block.
+
+func rawErr(op string, e syscall.Errno) error {
+	return &os.PathError{Op: op, Path: "vfs", Err: e}
+}
+
+// fdSize is the size of the file behind fd.
+func fdSize(fd int) (int64, error) {
+	var st syscall.Stat_t
+	if _, _, e := syscall.RawSyscall(syscall.SYS_FSTAT, uintptr(fd), uintptr(unsafe.Pointer(&st)), 0); e != 0 {
+		return 0, rawErr("fstat", e)
+	}
+	return st.Size, nil
+}
+
+// fdReadAt fills b from off; bytes past the end of the file read as zero.
+func fdReadAt(fd int, b []byte, off int64) error {
+	for len(b) > 0 {
+		n, _, e := syscall.RawSyscall6(syscall.SYS_PREAD64, uintptr(fd), uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(off), 0, 0)
+		if e == syscall.EINTR {
+			continue
+		}
+		if e != 0 {
+			return rawErr("pread", e)
+		}
+		if n == 0 {
+			clear(b)
+			return nil
+		}
+		b, off = b[n:], off+int64(n)
+	}
+	return nil
+}
+
+// fdWriteAt writes all of b at off.
+func fdWriteAt(fd int, b []byte, off int64) error {
+	for len(b) > 0 {
+		n, _, e := syscall.RawSyscall6(syscall.SYS_PWRITE64, uintptr(fd), uintptr(unsafe.Pointer(&b[0])), uintptr(len(b)), uintptr(off), 0, 0)
+		if e == syscall.EINTR {
+			continue
+		}
+		if e != 0 {
+			return rawErr("pwrite", e)
+		}
+		b, off = b[n:], off+int64(n)
+	}
+	return nil
+}
+
+func fdTruncate(fd int, size int64) error {
+	if _, _, e := syscall.RawSyscall(syscall.SYS_FTRUNCATE, uintptr(fd), uintptr(size), 0); e != 0 {
+		return rawErr("ftruncate", e)
+	}
+	return nil
+}
+
+// fdSeek is lseek(2).
+func fdSeek(fd int, off int64, whence int) (int64, error) {
+	r, _, e := syscall.RawSyscall(syscall.SYS_LSEEK, uintptr(fd), uintptr(off), uintptr(whence))
+	if e != 0 {
+		return 0, rawErr("lseek", e)
+	}
+	return int64(r), nil
 }

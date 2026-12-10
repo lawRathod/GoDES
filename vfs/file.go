@@ -2,7 +2,6 @@ package vfs
 
 import (
 	"bytes"
-	"errors"
 	"io"
 	"io/fs"
 	"os"
@@ -36,13 +35,13 @@ type undoRec struct {
 	old []byte
 }
 
-func (n *inode) size() (int64, error) {
-	st, err := n.f.Stat()
-	if err != nil {
-		return 0, err
-	}
-	return st.Size(), nil
-}
+// The inode's own I/O uses raw syscalls on its descriptor (host_linux.go), never os.File
+// methods: those cross internal/poll, whose hooks charge the bytes, apply machine.io faults and
+// consult the file-cost model, none of which a journal read or a crash restore should see.
+
+func (n *inode) size() (int64, error) { return fdSize(n.fd()) }
+
+func (n *inode) fd() int { return int(n.f.Fd()) }
 
 func (n *inode) readAll() ([]byte, error) {
 	size, err := n.size()
@@ -50,7 +49,7 @@ func (n *inode) readAll() ([]byte, error) {
 		return nil, err
 	}
 	b := make([]byte, size)
-	if _, err := n.f.ReadAt(b, 0); err != nil && !errors.Is(err, io.EOF) {
+	if err := fdReadAt(n.fd(), b, 0); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -134,7 +133,7 @@ func (n *inode) journal(off, end int64) error {
 	}
 	for _, g := range gaps {
 		old := make([]byte, g[1]-g[0])
-		if _, err := n.f.ReadAt(old, g[0]); err != nil && !errors.Is(err, io.EOF) {
+		if err := fdReadAt(n.fd(), old, g[0]); err != nil {
 			return err
 		}
 		n.undo = append(n.undo, undoRec{off: g[0], old: old})
@@ -154,7 +153,7 @@ func (n *inode) truncate(size int64) error {
 			return err
 		}
 	}
-	return n.f.Truncate(size)
+	return fdTruncate(n.fd(), size)
 }
 
 // sync commits the live image. In snapshot mode each dirty extent is offered to tear.

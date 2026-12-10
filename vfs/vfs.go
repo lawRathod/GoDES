@@ -100,10 +100,17 @@ type Faults struct {
 type Disk struct {
 	mu     sync.Mutex
 	mounts map[string]*Mount
+	base   string // NewAt's directory; "" puts each mount in its own os.MkdirTemp directory
 }
 
-// New returns an empty disk.
+// New returns an empty disk whose mounts live in fresh os.MkdirTemp directories.
 func New() *Disk { return &Disk{mounts: map[string]*Mount{}} }
+
+// NewAt returns an empty disk whose mounts live at base/<node>. base must not exist yet; the
+// disk creates it with the first mount and Close removes it. The directories are made with raw
+// syscalls and named by the node alone, so creating a mount inside a bubble draws nothing from
+// the seeded stream (os.MkdirTemp would).
+func NewAt(base string) *Disk { return &Disk{mounts: map[string]*Mount{}, base: base} }
 
 // Mount returns node's mount, creating it and its scratch directory on first use.
 func (d *Disk) Mount(node string) (*Mount, error) {
@@ -112,7 +119,7 @@ func (d *Disk) Mount(node string) (*Mount, error) {
 	}
 	// The scratch directory is made without the disk lock: inside a bubble with an Interposer
 	// installed, MkdirTemp's mkdir reaches the interposer, which reads the mount list.
-	dir, err := os.MkdirTemp("", "godes-vfs-")
+	dir, err := d.scratchDir(node)
 	if err != nil {
 		return nil, err
 	}
@@ -131,6 +138,20 @@ func (d *Disk) Mount(node string) (*Mount, error) {
 	m.root = m.newDir(0o700)
 	d.mounts[node] = m
 	return m, nil
+}
+
+func (d *Disk) scratchDir(node string) (string, error) {
+	if d.base == "" {
+		return os.MkdirTemp("", "godes-vfs-")
+	}
+	if node == "" || node == "." || node == ".." || strings.ContainsAny(node, "/\x00") {
+		return "", fmt.Errorf("vfs: node name %q cannot name a directory", node)
+	}
+	if err := syscall.Mkdir(d.base, 0o700); err != nil && err != syscall.EEXIST {
+		return "", &fs.PathError{Op: "mkdir", Path: d.base, Err: err}
+	}
+	dir := filepath.Join(d.base, node)
+	return dir, hostMkdir(dir)
 }
 
 // Lookup returns node's mount without creating it.
@@ -191,6 +212,9 @@ func (d *Disk) Close() error {
 		errs = append(errs, m.close())
 	}
 	d.mounts = map[string]*Mount{}
+	if d.base != "" {
+		errs = append(errs, hostRemoveAll(d.base))
+	}
 	return errors.Join(errs...)
 }
 
@@ -782,7 +806,7 @@ func (m *Mount) crash() error {
 		if err != nil {
 			return err
 		}
-		if _, err := kf.WriteAt(img, 0); err != nil {
+		if err := fdWriteAt(int(kf.Fd()), img, 0); err != nil {
 			return err
 		}
 		m.inodes[ino] = &inode{ino: ino, f: kf, durSize: int64(len(img)), perm: perms[ino],
