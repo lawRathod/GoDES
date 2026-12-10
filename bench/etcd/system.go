@@ -121,7 +121,7 @@ type System struct {
 	obs              *Observation
 }
 
-// Build is the ONE way this world comes up: an embedded node on a real directory with real loopback
+// Build is the ONE way this world comes up: an embedded node on its simulated disk with loopback
 // listeners, waited for, plus a client.
 func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	t.Helper()
@@ -133,7 +133,13 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	}
 	embedCfg := embed.NewConfig()
 	embedCfg.Name = fmt.Sprintf("etcd-bench-%d", e.Seed)
-	embedCfg.Dir = t.TempDir()
+	// The data directory is the node's simulated disk: the node's goroutines (env.Node below)
+	// write, fsync and stat its WAL and bbolt file on the mount, not on the host.
+	dir, err := e.Mount("etcd")
+	if err != nil {
+		return nil, err
+	}
+	embedCfg.Dir = dir
 	loopback := func(port string) []url.URL {
 		return []url.URL{{Scheme: "http", Host: "127.0.0.1:" + port}}
 	}

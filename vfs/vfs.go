@@ -2,19 +2,30 @@
 //
 // A [Disk] holds one [Mount] per node name. Each mount has its own inode table, a live
 // namespace and a durable namespace, and a fresh scratch directory on the host that mirrors the
-// live names (each file is a symlink to its kernel object, so a host path open reaches the same
-// bytes). File bytes live in memfd objects (an O_TMPFILE in the scratch directory when
-// memfd_create fails), so mmap, pread, pwrite, ftruncate and fstat work on a real kernel object.
+// live names (each directory is a host directory and each file a symlink to its kernel object,
+// so a host path open reaches the same bytes). File bytes live in memfd objects (an O_TMPFILE in
+// the scratch directory when memfd_create fails), so mmap, pread, pwrite, ftruncate and fstat
+// work on a real kernel object.
+//
+// # Namespace
+//
+// The namespace is a tree of directories. Each directory keeps its live entries and its durable
+// entries, so a renamed directory carries its own committed names with it. [Mount.Mkdir] creates
+// a directory; [Mount.Open] and [Mount.OpenFile] create missing parents implicitly, as committed
+// directories, so a caller of the direct API can ignore directories as before. Every file and
+// directory has a modification time: the clock reading of its last write, truncate, entry change
+// or [Mount.Chtimes]. Inside a synctest bubble that clock is the bubble's.
 //
 // # Durability
 //
 // Writes change the live image at once. What survives [Disk.Crash] is the durable image:
 //
 //   - file data is committed by a file sync ([File.Sync] or [Mount.Sync]);
-//   - names are committed by a directory sync ([Mount.SyncDir]): a create, rename or unlink
-//     that no SyncDir of its parent committed is rolled back by a crash;
-//   - an inode survives a crash only when a durable name refers to it, and then holds its
-//     durable image (empty when its data was never synced).
+//   - names are committed by a directory sync ([Mount.SyncDir]): a create, mkdir, rename or
+//     unlink that no SyncDir of its parent committed is rolled back by a crash;
+//   - a name survives a crash only when every directory above it is reachable through
+//     committed names; an inode survives only when such a name refers to it, and then holds
+//     its durable image (empty when its data was never synced).
 //
 // Two journaling modes keep the durable image:
 //
@@ -22,13 +33,18 @@
 //     log holds, per byte range below the size at the last sync, the bytes that range held at
 //     the last sync (the first write to a range in an epoch wins), and a shrinking truncate
 //     records the removed tail. A crash truncates to the synced size and replays the log.
-//   - snapshot: a raw *os.File (from [Mount.OpenFile] or [File.OS]) writes straight to the
-//     kernel object, out of the package's sight. The inode then keeps a copy of its durable
-//     image; Sync compares the live bytes with it and commits the difference, and a crash
-//     restores it. This is the mode for bbolt, which needs a concrete *os.File and calls
-//     fdatasync on its descriptor, so the caller reports the sync with [Mount.Sync].
+//     Descriptors that package os opened through an installed [Interposer] are journaled the
+//     same way: the overlay hooks report each write, pwrite and ftruncate before it happens.
+//   - snapshot: a raw *os.File from [Mount.OpenFile] or [File.OS] writes straight to the kernel
+//     object, out of the package's sight. The inode then keeps a copy of its durable image;
+//     Sync compares the live bytes with it and commits the difference, and a crash restores it.
 //
-// Interposing on raw descriptors is a later phase; until then the writer tells the disk.
+// # Interposition
+//
+// [Install] routes a bubble's os calls on paths under a node's scratch directory to that node's
+// mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, and fsync, fdatasync,
+// write, pwrite and ftruncate on the descriptors it opened. Without it the caller reports each
+// fsync of a raw handle with [Mount.Sync].
 //
 // # Faults
 //
@@ -37,9 +53,10 @@
 //
 // # Digest
 //
-// [Disk.Digest] is a SHA-256 over every mount's names in sorted order, with each name's live and
-// durable size and content hash. Host scratch paths, descriptors, inode numbers and addresses
-// never enter it, so the same operations give the same digest in every process.
+// [Disk.Digest] is a SHA-256 over every mount's names in sorted order, with each file's live and
+// durable size and content hash and each directory's presence. Host scratch paths, descriptors,
+// inode numbers, modification times and addresses never enter it, so the same operations give
+// the same digest in every process.
 package vfs
 
 import (
@@ -48,12 +65,15 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 // ErrCrashed is returned by a mount between [Disk.Crash] and [Disk.Restart], and by a handle
@@ -61,13 +81,13 @@ import (
 var ErrCrashed = errors.New("vfs: node crashed")
 
 // Faults are explicit fault hooks for one mount. A nil hook injects nothing. A hook's path is
-// the logical path: the name a [File] was opened with, or the name passed to Sync or SyncDir.
+// the logical path: the name a file was opened with, or the name passed to Sync or SyncDir.
 type Faults struct {
 	// LoseSync reports whether the sync of path (a file for Sync, a directory for SyncDir) is
 	// lost: the call returns nil and commits nothing.
 	LoseSync func(path string) bool
 	// Tear returns how many leading bytes of a write of n bytes at off to path take effect; a
-	// value outside [0, n) means all of them. It is consulted for each WriteAt on a journaled
+	// value outside [0, n) means all of them. It is consulted for each write on a journaled
 	// handle (the prefix reaches the live file) and for each dirty extent, a run of changed
 	// 512-byte sectors, that Sync finds on a snapshot-mode inode (the prefix reaches the
 	// durable image). The caller is told the whole write succeeded: a short count is a legal
@@ -80,34 +100,62 @@ type Faults struct {
 type Disk struct {
 	mu     sync.Mutex
 	mounts map[string]*Mount
+	base   string // NewAt's directory; "" puts each mount in its own os.MkdirTemp directory
 }
 
-// New returns an empty disk.
+// New returns an empty disk whose mounts live in fresh os.MkdirTemp directories.
 func New() *Disk { return &Disk{mounts: map[string]*Mount{}} }
+
+// NewAt returns an empty disk whose mounts live at base/<node>. base must not exist yet; the
+// disk creates it with the first mount and Close removes it. The directories are made with raw
+// syscalls and named by the node alone, so creating a mount inside a bubble draws nothing from
+// the seeded stream (os.MkdirTemp would).
+func NewAt(base string) *Disk { return &Disk{mounts: map[string]*Mount{}, base: base} }
 
 // Mount returns node's mount, creating it and its scratch directory on first use.
 func (d *Disk) Mount(node string) (*Mount, error) {
+	if m, err := d.Lookup(node); err == nil {
+		return m, nil
+	}
+	// The scratch directory is made without the disk lock: inside a bubble with an Interposer
+	// installed, MkdirTemp's mkdir reaches the interposer, which reads the mount list.
+	dir, err := d.scratchDir(node)
+	if err != nil {
+		return nil, err
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if m := d.mounts[node]; m != nil {
+		_ = hostRemoveAll(dir)
 		return m, nil
-	}
-	dir, err := os.MkdirTemp("", "godes-vfs-")
-	if err != nil {
-		return nil, err
 	}
 	m := &Mount{
 		node:    node,
 		scratch: dir,
 		inodes:  map[uint64]*inode{},
-		live:    map[string]uint64{},
-		durable: map[string]uint64{},
+		dirs:    map[uint64]*dirNode{},
 	}
+	m.root = m.newDir(0o700)
 	d.mounts[node] = m
 	return m, nil
 }
 
-func (d *Disk) mount(node string) (*Mount, error) {
+func (d *Disk) scratchDir(node string) (string, error) {
+	if d.base == "" {
+		return os.MkdirTemp("", "godes-vfs-")
+	}
+	if node == "" || node == "." || node == ".." || strings.ContainsAny(node, `/\`) || strings.ContainsRune(node, 0) {
+		return "", fmt.Errorf("vfs: node name %q cannot name a directory", node)
+	}
+	if err := syscall.Mkdir(d.base, 0o700); err != nil && err != syscall.EEXIST {
+		return "", &fs.PathError{Op: "mkdir", Path: d.base, Err: err}
+	}
+	dir := filepath.Join(d.base, node)
+	return dir, hostMkdir(dir)
+}
+
+// Lookup returns node's mount without creating it.
+func (d *Disk) Lookup(node string) (*Mount, error) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	m := d.mounts[node]
@@ -117,13 +165,25 @@ func (d *Disk) mount(node string) (*Mount, error) {
 	return m, nil
 }
 
-// Crash cuts node's power: every inode rolls back to its durable image, inodes without a
-// durable name are dropped, and uncommitted creates, renames and unlinks are undone. Handles
-// opened before the crash are stale: File wrappers return ErrCrashed, and raw *os.File handles
-// keep the old kernel objects, which no longer belong to the mount, so callers must close them.
-// The mount refuses operations until Restart.
+// list is the mounts in node order.
+func (d *Disk) list() []*Mount {
+	d.mu.Lock()
+	mounts := make([]*Mount, 0, len(d.mounts))
+	for _, m := range d.mounts {
+		mounts = append(mounts, m)
+	}
+	d.mu.Unlock()
+	sort.Slice(mounts, func(i, j int) bool { return mounts[i].node < mounts[j].node })
+	return mounts
+}
+
+// Crash cuts node's power: every inode rolls back to its durable image, names and inodes not
+// reachable through committed names are dropped, and uncommitted creates, renames and unlinks
+// are undone. Handles opened before the crash are stale: File wrappers return ErrCrashed, and
+// raw *os.File handles keep the old kernel objects, which no longer belong to the mount, so
+// callers must close them. The mount refuses operations until Restart.
 func (d *Disk) Crash(node string) error {
-	m, err := d.mount(node)
+	m, err := d.Lookup(node)
 	if err != nil {
 		return err
 	}
@@ -133,7 +193,7 @@ func (d *Disk) Crash(node string) error {
 // Restart brings node back: the durable image is the new baseline, so its live and durable
 // images are equal and the next epoch starts empty.
 func (d *Disk) Restart(node string) error {
-	m, err := d.mount(node)
+	m, err := d.Lookup(node)
 	if err != nil {
 		return err
 	}
@@ -152,22 +212,18 @@ func (d *Disk) Close() error {
 		errs = append(errs, m.close())
 	}
 	d.mounts = map[string]*Mount{}
+	if d.base != "" {
+		errs = append(errs, hostRemoveAll(d.base))
+	}
 	return errors.Join(errs...)
 }
 
 // Digest is the SHA-256, in hex, of every mount's state: for each mount in node order and each
-// name in its live or durable namespace in path order, the live size and content hash and the
-// durable size and content hash (-1 and empty when the name is absent from that namespace).
+// name in its live or durable namespace in path order, the live and the durable entry: a file's
+// size and content hash, a directory's presence, or its absence.
 func (d *Disk) Digest() (string, error) {
-	d.mu.Lock()
-	mounts := make([]*Mount, 0, len(d.mounts))
-	for _, m := range d.mounts {
-		mounts = append(mounts, m)
-	}
-	d.mu.Unlock()
-	sort.Slice(mounts, func(i, j int) bool { return mounts[i].node < mounts[j].node })
 	h := sha256.New()
-	for _, m := range mounts {
+	for _, m := range d.list() {
 		if err := m.digest(h); err != nil {
 			return "", err
 		}
@@ -183,17 +239,33 @@ type Mount struct {
 	faults  Faults
 	down    bool
 	gen     uint64 // bumped by every crash; handles from an older gen are stale
-	nextIno uint64
+	nextID  uint64 // inode and directory numbers share one counter
 	inodes  map[uint64]*inode
-	live    map[string]uint64 // logical path -> inode
-	durable map[string]uint64 // the namespace as of the last directory syncs
+	dirs    map[uint64]*dirNode
+	root    uint64
+}
+
+// dirNode is one directory: its live entries and the entries its last SyncDir committed.
+type dirNode struct {
+	id    uint64
+	perm  fs.FileMode
+	mtime int64
+	live  map[string]dirent
+	dur   map[string]dirent
+}
+
+// dirent is one name: a file's inode number or a directory's number.
+type dirent struct {
+	dir bool
+	id  uint64
 }
 
 // Node is the mount's node name.
 func (m *Mount) Node() string { return m.node }
 
 // Dir is the host scratch directory that mirrors the live names. It is a host detail: nothing
-// derived from it enters the digest.
+// derived from it enters the digest. An installed [Interposer] routes the bubble's os calls on
+// paths under it to this mount.
 func (m *Mount) Dir() string { return m.scratch }
 
 // SetFaults installs the mount's fault hooks.
@@ -203,16 +275,32 @@ func (m *Mount) SetFaults(f Faults) {
 	m.faults = f
 }
 
-// clean maps a name to its logical path: slash separated, relative to the mount root.
+// now is the clock a modification time reads: inside a synctest bubble, the bubble's.
+func now() int64 { return time.Now().UnixNano() }
+
+func (m *Mount) newDir(perm fs.FileMode) uint64 {
+	m.nextID++
+	m.dirs[m.nextID] = &dirNode{
+		id:    m.nextID,
+		perm:  perm & fs.ModePerm,
+		mtime: now(),
+		live:  map[string]dirent{},
+		dur:   map[string]dirent{},
+	}
+	return m.nextID
+}
+
+// clean maps a name to its logical path: slash separated, relative to the mount root. The root
+// itself is refused.
 func clean(name string) (string, error) {
-	p := strings.TrimPrefix(path.Clean("/"+name), "/")
-	if p == "" {
+	p := cleanDir(name)
+	if p == "." {
 		return "", &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
 	}
 	return p, nil
 }
 
-// cleanDir is clean for a directory, where the root is ".".
+// cleanDir is clean for a name that may be the root, which is ".".
 func cleanDir(name string) string {
 	p := strings.TrimPrefix(path.Clean("/"+name), "/")
 	if p == "" {
@@ -221,6 +309,15 @@ func cleanDir(name string) string {
 	return p
 }
 
+func split(p string) []string {
+	if p == "." {
+		return nil
+	}
+	return strings.Split(p, "/")
+}
+
+func (m *Mount) host(p string) string { return filepath.Join(m.scratch, filepath.FromSlash(p)) }
+
 func (m *Mount) up() error {
 	if m.down {
 		return ErrCrashed
@@ -228,9 +325,68 @@ func (m *Mount) up() error {
 	return nil
 }
 
-// lookupOrCreate resolves name for an open with flag, creating the inode on O_CREATE. It
-// returns the inode and its logical path.
-func (m *Mount) lookupOrCreate(name string, flag int) (*inode, string, error) {
+// lookup resolves logical path p ("." is the root) in the live or the durable namespace.
+func (m *Mount) lookup(p string, durable bool) (dirent, error) {
+	cur := dirent{dir: true, id: m.root}
+	for _, c := range split(p) {
+		if !cur.dir {
+			return dirent{}, syscall.ENOTDIR
+		}
+		names := m.dirs[cur.id].live
+		if durable {
+			names = m.dirs[cur.id].dur
+		}
+		e, ok := names[c]
+		if !ok {
+			return dirent{}, syscall.ENOENT
+		}
+		cur = e
+	}
+	return cur, nil
+}
+
+// parent resolves p's parent directory in the live namespace and returns it with p's last
+// element.
+func (m *Mount) parent(p string) (*dirNode, string, error) {
+	e, err := m.lookup(path.Dir(p), false)
+	if err != nil {
+		return nil, "", err
+	}
+	if !e.dir {
+		return nil, "", syscall.ENOTDIR
+	}
+	return m.dirs[e.id], path.Base(p), nil
+}
+
+// implicitParents creates p's missing ancestors for the direct API, whose directories are
+// implicit: each one is committed at once, so it is in both namespaces.
+func (m *Mount) implicitParents(p string) error {
+	cur := m.dirs[m.root]
+	at := "."
+	for _, c := range split(path.Dir(p)) {
+		at = path.Join(at, c)
+		if e, ok := cur.live[c]; ok {
+			if !e.dir {
+				return syscall.ENOTDIR
+			}
+			cur = m.dirs[e.id]
+			continue
+		}
+		id := m.newDir(0o700)
+		cur.live[c] = dirent{dir: true, id: id}
+		cur.dur[c] = dirent{dir: true, id: id}
+		if err := hostMkdir(m.host(at)); err != nil {
+			return err
+		}
+		cur = m.dirs[id]
+	}
+	return nil
+}
+
+// lookupOrCreate resolves name for an open with flag, creating the inode on O_CREATE. implicit
+// creates missing parent directories (the direct API); without it a missing parent is ENOENT,
+// as open(2) reports. It returns the inode and its logical path.
+func (m *Mount) lookupOrCreate(name string, flag int, perm fs.FileMode, implicit bool) (*inode, string, error) {
 	p, err := clean(name)
 	if err != nil {
 		return nil, "", err
@@ -238,43 +394,58 @@ func (m *Mount) lookupOrCreate(name string, flag int) (*inode, string, error) {
 	if err := m.up(); err != nil {
 		return nil, "", err
 	}
-	if ino, ok := m.live[p]; ok {
-		if flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL {
-			return nil, "", &fs.PathError{Op: "open", Path: p, Err: fs.ErrExist}
+	e, err := m.lookup(p, false)
+	if err == nil {
+		if e.dir {
+			return nil, "", &fs.PathError{Op: "open", Path: p, Err: syscall.EISDIR}
 		}
-		n := m.inodes[ino]
+		if flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL {
+			return nil, "", &fs.PathError{Op: "open", Path: p, Err: syscall.EEXIST}
+		}
+		n := m.inodes[e.id]
 		if flag&os.O_TRUNC != 0 {
 			if err := n.truncate(0); err != nil {
 				return nil, "", err
 			}
+			n.mtime = now()
 		}
 		return n, p, nil
 	}
-	if flag&os.O_CREATE == 0 {
-		return nil, "", &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+	if !errors.Is(err, syscall.ENOENT) || flag&os.O_CREATE == 0 {
+		return nil, "", &fs.PathError{Op: "open", Path: p, Err: err}
+	}
+	if implicit {
+		if err := m.implicitParents(p); err != nil {
+			return nil, "", &fs.PathError{Op: "open", Path: p, Err: err}
+		}
+	}
+	dir, base, err := m.parent(p)
+	if err != nil {
+		return nil, "", &fs.PathError{Op: "open", Path: p, Err: err}
 	}
 	kf, err := newKernelFile(m.scratch)
 	if err != nil {
 		return nil, "", err
 	}
-	m.nextIno++
-	n := &inode{ino: m.nextIno, f: kf}
+	m.nextID++
+	n := &inode{ino: m.nextID, f: kf, perm: perm & fs.ModePerm, mtime: now()}
 	m.inodes[n.ino] = n
-	m.live[p] = n.ino
-	if err := m.mirrorLink(p, n); err != nil {
+	dir.live[base] = dirent{id: n.ino}
+	dir.mtime = n.mtime
+	if err := hostSymlink(procPath(n.f), m.host(p)); err != nil {
 		return nil, "", err
 	}
 	return n, p, nil
 }
 
 // OpenFile opens name as a raw *os.File, with os.OpenFile's flags (O_CREATE, O_EXCL, O_TRUNC,
-// O_APPEND and the access mode; perm is ignored). Writes through it bypass the package, so the
-// inode switches to snapshot journaling and the caller reports each fsync with Sync. Its
-// signature matches bbolt's Options.OpenFile.
-func (m *Mount) OpenFile(name string, flag int, _ os.FileMode) (*os.File, error) {
+// O_APPEND and the access mode). Writes through it bypass the package, so the inode switches to
+// snapshot journaling and the caller reports each fsync with Sync. Its signature matches bbolt's
+// Options.OpenFile.
+func (m *Mount) OpenFile(name string, flag int, perm os.FileMode) (*os.File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	n, p, err := m.lookupOrCreate(name, flag)
+	n, p, err := m.lookupOrCreate(name, flag, perm, true)
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +460,7 @@ func (m *Mount) OpenFile(name string, flag int, _ os.FileMode) (*os.File, error)
 func (m *Mount) Open(name string, flag int) (*File, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	n, p, err := m.lookupOrCreate(name, flag)
+	n, p, err := m.lookupOrCreate(name, flag, 0o600, true)
 	if err != nil {
 		return nil, err
 	}
@@ -299,6 +470,31 @@ func (m *Mount) Open(name string, flag int) (*File, error) {
 		return nil, err
 	}
 	return &File{m: m, n: n, f: osf, gen: m.gen, append: flag&os.O_APPEND != 0, acc: acc}, nil
+}
+
+// Mkdir creates the directory name. Like mkdir(2) its parent must exist, and the new name is
+// durable only once SyncDir commits the parent.
+func (m *Mount) Mkdir(name string, perm fs.FileMode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	p, err := clean(name)
+	if err != nil {
+		return err
+	}
+	if err := m.up(); err != nil {
+		return err
+	}
+	if _, err := m.lookup(p, false); err == nil {
+		return &fs.PathError{Op: "mkdir", Path: p, Err: syscall.EEXIST}
+	}
+	dir, base, err := m.parent(p)
+	if err != nil {
+		return &fs.PathError{Op: "mkdir", Path: p, Err: err}
+	}
+	id := m.newDir(perm)
+	dir.live[base] = dirent{dir: true, id: id}
+	dir.mtime = m.dirs[id].mtime
+	return hostMkdir(m.host(p))
 }
 
 // Sync commits name's data to its durable image, as fsync on a handle to it would. It is how a
@@ -313,11 +509,14 @@ func (m *Mount) Sync(name string) error {
 	if err := m.up(); err != nil {
 		return err
 	}
-	ino, ok := m.live[p]
-	if !ok {
-		return &fs.PathError{Op: "sync", Path: p, Err: fs.ErrNotExist}
+	e, err := m.lookup(p, false)
+	if err == nil && e.dir {
+		err = syscall.EISDIR
 	}
-	return m.syncInode(m.inodes[ino], p)
+	if err != nil {
+		return &fs.PathError{Op: "sync", Path: p, Err: err}
+	}
+	return m.syncInode(m.inodes[e.id], p)
 }
 
 func (m *Mount) syncInode(n *inode, p string) error {
@@ -327,38 +526,44 @@ func (m *Mount) syncInode(n *inode, p string) error {
 	return n.sync(p, m.faults.Tear)
 }
 
-// SyncDir commits the names directly inside dir ("." or "" is the root): each create, rename
-// and unlink there since the last SyncDir of dir becomes durable.
+// SyncDir commits the names directly inside dir ("." or "" is the root): each create, mkdir,
+// rename and unlink there since the last SyncDir of dir becomes durable.
 func (m *Mount) SyncDir(dir string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if err := m.up(); err != nil {
 		return err
 	}
-	d := cleanDir(dir)
+	return m.syncDir(cleanDir(dir))
+}
+
+func (m *Mount) syncDir(d string) error {
 	if m.faults.LoseSync != nil && m.faults.LoseSync(d) {
 		return nil
 	}
-	for p := range m.durable {
-		if path.Dir(p) == d {
-			if _, ok := m.live[p]; !ok {
-				delete(m.durable, p)
-			}
-		}
+	e, err := m.lookup(d, false)
+	if err == nil && !e.dir {
+		err = syscall.ENOTDIR
 	}
-	for p, ino := range m.live {
-		if path.Dir(p) == d {
-			m.durable[p] = ino
-		}
+	if err != nil {
+		return &fs.PathError{Op: "syncdir", Path: d, Err: err}
 	}
+	dn := m.dirs[e.id]
+	dn.dur = maps.Clone(dn.live)
 	return nil
 }
 
-// Rename moves oldname to newname, replacing newname if it exists. Like rename(2) it is
-// durable only once SyncDir commits both parents.
+// Rename moves oldname to newname, replacing newname if it exists, with rename(2)'s rules: a
+// directory replaces only an empty directory, a file only a file, and a directory cannot move
+// below itself. Moving a directory moves everything in it. Like rename(2) it is durable only
+// once SyncDir commits both parents. A missing parent of newname is created implicitly.
 func (m *Mount) Rename(oldname, newname string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.rename(oldname, newname, true)
+}
+
+func (m *Mount) rename(oldname, newname string, implicit bool) error {
 	op, err := clean(oldname)
 	if err != nil {
 		return err
@@ -370,20 +575,49 @@ func (m *Mount) Rename(oldname, newname string) error {
 	if err := m.up(); err != nil {
 		return err
 	}
-	ino, ok := m.live[op]
-	if !ok {
-		return &os.LinkError{Op: "rename", Old: op, New: np, Err: fs.ErrNotExist}
+	fail := func(err error) error { return &os.LinkError{Op: "rename", Old: op, New: np, Err: err} }
+	oe, err := m.lookup(op, false)
+	if err != nil {
+		return fail(err)
 	}
 	if op == np {
 		return nil
 	}
-	delete(m.live, op)
-	m.live[np] = ino
-	return m.mirrorRename(op, np)
+	if oe.dir && strings.HasPrefix(np+"/", op+"/") {
+		return fail(syscall.EINVAL)
+	}
+	if implicit {
+		if err := m.implicitParents(np); err != nil {
+			return fail(err)
+		}
+	}
+	od, ob, err := m.parent(op)
+	if err != nil {
+		return fail(err)
+	}
+	nd, nb, err := m.parent(np)
+	if err != nil {
+		return fail(err)
+	}
+	if ne, err := m.lookup(np, false); err == nil {
+		switch {
+		case oe.dir && !ne.dir:
+			return fail(syscall.ENOTDIR)
+		case !oe.dir && ne.dir:
+			return fail(syscall.EISDIR)
+		case oe.dir && len(m.dirs[ne.id].live) > 0:
+			return fail(syscall.ENOTEMPTY)
+		}
+	}
+	delete(od.live, ob)
+	nd.live[nb] = oe
+	t := now()
+	od.mtime, nd.mtime = t, t
+	return hostRename(m.host(op), m.host(np))
 }
 
-// Remove unlinks name. Open handles keep the inode; it is durable as unlinked only once SyncDir
-// commits its parent.
+// Remove unlinks name, a file or an empty directory. Open handles keep the inode; it is durable
+// as unlinked only once SyncDir commits its parent.
 func (m *Mount) Remove(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -394,41 +628,147 @@ func (m *Mount) Remove(name string) error {
 	if err := m.up(); err != nil {
 		return err
 	}
-	if _, ok := m.live[p]; !ok {
-		return &fs.PathError{Op: "remove", Path: p, Err: fs.ErrNotExist}
+	e, err := m.lookup(p, false)
+	if err != nil {
+		return &fs.PathError{Op: "remove", Path: p, Err: err}
 	}
-	delete(m.live, p)
-	return os.Remove(filepath.Join(m.scratch, filepath.FromSlash(p)))
+	if e.dir && len(m.dirs[e.id].live) > 0 {
+		return &fs.PathError{Op: "remove", Path: p, Err: syscall.ENOTEMPTY}
+	}
+	dir, base, _ := m.parent(p)
+	delete(dir.live, base)
+	dir.mtime = now()
+	if e.dir {
+		return hostRmdir(m.host(p))
+	}
+	return hostUnlink(m.host(p))
 }
 
-// FileInfo is the virtual view of one file.
+// RemoveAll removes name and, for a directory, everything below it, as os.RemoveAll does. A
+// missing name is not an error; the root is emptied rather than removed. Like Remove it is
+// durable only once SyncDir commits the parent.
+func (m *Mount) RemoveAll(name string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	if p == "." {
+		root := m.dirs[m.root]
+		for c := range root.live {
+			delete(root.live, c)
+			if err := hostRemoveAll(m.host(c)); err != nil {
+				return err
+			}
+		}
+		root.mtime = now()
+		return nil
+	}
+	if _, err := m.lookup(p, false); err != nil {
+		if errors.Is(err, syscall.ENOENT) {
+			return nil
+		}
+		return &fs.PathError{Op: "removeall", Path: p, Err: err}
+	}
+	dir, base, _ := m.parent(p)
+	delete(dir.live, base)
+	dir.mtime = now()
+	return hostRemoveAll(m.host(p))
+}
+
+// Chtimes sets name's modification time. A zero mtime leaves it unchanged, as os.Chtimes does;
+// access times are not kept.
+func (m *Mount) Chtimes(name string, mtime time.Time) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	e, err := m.lookup(p, false)
+	if err != nil {
+		return &fs.PathError{Op: "chtimes", Path: p, Err: err}
+	}
+	if mtime.IsZero() {
+		return nil
+	}
+	if e.dir {
+		m.dirs[e.id].mtime = mtime.UnixNano()
+	} else {
+		m.inodes[e.id].mtime = mtime.UnixNano()
+	}
+	return nil
+}
+
+// FileInfo is the virtual view of one file or directory.
 type FileInfo struct {
-	Path        string // logical path
-	Size        int64  // live size
-	DurableSize int64  // size of the durable image
+	Path        string      // logical path
+	Size        int64       // live size; 0 for a directory
+	DurableSize int64       // size of the durable image; 0 for a directory
+	Dir         bool        // a directory
+	Mode        fs.FileMode // permission bits, plus fs.ModeDir for a directory
+	ModTime     time.Time   // the clock reading of the last change
+	ino         uint64
 }
 
-// Stat reports name's virtual size and durable size.
+// Stat reports name's virtual size, durable size, mode and modification time. "." is the root.
 func (m *Mount) Stat(name string) (FileInfo, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	p, err := clean(name)
-	if err != nil {
-		return FileInfo{}, err
-	}
 	if err := m.up(); err != nil {
 		return FileInfo{}, err
 	}
-	ino, ok := m.live[p]
-	if !ok {
-		return FileInfo{}, &fs.PathError{Op: "stat", Path: p, Err: fs.ErrNotExist}
+	return m.stat(cleanDir(name))
+}
+
+func (m *Mount) stat(p string) (FileInfo, error) {
+	e, err := m.lookup(p, false)
+	if err != nil {
+		return FileInfo{}, &fs.PathError{Op: "stat", Path: p, Err: err}
 	}
-	n := m.inodes[ino]
+	if e.dir {
+		d := m.dirs[e.id]
+		return FileInfo{Path: p, Dir: true, Mode: fs.ModeDir | d.perm, ModTime: time.Unix(0, d.mtime), ino: d.id}, nil
+	}
+	return m.statInode(p, m.inodes[e.id])
+}
+
+func (m *Mount) statInode(p string, n *inode) (FileInfo, error) {
 	size, err := n.size()
 	if err != nil {
 		return FileInfo{}, err
 	}
-	return FileInfo{Path: p, Size: size, DurableSize: n.durableSize()}, nil
+	return FileInfo{Path: p, Size: size, DurableSize: n.durableSize(), Mode: n.perm,
+		ModTime: time.Unix(0, n.mtime), ino: n.ino}, nil
+}
+
+// tree is every name reachable from the root through one namespace, by logical path. A
+// directory reached twice (committed names from different epochs can form a loop) is walked
+// once.
+func (m *Mount) tree(durable bool) map[string]dirent {
+	out := map[string]dirent{}
+	seen := map[uint64]bool{}
+	var walk func(id uint64, at string)
+	walk = func(id uint64, at string) {
+		if seen[id] {
+			return
+		}
+		seen[id] = true
+		names := m.dirs[id].live
+		if durable {
+			names = m.dirs[id].dur
+		}
+		for c, e := range names {
+			p := path.Join(at, c)
+			out[p] = e
+			if e.dir {
+				walk(e.id, p)
+			}
+		}
+	}
+	walk(m.root, ".")
+	return out
 }
 
 // crash rolls the mount back to its durable namespace and images on fresh kernel objects.
@@ -437,19 +777,27 @@ func (m *Mount) crash() error {
 	defer m.mu.Unlock()
 	m.gen++
 	m.down = true
+	keepDirs := map[uint64]bool{m.root: true}
 	images := map[uint64][]byte{}
-	for _, ino := range m.durable {
-		if _, ok := images[ino]; ok {
+	for _, e := range m.tree(true) {
+		if e.dir {
+			keepDirs[e.id] = true
 			continue
 		}
-		img, err := m.inodes[ino].durableImage()
+		if _, ok := images[e.id]; ok {
+			continue
+		}
+		img, err := m.inodes[e.id].durableImage()
 		if err != nil {
 			return err
 		}
-		images[ino] = img
+		images[e.id] = img
 	}
 	var errs []error
-	for _, n := range m.inodes {
+	mtimes := map[uint64]int64{}
+	perms := map[uint64]fs.FileMode{}
+	for ino, n := range m.inodes {
+		mtimes[ino], perms[ino] = n.durMtime, n.perm
 		errs = append(errs, n.f.Close())
 	}
 	m.inodes = map[uint64]*inode{}
@@ -458,14 +806,18 @@ func (m *Mount) crash() error {
 		if err != nil {
 			return err
 		}
-		if _, err := kf.WriteAt(img, 0); err != nil {
+		if err := fdWriteAt(int(kf.Fd()), img, 0); err != nil {
 			return err
 		}
-		m.inodes[ino] = &inode{ino: ino, f: kf, durSize: int64(len(img))}
+		m.inodes[ino] = &inode{ino: ino, f: kf, durSize: int64(len(img)), perm: perms[ino],
+			mtime: mtimes[ino], durMtime: mtimes[ino]}
 	}
-	m.live = map[string]uint64{}
-	for p, ino := range m.durable {
-		m.live[p] = ino
+	for id, d := range m.dirs {
+		if !keepDirs[id] {
+			delete(m.dirs, id)
+			continue
+		}
+		d.live = maps.Clone(d.dur)
 	}
 	errs = append(errs, m.rebuildMirror())
 	return errors.Join(errs...)
@@ -481,47 +833,61 @@ func (m *Mount) close() error {
 	m.inodes = map[uint64]*inode{}
 	m.down = true
 	m.gen++
-	errs = append(errs, os.RemoveAll(m.scratch))
+	errs = append(errs, hostRemoveAll(m.scratch))
 	return errors.Join(errs...)
 }
 
 func (m *Mount) digest(h interface{ Write([]byte) (int, error) }) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	names := map[string]bool{}
-	for p := range m.live {
-		names[p] = true
+	live, dur := m.tree(false), m.tree(true)
+	names := make([]string, 0, len(live)+len(dur))
+	for p := range live {
+		names = append(names, p)
 	}
-	for p := range m.durable {
-		names[p] = true
-	}
-	sorted := make([]string, 0, len(names))
-	for p := range names {
-		sorted = append(sorted, p)
-	}
-	sort.Strings(sorted)
-	for _, p := range sorted {
-		liveSize, liveSum := int64(-1), ""
-		if ino, ok := m.live[p]; ok {
-			b, err := m.inodes[ino].readAll()
-			if err != nil {
-				return err
-			}
-			liveSize, liveSum = int64(len(b)), sum(b)
+	for p := range dur {
+		if _, ok := live[p]; !ok {
+			names = append(names, p)
 		}
-		durSize, durSum := int64(-1), ""
-		if ino, ok := m.durable[p]; ok {
-			b, err := m.inodes[ino].durableImage()
-			if err != nil {
-				return err
-			}
-			durSize, durSum = int64(len(b)), sum(b)
+	}
+	sort.Strings(names)
+	for _, p := range names {
+		l, err := m.entryDigest(live, p, false)
+		if err != nil {
+			return err
 		}
-		if _, err := fmt.Fprintf(h, "%q %q %d %s %d %s\n", m.node, p, liveSize, liveSum, durSize, durSum); err != nil {
+		d, err := m.entryDigest(dur, p, true)
+		if err != nil {
+			return err
+		}
+		if _, err := fmt.Fprintf(h, "%q %q %s %s\n", m.node, p, l, d); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// entryDigest is one namespace's view of p: "dir", "<size> <sha256>" for a file's live or
+// durable bytes, or "-1 -" when p is absent there.
+func (m *Mount) entryDigest(names map[string]dirent, p string, durable bool) (string, error) {
+	e, ok := names[p]
+	switch {
+	case !ok:
+		return "-1 -", nil
+	case e.dir:
+		return "dir", nil
+	}
+	var b []byte
+	var err error
+	if durable {
+		b, err = m.inodes[e.id].durableImage()
+	} else {
+		b, err = m.inodes[e.id].readAll()
+	}
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%d %s", len(b), sum(b)), nil
 }
 
 func sum(b []byte) string {
@@ -529,39 +895,28 @@ func sum(b []byte) string {
 	return hex.EncodeToString(s[:])
 }
 
-// The scratch directory mirrors the live namespace: one symlink per name to the inode's kernel
-// object through /proc, so opening the host path reaches the live bytes.
-
-func (m *Mount) mirrorLink(p string, n *inode) error {
-	host := filepath.Join(m.scratch, filepath.FromSlash(p))
-	if err := os.MkdirAll(filepath.Dir(host), 0o700); err != nil {
-		return err
-	}
-	return os.Symlink(procPath(n.f), host)
-}
-
-func (m *Mount) mirrorRename(op, np string) error {
-	src := filepath.Join(m.scratch, filepath.FromSlash(op))
-	dst := filepath.Join(m.scratch, filepath.FromSlash(np))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o700); err != nil {
-		return err
-	}
-	return os.Rename(src, dst)
-}
-
+// rebuildMirror makes the scratch directory mirror the live namespace again after a crash:
+// directories as host directories, files as symlinks to their kernel objects through /proc.
+// O_TMPFILE inodes have no name, so the directory holds only the mirror.
 func (m *Mount) rebuildMirror() error {
-	entries, err := os.ReadDir(m.scratch)
-	if err != nil {
+	if err := hostClearDir(m.scratch); err != nil {
 		return err
 	}
-	for _, e := range entries {
-		// O_TMPFILE inodes have no name, so the directory holds only the mirror.
-		if err := os.RemoveAll(filepath.Join(m.scratch, e.Name())); err != nil {
-			return err
-		}
+	live := m.tree(false)
+	names := make([]string, 0, len(live))
+	for p := range live {
+		names = append(names, p)
 	}
-	for p, ino := range m.live {
-		if err := m.mirrorLink(p, m.inodes[ino]); err != nil {
+	sort.Strings(names) // a parent sorts before its children
+	for _, p := range names {
+		e := live[p]
+		var err error
+		if e.dir {
+			err = hostMkdir(m.host(p))
+		} else {
+			err = hostSymlink(procPath(m.inodes[e.id].f), m.host(p))
+		}
+		if err != nil {
 			return err
 		}
 	}

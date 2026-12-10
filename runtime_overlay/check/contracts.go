@@ -492,6 +492,81 @@ var recipeInventory = []recipeContract{
 		Behaviour: "Inside a bubble Clearenv empties only the calling goroutine's node environment; the host environment and other nodes keep their variables.",
 		Tests:     []string{"TestContractSyscallEnvClear"},
 	},
+	{
+		Recipe:    "hooks/os/file.hook:13",
+		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass.",
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode"},
+	},
+	{
+		Recipe:    "hooks/os/file.hook:17",
+		Behaviour: "Mkdir (and MkdirAll and MkdirTemp through it) creates the directory on the node's mount, durable once its parent is fsynced.",
+		Tests:     []string{"TestContractVFSMkdir", "TestContractVFSDirSync"},
+	},
+	{
+		Recipe:    "hooks/os/file.hook:24",
+		Behaviour: "Rename moves a file or directory on the node's mount, durable once both parents are fsynced.",
+		Tests:     []string{"TestContractVFSRename"},
+	},
+	{
+		Recipe:    "hooks/os/file_posix.hook:5",
+		Behaviour: "Chtimes sets the modification time the node's mount reports.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/os/file_unix.hook:5",
+		Behaviour: "Remove unlinks a file or empty directory on the node's mount.",
+		Tests:     []string{"TestContractVFSRemove"},
+	},
+	{
+		Recipe:    "hooks/os/path.hook:5",
+		Behaviour: "RemoveAll removes a tree on the node's mount.",
+		Tests:     []string{"TestContractVFSRemoveAll"},
+	},
+	{
+		Recipe:    "hooks/os/stat.hook:5",
+		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode"},
+	},
+	{
+		Recipe:    "hooks/os/stat.hook:9",
+		Behaviour: "Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/internal/poll/fd_posix.hook:4",
+		Behaviour: "Ftruncate on a mounted descriptor journals the removed tail, so a crash before the next sync restores it.",
+		Tests:     []string{"TestContractVFSTruncateJournal"},
+	},
+	{
+		Recipe:    "hooks/internal/poll/fd_unix.hook:13",
+		Behaviour: "Write on a mounted descriptor journals the bytes it overwrites (and applies a torn-write fault), so a crash before the next sync restores them.",
+		Tests:     []string{"TestContractVFSWriteJournal"},
+	},
+	{
+		Recipe:    "hooks/internal/poll/fd_unix.hook:17",
+		Behaviour: "Pwrite on a mounted descriptor journals the bytes it overwrites, so a crash before the next sync restores them.",
+		Tests:     []string{"TestContractVFSPwriteJournal"},
+	},
+	{
+		Recipe:    "hooks/internal/poll/fd_unix.hook:21",
+		Behaviour: "Fstat ((*os.File).Stat) on a mounted descriptor reports the mount's size, mode and mtime.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses"},
+	},
+	{
+		Recipe:    "hooks/internal/poll/fd_unix.hook:25",
+		Behaviour: "Closing a mounted descriptor forgets it before its number can be reused, so a later host file on that number is not routed.",
+		Tests:     []string{"TestContractVFSClose"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:43",
+		Behaviour: "Fdatasync on a mounted descriptor commits the file's data in the mount, so a crash keeps it.",
+		Tests:     []string{"TestContractVFSFdatasync"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:50",
+		Behaviour: "Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced.",
+		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync"},
+	},
 }
 
 // stockContractTests are compiled without the overlay (no dstseed tag). Every

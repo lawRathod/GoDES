@@ -1,0 +1,26 @@
+# internal/poll/fd_unix.go
+#
+# The descriptor half of the simulated disk. Each hook asks the runtime whether the descriptor is
+# one the vfs interposer opened (a table load); an unmarked descriptor goes straight on.
+#
+# Write and Pwrite journal the bytes they are about to overwrite, so a crash can restore the
+# durable image: these are the two entry points every os.File write reaches. handled is true only
+# when the mount wrote itself (a torn write) or failed.
+#
+# Fstat backs (*os.File).Stat: the mount's size, mode and mtime, not the memfd's.
+# destroy is where every close of an os.File ends: the mark is dropped before the number is free
+# for reuse.
+@@ after	func (fd *FD) Write(p []byte) (int, error) {
+	if n, ok, err := dstVFSWrite(dstVFSOpWrite, fd.Sysfd, -1, p); ok {
+		return n, err
+	}
+@@ after	func (fd *FD) Pwrite(p []byte, off int64) (int, error) {
+	if n, ok, err := dstVFSWrite(dstVFSOpPwrite, fd.Sysfd, off, p); ok {
+		return n, err
+	}
+@@ after	func (fd *FD) Fstat(s *syscall.Stat_t) error {
+	if ok, err := dstVFSFstat(fd.Sysfd, s); ok {
+		return err
+	}
+@@ before		err := fd.SysFile.destroy(fd.Sysfd)
+	dstVFSClose(fd.Sysfd)

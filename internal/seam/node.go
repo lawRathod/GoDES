@@ -211,15 +211,18 @@ func NodeIndex() uint32 { return currentNode() }
 
 // NodeName is the name registered for the calling goroutine's node, or "" for
 // the unlabelled harness.
-func NodeName() string {
-	i := NodeIndex()
-	if i == 0 {
+func NodeName() string { return NodeNameAt(NodeIndex()) }
+
+// NodeNameAt is the name registered at index, or "" for index 0 (the unlabelled harness) and for
+// an index no node holds.
+func NodeNameAt(index uint32) string {
+	if index == 0 {
 		return ""
 	}
 	nodeTable.mu.Lock()
 	defer nodeTable.mu.Unlock()
-	if int(i) <= len(nodeTable.names) {
-		return nodeTable.names[i-1]
+	if int(index) <= len(nodeTable.names) {
+		return nodeTable.names[index-1]
 	}
 	return ""
 }

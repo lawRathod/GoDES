@@ -1,10 +1,14 @@
+//go:build dstseam
+
 package etcd
 
 import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -12,25 +16,95 @@ import (
 	"github.com/lawRathod/GoDES/vfs"
 )
 
-// bbolt on the simulated disk. bbolt needs a concrete *os.File (it mmaps it and calls fdatasync
-// on its descriptor), so the file comes from Mount.OpenFile and is journaled by snapshot; the
-// test reports each committed transaction's fdatasyncs with Mount.Sync, as the 4B interposer
-// will. Expectations come from bbolt's documented commit protocol (tx.go: write the dirty pages,
-// fdatasync, write the meta page into slot txid%2, fdatasync) and its recovery rule (db.go: of
-// the two meta pages, use the highest txid that passes Validate, which checks magic, version
-// and checksum).
+// bbolt on the simulated disk, through the overlay's interposer. bbolt opens its file with
+// os.OpenFile, writes pages with pwrite and syncs with syscall.Fdatasync, exactly as it does on a
+// host disk: nothing here reports a sync to the mount by hand. Expectations come from bbolt's
+// documented commit protocol (tx.go: write the dirty pages, fdatasync, write the meta page into
+// slot txid%2, fdatasync) and its recovery rule (db.go: of the two meta pages, use the highest
+// txid that passes Validate, which checks magic, version and checksum).
+//
+// The file needs the overlay: run it with
+//
+//	go tool godes bench etcd -- -run '^TestBolt'
 
 const boltPath = "member/snap/db"
 
 var boltBucket = []byte("kv")
 
-func openBolt(t *testing.T, m *vfs.Mount) *bolt.DB {
+// boltNode is one node's disk with the interposer installed and bbolt open on it.
+type boltNode struct {
+	d  *vfs.Disk
+	m  *vfs.Mount
+	db *bolt.DB
+}
+
+// withBolt runs fn in a bubble on node n1 with a fresh database on its mount: k1 committed by
+// bbolt's own fdatasync, and its directories committed by fsyncing them through os.
+func withBolt(t *testing.T, fn func(t *testing.T, n *boltNode)) {
 	t.Helper()
-	db, err := bolt.Open(boltPath, 0o600, &bolt.Options{OpenFile: m.OpenFile, Timeout: time.Second})
+	base := filepath.Join(t.TempDir(), "disk")
+	synctest.Test(t, func(t *testing.T) {
+		d := vfs.NewAt(base)
+		defer d.Close()
+		ip, err := vfs.Install(d, func(uint32) string { return "n1" })
+		if err != nil {
+			t.Fatalf("vfs.Install: %v", err)
+		}
+		defer ip.Uninstall()
+		m, err := d.Mount("n1")
+		if err != nil {
+			t.Fatal(err)
+		}
+		dir := filepath.Join(m.Dir(), filepath.Dir(boltPath))
+		if err := os.MkdirAll(dir, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		n := &boltNode{d: d, m: m}
+		n.open(t)
+		put(t, n.db, "k1")
+		for _, p := range []string{m.Dir(), filepath.Dir(dir), dir} {
+			syncDir(t, p)
+		}
+		fn(t, n)
+		_ = n.db.Close()
+	})
+}
+
+func syncDir(t *testing.T, dir string) {
+	t.Helper()
+	f, err := os.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := f.Sync(); err != nil {
+		t.Fatalf("fsync %s: %v", dir, err)
+	}
+}
+
+func (n *boltNode) open(t *testing.T) {
+	t.Helper()
+	db, err := bolt.Open(filepath.Join(n.m.Dir(), boltPath), 0o600, &bolt.Options{Timeout: time.Second})
 	if err != nil {
 		t.Fatalf("bolt.Open: %v", err)
 	}
-	return db
+	n.db = db
+}
+
+// crashAndReopen cuts power with the database still open (bbolt's Close writes nothing, so
+// closing the stale handle afterwards only releases its mapping and descriptor), restarts the
+// node, clears the faults and reopens the database.
+func (n *boltNode) crashAndReopen(t *testing.T) {
+	t.Helper()
+	if err := n.d.Crash("n1"); err != nil {
+		t.Fatal(err)
+	}
+	_ = n.db.Close()
+	if err := n.d.Restart("n1"); err != nil {
+		t.Fatal(err)
+	}
+	n.m.SetFaults(vfs.Faults{})
+	n.open(t)
 }
 
 // put commits key in one transaction and returns its txid.
@@ -83,125 +157,86 @@ func currentTxid(t *testing.T, db *bolt.DB) uint64 {
 	return uint64(id)
 }
 
-// newBoltNode opens a fresh database on node n1, commits k1 with its sync reported and its
-// name committed, and returns the open database.
-func newBoltNode(t *testing.T) (*vfs.Disk, *vfs.Mount, *bolt.DB) {
-	t.Helper()
-	d := vfs.New()
-	t.Cleanup(func() { _ = d.Close() })
-	m, err := d.Mount("n1")
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := openBolt(t, m)
-	put(t, db, "k1")
-	if err := m.Sync(boltPath); err != nil {
-		t.Fatal(err)
-	}
-	if err := m.SyncDir("member/snap"); err != nil {
-		t.Fatal(err)
-	}
-	return d, m, db
-}
-
-// crashAndReopen cuts power with db still open (bbolt's Close writes nothing, so closing the
-// stale handle afterwards only releases its mapping and descriptor), restarts the node and
-// reopens the database.
-func crashAndReopen(t *testing.T, d *vfs.Disk, m *vfs.Mount, db *bolt.DB) *bolt.DB {
-	t.Helper()
-	if err := d.Crash("n1"); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	if err := d.Restart("n1"); err != nil {
-		t.Fatal(err)
-	}
-	m.SetFaults(vfs.Faults{})
-	return openBolt(t, m)
-}
-
-// A transaction whose fdatasync is lost is gone after a crash; the one before it survives and
-// the database stays writable. The control reports the same sync and keeps k2.
+// A transaction whose fdatasyncs are lost is gone after a crash; the one before it survives and
+// the database stays writable. The control loses nothing and keeps k2.
 func TestBoltLostSyncDropsTheTransaction(t *testing.T) {
 	for _, lose := range []bool{true, false} {
-		d, m, db := newBoltNode(t)
-		m.SetFaults(vfs.Faults{LoseSync: func(p string) bool { return lose && p == boltPath }})
-		put(t, db, "k2")
-		if err := m.Sync(boltPath); err != nil {
-			t.Fatal(err)
-		}
-		db = crashAndReopen(t, d, m, db)
-		got := present(t, db, "k1", "k2")
-		if !got["k1"] || got["k2"] == lose {
-			t.Fatalf("lose=%v: after crash k1=%v k2=%v, want k1=true k2=%v", lose, got["k1"], got["k2"], !lose)
-		}
-		put(t, db, "k3")
-		if got := present(t, db, "k3"); !got["k3"] {
-			t.Fatalf("lose=%v: k3 not written after recovery", lose)
-		}
-		_ = db.Close()
+		withBolt(t, func(t *testing.T, n *boltNode) {
+			n.m.SetFaults(vfs.Faults{LoseSync: func(p string) bool { return lose && p == boltPath }})
+			put(t, n.db, "k2")
+			n.crashAndReopen(t)
+			got := present(t, n.db, "k1", "k2")
+			if !got["k1"] || got["k2"] == lose {
+				t.Fatalf("lose=%v: after crash k1=%v k2=%v, want k1=true k2=%v", lose, got["k1"], got["k2"], !lose)
+			}
+			put(t, n.db, "k3")
+			if got := present(t, n.db, "k3"); !got["k3"] {
+				t.Fatalf("lose=%v: k3 not written after recovery", lose)
+			}
+		})
 	}
 }
 
 // A torn meta-page write: the data pages commit, but only the meta page's prefix through txid
-// reaches the disk, so its checksum is stale. bbolt rejects that meta page, opens on the other
-// (one txid older), and the transaction is lost.
+// reaches the disk, so its checksum is stale. bbolt's own fdatasync commits the torn page; after
+// a crash bbolt rejects that meta page, opens on the other (one txid older), and the transaction
+// is lost.
 func TestBoltTornMetaPageFallsBackToTheOlderMeta(t *testing.T) {
-	d, m, db := newBoltNode(t)
-	pageSize := int64(db.Info().PageSize)
-	k2txid := put(t, db, "k2")
-	slot := int64(k2txid%2) * pageSize
-	// Page header (16 bytes) then meta: magic, version, pageSize, flags (4 each), root bucket
-	// (16), freelist, pgid, txid (8 each), checksum (8). Keep through txid, drop the checksum.
-	const pageHeader, txidEnd = 16, 16 + 56
-	torn := false
-	m.SetFaults(vfs.Faults{Tear: func(p string, off int64, n int) int {
-		if p == boltPath && off <= slot && slot < off+int64(n) {
-			torn = true
-			return int(slot-off) + txidEnd
+	withBolt(t, func(t *testing.T, n *boltNode) {
+		pageSize := int64(n.db.Info().PageSize)
+		k2txid := currentTxid(t, n.db) + 1
+		slot := int64(k2txid%2) * pageSize
+		// Page header (16 bytes) then meta: magic, version, pageSize, flags (4 each), root bucket
+		// (16), freelist, pgid, txid (8 each), checksum (8). Keep through txid, drop the checksum.
+		const pageHeader, txidEnd = 16, 16 + 56
+		torn := false
+		n.m.SetFaults(vfs.Faults{Tear: func(p string, off int64, size int) int {
+			if p == boltPath && off == slot {
+				torn = true
+				return txidEnd
+			}
+			return -1
+		}})
+		if got := put(t, n.db, "k2"); got != k2txid {
+			t.Fatalf("k2 committed as txid %d, want %d", got, k2txid)
 		}
-		return -1
-	}})
-	if err := m.Sync(boltPath); err != nil {
-		t.Fatal(err)
-	}
-	if !torn {
-		t.Fatalf("no dirty extent covered meta slot %d", slot)
-	}
+		if !torn {
+			t.Fatalf("no write reached meta slot %d", slot)
+		}
 
-	if err := d.Crash("n1"); err != nil {
-		t.Fatal(err)
-	}
-	_ = db.Close()
-	if err := d.Restart("n1"); err != nil {
-		t.Fatal(err)
-	}
-	// The durable meta slot holds the new txid with the old checksum: the tear landed.
-	f, err := m.Open(boltPath, os.O_RDONLY)
-	if err != nil {
-		t.Fatal(err)
-	}
-	buf := make([]byte, 8)
-	if _, err := f.ReadAt(buf, slot+pageHeader+48); err != nil {
-		t.Fatal(err)
-	}
-	_ = f.Close()
-	if got := binary.LittleEndian.Uint64(buf); got != k2txid {
-		t.Fatalf("torn meta slot txid %d, want %d", got, k2txid)
-	}
+		if err := n.d.Crash("n1"); err != nil {
+			t.Fatal(err)
+		}
+		_ = n.db.Close()
+		if err := n.d.Restart("n1"); err != nil {
+			t.Fatal(err)
+		}
+		n.m.SetFaults(vfs.Faults{})
+		// The durable meta slot holds the new txid with the old checksum: the tear landed.
+		f, err := os.Open(filepath.Join(n.m.Dir(), boltPath))
+		if err != nil {
+			t.Fatal(err)
+		}
+		buf := make([]byte, 8)
+		if _, err := f.ReadAt(buf, slot+pageHeader+48); err != nil {
+			t.Fatal(err)
+		}
+		_ = f.Close()
+		if got := binary.LittleEndian.Uint64(buf); got != k2txid {
+			t.Fatalf("torn meta slot txid %d, want %d", got, k2txid)
+		}
 
-	m.SetFaults(vfs.Faults{})
-	db = openBolt(t, m)
-	defer db.Close()
-	if got := currentTxid(t, db); got != k2txid-1 {
-		t.Fatalf("opened on txid %d, want the older meta's %d", got, k2txid-1)
-	}
-	got := present(t, db, "k1", "k2")
-	if !got["k1"] || got["k2"] {
-		t.Fatalf("after torn meta k1=%v k2=%v, want k1=true k2=false", got["k1"], got["k2"])
-	}
-	put(t, db, "k3")
-	if got := present(t, db, "k3"); !got["k3"] {
-		t.Fatal("k3 not written after recovery")
-	}
+		n.open(t)
+		if got := currentTxid(t, n.db); got != k2txid-1 {
+			t.Fatalf("opened on txid %d, want the older meta's %d", got, k2txid-1)
+		}
+		got := present(t, n.db, "k1", "k2")
+		if !got["k1"] || got["k2"] {
+			t.Fatalf("after torn meta k1=%v k2=%v, want k1=true k2=false", got["k1"], got["k2"])
+		}
+		put(t, n.db, "k3")
+		if got := present(t, n.db, "k3"); !got["k3"] {
+			t.Fatal("k3 not written after recovery")
+		}
+	})
 }

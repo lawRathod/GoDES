@@ -1,0 +1,431 @@
+package vfs
+
+import (
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"time"
+
+	"github.com/lawRathod/GoDES/internal/seam"
+)
+
+// The operation codes the runtime overlay passes (runtime_overlay/_seam/vfs). Path operations
+// come from package os, descriptor operations from internal/poll and syscall.
+const (
+	opOpen      uint32 = 1
+	opStat      uint32 = 2
+	opLstat     uint32 = 3
+	opMkdir     uint32 = 4
+	opRemove    uint32 = 5
+	opRemoveAll uint32 = 6
+	opRename    uint32 = 7
+	opChtimes   uint32 = 8
+
+	opWrite    uint32 = 16 // a is the offset, or -1 for the descriptor's own
+	opPwrite   uint32 = 17
+	opTruncate uint32 = 18 // a is the size
+	opSync     uint32 = 19 // fsync and fdatasync
+	opFstat    uint32 = 20
+	opClose    uint32 = 21
+)
+
+// chtimesOmit is the a value os.Chtimes passes for a zero mtime.
+const chtimesOmit = math.MinInt64
+
+var pathOpNames = map[uint32]string{
+	opOpen: "open", opStat: "stat", opLstat: "lstat", opMkdir: "mkdir", opRemove: "remove",
+	opRemoveAll: "removeall", opRename: "rename", opChtimes: "chtimes",
+}
+
+// ErrOtherNode is wrapped by the error a goroutine gets for a path under another node's mount.
+var ErrOtherNode = errors.New("vfs: path is on another node's mount")
+
+// ErrNoSeam is returned by [Install] in a build without the runtime overlay's vfs seam.
+var ErrNoSeam = errors.New("vfs: this build has no vfs seam: run with the overlay and -tags dstseam")
+
+// NodeError is the error for a path under another node's mount. It wraps [ErrOtherNode].
+type NodeError struct {
+	Path   string // the path as the caller named it
+	Owner  string // the node whose mount holds it
+	Caller string // the calling goroutine's node; "" is the unlabelled harness
+}
+
+func (e *NodeError) Error() string {
+	caller := fmt.Sprintf("node %q", e.Caller)
+	if e.Caller == "" {
+		caller = "the unlabelled harness (no node)"
+	}
+	return fmt.Sprintf("vfs: %s is on node %q's mount; %s may not use another node's disk", e.Path, e.Owner, caller)
+}
+
+func (e *NodeError) Unwrap() error { return ErrOtherNode }
+
+// Interposer routes the os calls a bubble's goroutines make on paths under a node's scratch
+// directory ([Mount.Dir]) to that node's mount. The calling goroutine's node, which the runtime
+// stamps on every goroutine a node started, must own the mount: a path under another node's
+// mount fails with a [NodeError]. A path under no mount reaches the host unchanged and is
+// counted as a bypass.
+//
+// Routed: os.OpenFile (and Open, Create, ReadFile, WriteFile, CreateTemp), os.Stat and Lstat,
+// (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename and
+// os.Chtimes; on a descriptor it opened, syscall.Fsync and Fdatasync (os.File.Sync included)
+// commit the file or the directory, os.File's Write, WriteAt and Truncate are journaled first,
+// and Close forgets it. Not routed: reads (the descriptor reads the kernel object directly, and
+// bbolt's mmap reads are neither charged nor faulted), writes that bypass internal/poll (raw
+// syscall.Write, writev, copy_file_range, a writable mmap), and os.Truncate, Link, Symlink,
+// Readlink, Chmod and Chown by path. Directory entries read through a routed directory
+// descriptor report files as symlinks, the scratch mirror's own type.
+//
+// Outside a bubble nothing is routed: a host path under the scratch directory reaches the live
+// bytes through the mirror.
+type Interposer struct {
+	d        *Disk
+	nodeName func(uint32) string
+
+	mu     sync.Mutex
+	fds    map[int]*hookFD
+	bypass map[string]uint64
+}
+
+// hookFD is a descriptor the interposer opened.
+type hookFD struct {
+	m      *Mount
+	n      *inode // nil for a directory
+	dirID  uint64 // the directory, for a directory descriptor
+	path   string // logical path at open: the Faults hooks' path
+	gen    uint64
+	append bool
+}
+
+var active atomic.Pointer[Interposer]
+
+// Install routes the bubble's os calls to d's mounts until Uninstall. nodeName maps the
+// runtime's node index to a node name; nil uses the seam's node table (the names env.Node and
+// runner.WithNode register). One interposer can be installed at a time. In a build without the
+// overlay it returns ErrNoSeam.
+func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
+	if nodeName == nil {
+		nodeName = seam.NodeNameAt
+	}
+	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}}
+	if !active.CompareAndSwap(nil, ip) {
+		return nil, errors.New("vfs: an interposer is already installed")
+	}
+	if !seam.RegisterVFS(ip.call) {
+		active.Store(nil)
+		return nil, ErrNoSeam
+	}
+	return ip, nil
+}
+
+// Uninstall stops routing. Descriptors it opened stay open, as plain descriptors on the kernel
+// objects.
+func (ip *Interposer) Uninstall() {
+	if active.Load() != ip {
+		return
+	}
+	seam.RegisterVFS(nil)
+	ip.mu.Lock()
+	ip.fds = map[int]*hookFD{}
+	ip.mu.Unlock()
+	active.Store(nil)
+}
+
+// Bypass is the number of routed calls, by operation name, whose path was under no mount.
+func (ip *Interposer) Bypass() map[string]uint64 {
+	ip.mu.Lock()
+	defer ip.mu.Unlock()
+	out := make(map[string]uint64, len(ip.bypass))
+	for k, v := range ip.bypass {
+		out[k] = v
+	}
+	return out
+}
+
+// BypassTotal is the sum of Bypass.
+func (ip *Interposer) BypassTotal() uint64 {
+	var n uint64
+	for _, v := range ip.Bypass() {
+		n += v
+	}
+	return n
+}
+
+// HookedPath names the file an installed interposer opened as fd: "vfs:<node>/<logical path>",
+// as named at open. A file-cost model keys on it, since /proc/self/fd names the kernel object,
+// not the file; the name carries no host path, so it is the same in every process.
+func HookedPath(fd int) (string, bool) {
+	ip := active.Load()
+	if ip == nil {
+		return "", false
+	}
+	ip.mu.Lock()
+	h := ip.fds[fd]
+	ip.mu.Unlock()
+	if h == nil {
+		return "", false
+	}
+	return "vfs:" + h.m.node + "/" + h.path, true
+}
+
+// call is the handler the runtime overlay invokes. handled=false sends the call down its stock
+// path. r is the new descriptor for open and the byte count for a write it performed itself.
+func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
+	r = -1
+	if op >= opWrite {
+		return ip.fdOp(op, fd, a, p)
+	}
+	m, lp, err := ip.resolve(node, name)
+	if err != nil {
+		return r, 0, 0, 0, 0, true, err
+	}
+	if op == opRename {
+		m2, lp2, err := ip.resolve(node, name2)
+		switch {
+		case err != nil:
+			return r, 0, 0, 0, 0, true, err
+		case m == nil && m2 == nil:
+			ip.countBypass(op)
+			return r, 0, 0, 0, 0, false, nil
+		case m != m2:
+			return r, 0, 0, 0, 0, true, syscall.EXDEV
+		}
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return r, 0, 0, 0, 0, true, bare(m.rename(lp, lp2, false))
+	}
+	if m == nil {
+		ip.countBypass(op)
+		return r, 0, 0, 0, 0, false, nil
+	}
+	switch op {
+	case opOpen:
+		r, err = ip.open(m, lp, flag, fs.FileMode(perm))
+	case opStat, opLstat:
+		var fi FileInfo
+		fi, err = m.Stat(lp)
+		if err == nil {
+			return r, fi.Size, uint32(fi.Mode), fi.ModTime.UnixNano(), fi.ino, true, nil
+		}
+	case opMkdir:
+		if cleanDir(lp) == "." {
+			err = syscall.EEXIST
+		} else {
+			err = m.Mkdir(lp, fs.FileMode(perm))
+		}
+	case opRemove:
+		if cleanDir(lp) == "." {
+			err = syscall.EBUSY
+		} else {
+			err = m.Remove(lp)
+		}
+	case opRemoveAll:
+		err = m.RemoveAll(lp)
+	case opChtimes:
+		t := time.Time{}
+		if a != chtimesOmit {
+			t = time.Unix(0, a)
+		}
+		err = m.Chtimes(lp, t)
+	}
+	return r, 0, 0, 0, 0, true, bare(err)
+}
+
+func (ip *Interposer) countBypass(op uint32) {
+	ip.mu.Lock()
+	ip.bypass[pathOpNames[op]]++
+	ip.mu.Unlock()
+}
+
+// bare strips the logical-path wrapper the mount puts on an error: the os hook wraps it again
+// with the caller's own path.
+func bare(err error) error {
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err
+	}
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Err
+	}
+	return err
+}
+
+// resolve maps name to a mount and a logical path. A nil mount with a nil error is a path under
+// no mount.
+func (ip *Interposer) resolve(node uint32, name string) (*Mount, string, error) {
+	abs := name
+	if !filepath.IsAbs(abs) {
+		wd, err := syscall.Getwd()
+		if err != nil {
+			return nil, "", nil
+		}
+		abs = filepath.Join(wd, abs)
+	}
+	abs = filepath.Clean(abs)
+	for _, m := range ip.d.list() {
+		var rel string
+		switch {
+		case abs == m.scratch:
+			rel = "."
+		case strings.HasPrefix(abs, m.scratch+string(filepath.Separator)):
+			rel = filepath.ToSlash(abs[len(m.scratch)+1:])
+		default:
+			continue
+		}
+		if caller := ip.nodeName(node); caller != m.node {
+			return nil, "", &NodeError{Path: name, Owner: m.node, Caller: caller}
+		}
+		return m, rel, nil
+	}
+	return nil, "", nil
+}
+
+// open opens a file or a directory for package os and tracks the descriptor.
+func (ip *Interposer) open(m *Mount, lp string, flag int, perm fs.FileMode) (int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return -1, err
+	}
+	p := cleanDir(lp)
+	if e, err := m.lookup(p, false); err == nil && e.dir {
+		switch {
+		case flag&(os.O_CREATE|os.O_EXCL) == os.O_CREATE|os.O_EXCL:
+			return -1, syscall.EEXIST
+		case flag&(os.O_WRONLY|os.O_RDWR) != 0:
+			return -1, syscall.EISDIR
+		}
+		fd, err := openHostDir(m.host(p))
+		if err != nil {
+			return -1, err
+		}
+		return fd, ip.track(fd, &hookFD{m: m, dirID: e.id, path: p, gen: m.gen})
+	}
+	n, p, err := m.lookupOrCreate(p, flag, perm, false)
+	if err != nil {
+		return -1, bare(err)
+	}
+	fd, err := reopenFD(n.f, flag&(os.O_RDONLY|os.O_WRONLY|os.O_RDWR|os.O_APPEND))
+	if err != nil {
+		return -1, err
+	}
+	return fd, ip.track(fd, &hookFD{m: m, n: n, path: p, gen: m.gen, append: flag&os.O_APPEND != 0})
+}
+
+func (ip *Interposer) track(fd int, h *hookFD) error {
+	if !seam.MarkVFSFD(fd, true) {
+		_ = syscall.Close(fd)
+		return syscall.EMFILE // past the runtime's descriptor table
+	}
+	ip.mu.Lock()
+	ip.fds[fd] = h
+	ip.mu.Unlock()
+	return nil
+}
+
+// fdOp handles a call on a descriptor the runtime marked as one of ours.
+func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
+	r = -1
+	ip.mu.Lock()
+	h := ip.fds[fd]
+	if op == opClose {
+		delete(ip.fds, fd)
+		seam.MarkVFSFD(fd, false)
+	}
+	ip.mu.Unlock()
+	if h == nil || op == opClose {
+		return r, 0, 0, 0, 0, false, nil
+	}
+	m := h.m
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	// A descriptor from before a crash refers to a kernel object the mount no longer owns:
+	// its writes and stats reach that object, and its syncs fail.
+	stale := h.gen != m.gen || m.down
+	if h.n == nil {
+		d := m.dirs[h.dirID]
+		switch {
+		case op == opSync && (stale || d == nil):
+			return r, 0, 0, 0, 0, true, syscall.EIO
+		case op == opSync:
+			if m.faults.LoseSync == nil || !m.faults.LoseSync(h.path) {
+				d.dur = maps.Clone(d.live)
+			}
+			return r, 0, 0, 0, 0, true, nil
+		case op == opFstat && !stale && d != nil:
+			return r, 0, uint32(fs.ModeDir | d.perm), d.mtime, d.id, true, nil
+		}
+		return r, 0, 0, 0, 0, false, nil
+	}
+	n := h.n
+	switch op {
+	case opWrite, opPwrite:
+		if stale {
+			return r, 0, 0, 0, 0, false, nil
+		}
+		off := a
+		if op == opWrite {
+			if h.append {
+				off, err = n.size()
+			} else {
+				off, err = fdSeek(fd, 0, io.SeekCurrent)
+			}
+			if err != nil {
+				return r, 0, 0, 0, 0, true, err
+			}
+		}
+		if err := n.journal(off, off+int64(len(p))); err != nil {
+			return r, 0, 0, 0, 0, true, err
+		}
+		n.mtime = now()
+		keep := len(p)
+		if t := m.faults.Tear; t != nil && !n.snapshot {
+			if k := t(h.path, off, len(p)); k >= 0 && k < keep {
+				keep = k
+			}
+		}
+		if keep == len(p) {
+			return r, 0, 0, 0, 0, false, nil // the stock write runs, now journaled
+		}
+		if err := fdWriteAt(fd, p[:keep], off); err != nil {
+			return r, 0, 0, 0, 0, true, err
+		}
+		if op == opWrite && !h.append {
+			if _, err := fdSeek(fd, off+int64(len(p)), io.SeekStart); err != nil {
+				return r, 0, 0, 0, 0, true, err
+			}
+		}
+		return len(p), 0, 0, 0, 0, true, nil
+	case opTruncate:
+		if stale {
+			return r, 0, 0, 0, 0, false, nil
+		}
+		n.mtime = now()
+		return r, 0, 0, 0, 0, true, n.truncate(a)
+	case opSync:
+		if stale {
+			return r, 0, 0, 0, 0, true, syscall.EIO
+		}
+		return r, 0, 0, 0, 0, true, m.syncInode(n, h.path)
+	case opFstat:
+		if stale {
+			return r, 0, 0, 0, 0, false, nil
+		}
+		fi, err := m.statInode(h.path, n)
+		if err != nil {
+			return r, 0, 0, 0, 0, true, err
+		}
+		return r, fi.Size, uint32(fi.Mode), fi.ModTime.UnixNano(), fi.ino, true, nil
+	}
+	return r, 0, 0, 0, 0, false, nil
+}

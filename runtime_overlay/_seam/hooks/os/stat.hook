@@ -1,0 +1,12 @@
+# os/stat.go
+#
+# Stat and Lstat answer from the mount: the virtual size and the bubble time of the last write.
+# The host would report the mirror's symlink (Lstat) or the memfd's host mtime (Stat).
+@@ after	func Stat(name string) (FileInfo, error) {
+	if fi, ok, err := dstVFSStat(name, false); ok {
+		return fi, err
+	}
+@@ after	func Lstat(name string) (FileInfo, error) {
+	if fi, ok, err := dstVFSStat(name, true); ok {
+		return fi, err
+	}

@@ -10,8 +10,10 @@ only; benches own their dependency graphs.
 
 - Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
-  bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a durability boundary,
-  crash and restart, a state digest), `runner/` (bench harness, record.json, goldens),
+  bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a directory tree, a
+  durability boundary, crash and restart, a state digest, and the `Interposer` the overlay's `os`,
+  `internal/poll` and `syscall` hooks route a bubble's file calls to), `runner/` (bench harness,
+  record.json, goldens),
   `internal/seam/` (the only `go:linkname` layer: probe, overlay stamp, net install, file cost,
   machine faults, and the node table with its identity and syscall report in `node.go`,
   `node_syscall_*.go` and `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
@@ -87,6 +89,10 @@ backwards: fix a violation rather than listing it.
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
   `-strict` makes a non-empty list fail the run; without it the block is informational.
+- `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
+  returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
+  bubble's path calls under no mount (they reached the host). Reads, including bbolt's mmap reads,
+  go to the kernel object and are neither charged nor faulted.
 - `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`pct`), `k` for
   pct, the node `classes` for priority, the P count and async preemption the runtime used, and
   whether the seam had to override the host to get them.

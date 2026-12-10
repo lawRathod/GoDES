@@ -57,6 +57,9 @@ type Env struct {
 	// bench never has to ask whether faults are on: it has no fault code at all.
 	Schedule *faults.Schedule
 	RunDir   string
+
+	// disk is the arm's simulated disk, made on the first Mount.
+	disk *armDisk
 }
 
 // WithNode runs fn with the calling goroutine labelled name, so every goroutine
@@ -749,6 +752,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			t.Fatalf("runner: %s: %v", label, err)
 		}
 	}
+	disk := newArmDisk()
 	phase := &atomic.Value{}
 	opts := Options{
 		phase:        phase,
@@ -786,7 +790,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			}
 		}
 		opts.setPhase("build")
-		s, err := b.Build(bt, Env{Seed: runSeed, Net: reg, Schedule: sched, RunDir: runDir})
+		s, err := b.Build(bt, Env{Seed: runSeed, Net: reg, Schedule: sched, RunDir: runDir, disk: disk})
 		switch {
 		case err != nil:
 			setupErr = err
@@ -880,6 +884,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	if v := strictSyscallVerdict(); v != nil {
 		verdicts = append(verdicts, *v)
 	}
+	vfsRec, vfsErr := disk.close()
+	if vfsErr != nil {
+		t.Errorf("runner: %s: removing the simulated disk: %v", label, vfsErr)
+	}
 
 	outcome := "ran"
 	switch {
@@ -907,6 +915,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		verdicts, regime, time.Since(wallStart))
 	r.Series = seriesOf(samples, b.Units)
 	r.CPU = cpuBlock(cpuSpan.Milliseconds())
+	r.VFS = vfsRec
 	// The run's phases: the armed fault windows (the runner's, from the schedule) plus whatever the bench
 	// marked. Read only when the system came up -- a bench's phases are a function of its build.
 	var declared []Phase

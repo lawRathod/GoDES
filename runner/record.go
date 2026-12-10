@@ -58,6 +58,9 @@ type Record struct {
 	// the seam did not virtualise, counted by number. A run with no raw
 	// syscalls omits it.
 	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
+	// VFS is the simulated disk's block: the nodes that mounted one and the path calls that
+	// bypassed it. A run that mounted nothing omits it.
+	VFS *VFSRecord `json:"vfs,omitempty"`
 	// Sched is the scheduler the run actually used. It is absent in a stock
 	// build, which has no seam to force or report one.
 	Sched *Sched `json:"sched,omitempty"`

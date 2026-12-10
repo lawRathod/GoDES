@@ -2,8 +2,8 @@ package vfs
 
 import (
 	"bytes"
-	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 )
@@ -17,6 +17,10 @@ type inode struct {
 	f       *os.File
 	durSize int64 // size at the last sync (journaled mode)
 	undo    []undoRec
+	perm    fs.FileMode
+	// mtime is the clock reading of the last write, truncate or Chtimes; durMtime is mtime as
+	// of the last sync, which is what a crash restores. Neither enters the digest.
+	mtime, durMtime int64
 
 	// snapshot mode: a raw handle writes behind the package's back, so the durable image is
 	// kept whole instead of as an undo log.
@@ -31,13 +35,13 @@ type undoRec struct {
 	old []byte
 }
 
-func (n *inode) size() (int64, error) {
-	st, err := n.f.Stat()
-	if err != nil {
-		return 0, err
-	}
-	return st.Size(), nil
-}
+// The inode's own I/O uses raw syscalls on its descriptor (host_linux.go), never os.File
+// methods: those cross internal/poll, whose hooks charge the bytes, apply machine.io faults and
+// consult the file-cost model, none of which a journal read or a crash restore should see.
+
+func (n *inode) size() (int64, error) { return fdSize(n.fd()) }
+
+func (n *inode) fd() int { return int(n.f.Fd()) }
 
 func (n *inode) readAll() ([]byte, error) {
 	size, err := n.size()
@@ -45,7 +49,7 @@ func (n *inode) readAll() ([]byte, error) {
 		return nil, err
 	}
 	b := make([]byte, size)
-	if _, err := n.f.ReadAt(b, 0); err != nil && !errors.Is(err, io.EOF) {
+	if err := fdReadAt(n.fd(), b, 0); err != nil {
 		return nil, err
 	}
 	return b, nil
@@ -129,7 +133,7 @@ func (n *inode) journal(off, end int64) error {
 	}
 	for _, g := range gaps {
 		old := make([]byte, g[1]-g[0])
-		if _, err := n.f.ReadAt(old, g[0]); err != nil && !errors.Is(err, io.EOF) {
+		if err := fdReadAt(n.fd(), old, g[0]); err != nil {
 			return err
 		}
 		n.undo = append(n.undo, undoRec{off: g[0], old: old})
@@ -149,11 +153,12 @@ func (n *inode) truncate(size int64) error {
 			return err
 		}
 	}
-	return n.f.Truncate(size)
+	return fdTruncate(n.fd(), size)
 }
 
 // sync commits the live image. In snapshot mode each dirty extent is offered to tear.
 func (n *inode) sync(p string, tear func(string, int64, int) int) error {
+	n.durMtime = n.mtime
 	if !n.snapshot {
 		size, err := n.size()
 		if err != nil {
@@ -252,6 +257,7 @@ func (f *File) writeAt(b []byte, off int64) (int, error) {
 			keep = k
 		}
 	}
+	f.n.mtime = now()
 	if _, err := f.f.WriteAt(b[:keep], off); err != nil {
 		return 0, err
 	}
@@ -287,6 +293,7 @@ func (f *File) Truncate(size int64) error {
 	if err := f.live(); err != nil {
 		return err
 	}
+	f.n.mtime = now()
 	return f.n.truncate(size)
 }
 
