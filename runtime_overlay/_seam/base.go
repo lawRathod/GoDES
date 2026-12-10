@@ -670,6 +670,9 @@ func dstFeaturesFromEnv() {
 	if s := gogetenv("DSTREPLAY"); s != "" {
 		dstReplayMode = dstEnvUint("DSTREPLAY", s, 2)
 	}
+	if s := gogetenv("DSTCPUCLOCK"); s != "" {
+		dstCPUClockOn = dstEnvUint("DSTCPUCLOCK", s, 1)
+	}
 }
 
 // dstEnvUint parses one gate: decimal digits, value <= max, nothing else.
