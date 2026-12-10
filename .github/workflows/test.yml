@@ -104,6 +104,12 @@ jobs:
       - name: Race detector (seed, faults, net)
         run: make test-race
 
+      # The transport's link faults through plain net.Conn calls, in the tagged
+      # build where the seam supplies node labels: directed partition, reset
+      # and bandwidth, each repeated in 3 processes per seed.
+      - name: Network fault contracts (plain net.Conn)
+        run: make check-net-faults
+
       # The bench test files carry build tags; compile them without running the heavy cells.
       - name: Compile tagged bench code
         run: make bench-modules
@@ -143,3 +149,11 @@ jobs:
 
       - name: Crash and restart proofs
         run: make check-crash-proofs
+
+      # The same three-member etcd world, now with the leader's outbound links
+      # dropped: the followers elect a new leader and every acknowledged key
+      # must survive the heal. A determinism cell runs three processes per seed;
+      # the compared trace covers the faulted drive, not etcd's map-ordered
+      # teardown tail. The record carries the targeted rows and etcd's checks.
+      - name: Directed partition on etcd
+        run: make check-etcd-partition

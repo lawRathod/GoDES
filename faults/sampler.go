@@ -27,25 +27,25 @@ func instant(now time.Duration, mode DrawMode) time.Duration {
 	return now / Quantum * Quantum
 }
 
+// windowAt resolves a window's absolute start and end. An anchored window whose mark has not
+// arrived is not resolved yet, so it is inactive by definition.
+func (s *Schedule) windowAt(w *window) (start, end time.Duration, ok bool) {
+	if name := w.fault.Anchor; name != "" {
+		for i := range s.marks {
+			if s.marks[i].name == name {
+				return s.marks[i].at + w.fault.Start, endAt(s.marks[i].at, w.fault.End), true
+			}
+		}
+		return 0, 0, false
+	}
+	return w.absStart, w.absEnd, true
+}
+
 // decideAt resolves a fault's window at at, reporting whether at is inside it. An anchored
 // window whose mark has not arrived is not active: it has not happened yet. The caller holds mu.
 func (s *Schedule) decideAt(w *window, at time.Duration) bool {
-	start, end := w.absStart, w.absEnd
-	if name := w.fault.Anchor; name != "" {
-		found := false
-		for i := range s.marks {
-			if s.marks[i].name == name {
-				start = s.marks[i].at + w.fault.Start
-				end = endAt(s.marks[i].at, w.fault.End)
-				found = true
-				break
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	if at < start {
+	start, end, ok := s.windowAt(w)
+	if !ok || at < start {
 		return false
 	}
 	return end == 0 || at < end
@@ -168,6 +168,57 @@ func (s Sampler) hit(now time.Duration, key string, kind Kind, from, to string) 
 	}
 	s.sched.fire(win)
 	return win.fault, true
+}
+
+// BandwidthFrom is the bytes-per-second limit a Bandwidth window declares for
+// this message's link, if the window is open. It records the message as the
+// window's firing: a rate that paced no byte did not engage. A policy that has
+// no bandwidth window must not call it, so an untargeted run asks no extra
+// question and its decisions count is unchanged.
+func (s Sampler) BandwidthFrom(now time.Duration, key, from, to string) (uint64, bool) {
+	f, ok := s.hit(now, key, Bandwidth, from, to)
+	if !ok {
+		return 0, false
+	}
+	return f.Bandwidth, true
+}
+
+// NextResetFrom returns the next absolute instant at which a Reset window
+// takes a connection on this route, if one is still ahead. A reset at or
+// before the connection's creation is not returned: it ended the connections
+// that existed then, and a connection made now is a new one. It draws nothing
+// and records nothing; FireResetFrom does that when the instant arrives.
+func (s Sampler) NextResetFrom(now time.Duration, key, from, to string) (time.Duration, bool) {
+	if s.sched == nil {
+		return 0, false
+	}
+	s.sched.mu.Lock()
+	defer s.sched.mu.Unlock()
+	var (
+		best  time.Duration
+		found bool
+	)
+	for i := range s.sched.wins {
+		w := &s.sched.wins[i]
+		if w.fault.Site != s.site || w.fault.Kind != Reset || !match(w, s.site, key, from, to) {
+			continue
+		}
+		start, _, ok := s.sched.windowAt(w)
+		if !ok || start <= now {
+			continue
+		}
+		if !found || start < best {
+			best, found = start, true
+		}
+	}
+	return best, found
+}
+
+// FireResetFrom records the reset instant that has arrived and reports whether
+// it takes this route. The windows were already found by NextResetFrom; this
+// call is what makes the fault reached and fired.
+func (s Sampler) FireResetFrom(now time.Duration, key, from, to string) (Fault, bool) {
+	return s.hit(now, key, Reset, from, to)
 }
 
 // Magnitude reports the magnitude this event carries: Delay scales, Skew offsets.

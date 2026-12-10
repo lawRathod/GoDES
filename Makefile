@@ -111,6 +111,36 @@ check-crash-proofs: overlay
 		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
 		-run '^TestCrashCluster$$' -budget 20m -record out/determinism/crash-cluster
 
+# The transport's link faults through plain net.Conn calls: a directed
+# partition (A->B dropped, B->A delivered, a dial times out), a connection reset
+# at a scheduled instant, and a per-link bandwidth that queues writes in virtual
+# time. Each cell must also agree across 3 processes for each seed; the node
+# labels come from the seam, so the overlay is required.
+.PHONY: check-net-faults
+check-net-faults: overlay
+	cd net/seam && \
+		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) test -tags dstseam \
+			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
+			-run '^(TestDirectedPartitionOnPlainConn|TestConnectionResetOnPlainConn|TestBandwidthOnPlainConn|TestTransportFaultsDeterministic)$$' \
+			-count=1 -timeout 300s .
+
+# The directed partition on real three-member etcd: m0's outbound links are
+# dropped for five virtual seconds, the followers elect a new leader, and every
+# acknowledged key must survive the heal. This is a determinism cell: three
+# processes per seed, comparing the record and the trace of the faulted drive.
+# The compared trace ends when the bench's Drive returns; etcd's own Close stops
+# its server contexts by iterating maps, and that teardown tail is the system's,
+# not the partition's (the record, checks and Stop still run in full).
+.PHONY: check-etcd-partition
+check-etcd-partition: overlay
+	rm -rf out/check-etcd-partition
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
+		-run '^TestPartitionLeaderOutbound$$' -budget 10m \
+		-record out/check-etcd-partition
+	$(GO) tool godes record check out/check-etcd-partition
+
 # Temporal's cold build takes 14 to 26 minutes, so its digest is a local
 # reference file, not a CI gate.
 temporal-golden: overlay

@@ -630,7 +630,9 @@ func applyOverrides(fs []faults.Fault) ([]faults.Fault, error) {
 		}
 		applied := 0
 		for i := range fs {
-			if fs[i].Rate != 0 {
+			// Reset and bandwidth have no event share to override: their one
+			// firing is the connection's or the wire's, not a sampled subset.
+			if fs[i].Rate != 0 && fs[i].Kind != faults.Reset && fs[i].Kind != faults.Bandwidth {
 				fs[i].Rate = uint64(permille)
 				applied++
 			}

@@ -131,6 +131,15 @@ backwards: fix a violation rather than listing it.
   Declare the names with `faults.NewFor(seed, t0, names, fs...)` (or `Bench.NodeNames`); a target the
   run did not declare, or a `Peer` at a site with no destination, fails at schedule construction.
   `record.json`'s `faults.targeted` has one armed/reached/fired row per targeted fault.
+- A directed partition is a node/peer-targeted `drop` at `transport.write`; the reverse direction is
+  not affected. A targeted `drop` at `transport.dial` drops the SYN and the dial waits out its
+  context, as a real blackholed connect does (an untargeted drop there stays inert). `transport.conn`
+  carries `reset`: at its window's start (must be > 0) every established connection on that link
+  reports `ECONNRESET` on reads and writes at both ends, and a later dial is a new connection.
+  `transport.write` also carries `bandwidth`: `Fault.Bandwidth` bytes per second, with each write
+  queued FIFO behind the connection's earlier bytes in virtual time and the base latency added on
+  top. A listener is owned by the node whose goroutine called `Listen`; that map (`Registry.NodeAt`)
+  is how a link fault resolves a real `host:port` bench's source and destination nodes.
 - A node-targeted clock (`machine.clock` with `Node`) is a view on the shared bubble time, never a
   second clock: `Skew` with `Offset` is a forward step at the window's start (a step at 0 is the
   node's constant offset), and `Delay` with `Scale` is a drift window in permille (2000 is twice the
@@ -154,6 +163,16 @@ backwards: fix a violation rather than listing it.
 - `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds
   1, 2 and 3, comparing records and traces; the `crash-proofs` CI job executes it. A crash cell's
   `details.vfs_digest` is the per-seed disk state, so the cross-process comparison covers it.
+- `make check-net-faults` runs the transport's directed-partition, reset and bandwidth contracts
+  through plain `net.Conn` calls, plus the same cells in 3 processes per seed. It needs the overlay
+  because the node labels come from the seam.
+- `make check-etcd-partition` runs the three-member etcd directed partition (the leader's outbound
+  links dropped) as a determinism cell: three processes for each of seeds 1, 2 and 3. The record's
+  targeted rows say both links reached and fired; the bench's checks say whether leadership moved and
+  every acknowledged key survived; and the compared `SEAMTRACE` covers the faulted drive. The trace
+  stops when the bench's `Drive` returns: etcd's own `Close` stops its server contexts by iterating
+  maps, and that teardown tail is the system's, not the partition's (the record, checks and `Stop`
+  still run in full).
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is
   caught by a contract. Both need the overlay, and CI runs them on every supported toolchain.
 - A new check needs a failing control in the bench's `checks_test.go`.

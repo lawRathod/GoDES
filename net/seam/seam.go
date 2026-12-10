@@ -135,6 +135,20 @@ func (r *Registry) Listen(addr string) (net.Listener, error) {
 	return l, nil
 }
 
+// NodeAt returns the simulated node that owns the listener at address, or ""
+// when no node is listening there. A listener is owned by the node whose
+// goroutine called Listen; that mapping is what lets a link fault resolve the
+// destination of a dial to a real host:port.
+func (r *Registry) NodeAt(address string) string {
+	r.initMaps()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if l, ok := r.listeners[address]; ok {
+		return l.Owner()
+	}
+	return ""
+}
+
 // Install registers the two closures on the runtime net seam.
 func (r *Registry) Install() bool {
 	if !rtseam.InstallNet(r.dial, r.listen) {
