@@ -5,6 +5,7 @@ import (
 	"time"
 
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/vfs"
 )
 
 // FileOp is the kind of file call a cost is asked about. The seam models the three that carry
@@ -262,5 +263,10 @@ func typeName(c FileCost) string {
 
 // resolvePath is the one place a path is learned.
 func resolvePath(fd int) string {
+	// A descriptor on the simulated disk is a memfd: /proc names the kernel object, the
+	// interposer names the file.
+	if p, ok := vfs.HookedPath(fd); ok {
+		return p
+	}
 	return procPath(fd)
 }
