@@ -59,6 +59,10 @@ var implementedMechanisms = []mechanism{
 	{SiteRand, Collapse, ""},  // independent jitter sources become one
 	{SiteIO, Delay, ""},       // the device is slow
 	{SiteIO, Fail, ""},        // the device returns an error
+	// the simulated disk, served by the VFS plane
+	{SiteDisk, Drop, "fsync"},    // the fsync is lost: success, nothing committed
+	{SiteDisk, Torn, "write"},    // the write applies only its prefix
+	{SiteDisk, NoSpace, "write"}, // the write is refused with ENOSPC
 	// transport, the seam's policy (net/seam's schedulePolicy; dial/accept share the link policy with
 	// write for delay/drop/duplicate, which is why one triple covers all three sites)
 	{SiteWrite, Delay, ""},

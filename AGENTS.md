@@ -107,6 +107,11 @@ backwards: fix a violation rather than listing it.
   then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
   `"charged_to_clock": true`, a field omitted when the mode is off.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
+- `record.json`'s `faults` block carries a row per plane: `transport`, `machine`, and `vfs` when a
+  disk fault was declared. Disk faults are the `vfs.disk` site: `drop` on `fsync` or `syncdir`,
+  `torn` on `write` (the first half takes effect), and `enospc` on `write`. Profiles `lostfsync`,
+  `tornwrite` and `enospc` declare the single-fault versions. They act only on a mounted disk, so a
+  bench that declares one and never calls `Env.Mount` is refused.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).
 

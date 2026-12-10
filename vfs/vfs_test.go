@@ -242,7 +242,7 @@ func TestLostSyncCommitsNothing(t *testing.T) {
 
 func TestLostDirSync(t *testing.T) {
 	d, m := newMount(t, "n1")
-	m.SetFaults(Faults{LoseSync: func(p string) bool { return p == "." }})
+	m.SetFaults(Faults{LoseDirSync: func(p string) bool { return p == "." }})
 	durableFile(t, m, "f", "x")
 	if got := crashRestart(t, d, m, "f"); got != nil {
 		t.Fatalf("f survived a lost directory sync as %q", got)

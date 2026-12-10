@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"sort"
+	"syscall"
 )
 
 // sectorSize is the granularity at which a snapshot-mode Sync finds dirty extents.
@@ -247,6 +248,9 @@ func (f *File) WriteAt(b []byte, off int64) (int, error) {
 func (f *File) writeAt(b []byte, off int64) (int, error) {
 	if err := f.live(); err != nil {
 		return 0, err
+	}
+	if f.m.faults.NoSpace != nil && f.m.faults.NoSpace(f.f.Name()) {
+		return 0, &fs.PathError{Op: "write", Path: f.f.Name(), Err: syscall.ENOSPC}
 	}
 	if err := f.n.journal(off, off+int64(len(b))); err != nil {
 		return 0, err

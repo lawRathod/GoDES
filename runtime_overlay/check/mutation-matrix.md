@@ -30,7 +30,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/crypto/internal/sysrand/rand.hook:22` | `crypto/internal/sysrand/rand.go` | after | killed-by-build | # crypto/internal/sysrand \| <work>/017-hooks_crypto_internal_sysrand_rand.hook_22/overlay/crypto/internal/sysrand/rand.go:41:5: undefined: schedshowcaseFillRand |
 | `hooks/crypto/internal/sysrand/rand.hook:28` | `crypto/internal/sysrand/rand.go` | after | killed-by-test | TestContractCryptoRandSeed |
 | `hooks/internal/poll/fd_posix.hook:4` | `internal/poll/fd_posix.go` | after | killed-by-test | TestContractVFSTruncateJournal |
-| `hooks/internal/poll/fd_unix.hook:13` | `internal/poll/fd_unix.go` | after | killed-by-test | TestContractVFSWriteJournal |
+| `hooks/internal/poll/fd_unix.hook:13` | `internal/poll/fd_unix.go` | after | killed-by-test | TestContractVFSDiskFaultAccount, TestContractVFSENOSPC, TestContractVFSTornWrite, TestContractVFSWriteJournal |
 | `hooks/internal/poll/fd_unix.hook:17` | `internal/poll/fd_unix.go` | after | killed-by-test | TestContractVFSPwriteJournal |
 | `hooks/internal/poll/fd_unix.hook:21` | `internal/poll/fd_unix.go` | after | killed-by-test | TestContractVFSStatAcrossProcesses |
 | `hooks/internal/poll/fd_unix.hook:25` | `internal/poll/fd_unix.go` | before | killed-by-test | TestContractVFSClose |
@@ -43,7 +43,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/math/rand/rand.hook:20` | `math/rand/rand.go` | replace | killed-by-generation | recipe omitted  hooks/math/rand/rand.hook:20 -> src/math/rand/rand.go (--omit) \| recipe applied  faulthooks/math/rand/rand.hook:12 -> src/math/rand/rand.go (before) |
 | `hooks/net/dial.hook:19` | `net/dial.go` | after | killed-by-test | TestContractNetDialConcurrent, TestContractNetDialRoutes |
 | `hooks/net/dial.hook:23` | `net/dial.go` | after | killed-by-test | TestContractNetListenRoutes |
-| `hooks/os/file.hook:13` | `os/file.go` | after | killed-by-test | TestContractVFSOpen, TestContractVFSOtherNode |
+| `hooks/os/file.hook:13` | `os/file.go` | after | killed-by-test | TestContractFileCostKeysMountedPathsLogically, TestContractVFSDiskFaultAccount, TestContractVFSDroppedFsync, TestContractVFSENOSPC, TestContractVFSOpen, TestContractVFSOtherNode, TestContractVFSTornWrite |
 | `hooks/os/file.hook:17` | `os/file.go` | after | killed-by-test | TestContractVFSDirSync, TestContractVFSMkdir |
 | `hooks/os/file.hook:24` | `os/file.go` | after | killed-by-test | TestContractVFSRename |
 | `hooks/os/file_posix.hook:5` | `os/file_posix.go` | after | killed-by-test | TestContractVFSStatAcrossProcesses |
@@ -111,7 +111,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/syscall/zsyscall_linux_amd64.hook:33` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractSyscallGetgid |
 | `hooks/syscall/zsyscall_linux_amd64.hook:38` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractSyscallGetegid |
 | `hooks/syscall/zsyscall_linux_amd64.hook:43` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractVFSFdatasync |
-| `hooks/syscall/zsyscall_linux_amd64.hook:50` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractVFSDirSync, TestContractVFSFsync |
+| `hooks/syscall/zsyscall_linux_amd64.hook:50` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractVFSDirSync, TestContractVFSDiskFaultAccount, TestContractVFSDroppedFsync, TestContractVFSFsync, TestContractVFSTornWrite |
 | `hooks/syscall/zsyscall_linux_amd64.hook:8` | `syscall/zsyscall_linux_amd64.go` | after | killed-by-test | TestContractSyscallGetpid, TestContractSyscallIdentityCrossProcess |
 | `hooks/time/zoneinfo.hook:7` | `time/zoneinfo.go` | after | killed-by-test | TestContractNodeIdentityAcrossProcesses, TestContractNodeTimeLocal |
 
@@ -130,7 +130,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 95 contracts in the overlay build, 1 of them visible on stock, 94 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 101 contracts in the overlay build, 1 of them visible on stock, 100 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -163,6 +163,8 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 95 contracts
 | `TestContractFaultTrapSyscall` | absent (overlay-only) | present |
 | `TestContractFaultTrapSyscall6` | absent (overlay-only) | present |
 | `TestContractFeatureGates` | absent (overlay-only) | present |
+| `TestContractFileCostFsyncChargesVirtualTime` | absent (overlay-only) | present |
+| `TestContractFileCostKeysMountedPathsLogically` | absent (overlay-only) | present |
 | `TestContractGCSuppressed` | absent (overlay-only) | present |
 | `TestContractIdentityLeak` | absent (overlay-only) | present |
 | `TestContractLockAccounting` | absent (overlay-only) | present |
@@ -217,6 +219,9 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 95 contracts
 | `TestContractTraceEvents` | absent (overlay-only) | present |
 | `TestContractVFSClose` | absent (overlay-only) | present |
 | `TestContractVFSDirSync` | absent (overlay-only) | present |
+| `TestContractVFSDiskFaultAccount` | absent (overlay-only) | present |
+| `TestContractVFSDroppedFsync` | absent (overlay-only) | present |
+| `TestContractVFSENOSPC` | absent (overlay-only) | present |
 | `TestContractVFSFdatasync` | absent (overlay-only) | present |
 | `TestContractVFSFsync` | absent (overlay-only) | present |
 | `TestContractVFSMkdir` | absent (overlay-only) | present |
@@ -227,6 +232,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 95 contracts
 | `TestContractVFSRemoveAll` | absent (overlay-only) | present |
 | `TestContractVFSRename` | absent (overlay-only) | present |
 | `TestContractVFSStatAcrossProcesses` | absent (overlay-only) | present |
+| `TestContractVFSTornWrite` | absent (overlay-only) | present |
 | `TestContractVFSTruncateJournal` | absent (overlay-only) | present |
 | `TestContractVFSWriteJournal` | absent (overlay-only) | present |
 

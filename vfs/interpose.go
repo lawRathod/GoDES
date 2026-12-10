@@ -358,7 +358,7 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 		case op == opSync && (stale || d == nil):
 			return r, 0, 0, 0, 0, true, syscall.EIO
 		case op == opSync:
-			if m.faults.LoseSync == nil || !m.faults.LoseSync(h.path) {
+			if m.faults.LoseDirSync == nil || !m.faults.LoseDirSync(h.path) {
 				d.dur = maps.Clone(d.live)
 			}
 			return r, 0, 0, 0, 0, true, nil
@@ -372,6 +372,9 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 	case opWrite, opPwrite:
 		if stale {
 			return r, 0, 0, 0, 0, false, nil
+		}
+		if m.faults.NoSpace != nil && m.faults.NoSpace(h.path) {
+			return r, 0, 0, 0, 0, true, syscall.ENOSPC
 		}
 		off := a
 		if op == opWrite {

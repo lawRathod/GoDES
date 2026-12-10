@@ -495,7 +495,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/os/file.hook:13",
 		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode"},
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
 		Recipe:    "hooks/os/file.hook:17",
@@ -539,8 +539,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/internal/poll/fd_unix.hook:13",
-		Behaviour: "Write on a mounted descriptor journals the bytes it overwrites (and applies a torn-write fault), so a crash before the next sync restores them.",
-		Tests:     []string{"TestContractVFSWriteJournal"},
+		Behaviour: "Write on a mounted descriptor journals the bytes it overwrites, applies a torn-write or ENOSPC fault, so a crash before the next sync restores them.",
+		Tests:     []string{"TestContractVFSWriteJournal", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
 		Recipe:    "hooks/internal/poll/fd_unix.hook:17",
@@ -564,8 +564,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:50",
-		Behaviour: "Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced.",
-		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync"},
+		Behaviour: "Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced; a lost-fsync fault returns success without committing.",
+		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 }
 
