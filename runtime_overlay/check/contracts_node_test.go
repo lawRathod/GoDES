@@ -10,7 +10,7 @@ import (
 // TestContractNodeInheritance proves newproc1 copies the parent's node to every
 // child: one label covers a spawn chain, not only the goroutine that set it.
 func TestContractNodeInheritance(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:125")
+	declareContract(t, "hooks/runtime/proc.hook:131")
 
 	synctest.Test(t, func(t *testing.T) {
 		type chain struct{ parent, child, grandchild uint32 }
@@ -35,7 +35,7 @@ func TestContractNodeInheritance(t *testing.T) {
 // label themselves differently keep different nodes, and each one's child
 // follows its own parent rather than a process-wide value.
 func TestContractNodeSiblings(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:125")
+	declareContract(t, "hooks/runtime/proc.hook:131")
 
 	synctest.Test(t, func(t *testing.T) {
 		type branch struct{ self, child uint32 }
@@ -81,7 +81,7 @@ func TestContractNodeSiblings(t *testing.T) {
 // TestContractNodeUnlabelled proves the default: a goroutine that was never
 // placed in a node is node 0, and so are the goroutines it starts.
 func TestContractNodeUnlabelled(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:125")
+	declareContract(t, "hooks/runtime/proc.hook:131")
 
 	synctest.Test(t, func(t *testing.T) {
 		if got := dstNodeGet(); got != 0 {

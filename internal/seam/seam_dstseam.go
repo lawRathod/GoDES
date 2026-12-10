@@ -57,13 +57,13 @@ func dstLockTotal(kind uint32) uint64
 func SeamState() (present, active bool) { return true, dstActive() }
 
 //go:linkname dstSetSched runtime.dstSetSched
-func dstSetSched(policy uint32)
+func dstSetSched(policy, k uint32)
 
 //go:linkname dstSchedState runtime.dstSchedState
 func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
 
 func setSchedPolicy(p SchedPolicy) bool {
-	dstSetSched(uint32(p))
+	dstSetSched(uint32(p), 0)
 	return true
 }
 

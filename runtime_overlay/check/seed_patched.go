@@ -22,7 +22,16 @@ func dstSetSeed(seed uint64)
 func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
 
 //go:linkname dstSetSched runtime.dstSetSched
-func dstSetSched(policy uint32)
+func dstSetSched(policy, k uint32)
+
+// pct's level count (0 under every other policy), and the priority policy's
+// node -> class table.
+//
+//go:linkname dstSchedLevels runtime.dstSchedLevels
+func dstSchedLevels() uint32
+
+//go:linkname dstSetNodePrio runtime.dstSetNodePrio
+func dstSetNodePrio(node, class uint32)
 
 //go:linkname dstActor runtime.dstActor
 func dstActor() uint64

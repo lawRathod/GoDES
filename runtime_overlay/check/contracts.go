@@ -150,16 +150,16 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:18",
-		Behaviour: "schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo, unknown fatal), the feature gates, and DSSWEEP, failing closed on malformed values.",
-		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSchedPolicies", "TestContractSwitchDelay"},
+		Behaviour: "schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo|priority|pct:K, unknown or pct without K in 1..254 fatal), the feature gates, and DSSWEEP, failing closed on malformed values.",
+		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSchedPolicies", "TestContractSchedPCTInvalid", "TestContractSwitchDelay"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:116",
+		Recipe:    "hooks/runtime/proc.hook:122",
 		Behaviour: "schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists.",
 		Tests:     []string{"TestContractMapHashCrossProcess"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:121",
+		Recipe:    "hooks/runtime/proc.hook:127",
 		Behaviour: "The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock.",
 		Tests:     []string{"TestContractMapHashCrossProcess"},
 	},
@@ -184,12 +184,12 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractIdentityLeak"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:125",
+		Recipe:    "hooks/runtime/proc.hook:131",
 		Behaviour: "A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts.",
 		Tests:     []string{"TestContractNodeInheritance", "TestContractNodeSiblings", "TestContractNodeUnlabelled"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:127",
+		Recipe:    "hooks/runtime/proc.hook:133",
 		Behaviour: "When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it.",
 		Tests:     []string{"TestContractSchedForcedOneP"},
 	},
@@ -225,26 +225,36 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:70",
-		Behaviour: "runqput applies the selected policy: fifo suppresses runnext (ready order), seeded flips the seeded runnext coin, and lifo always uses runnext so the newest-ready goroutine runs next.",
-		Tests:     []string{"TestContractSchedPolicies", "TestContractSchedLIFO"},
+		Behaviour: "runqput applies the selected policy: fifo suppresses runnext (ready order), seeded flips the seeded runnext coin, lifo always uses runnext so the newest-ready goroutine runs next, priority suppresses runnext, and pct suppresses runnext and makes the goroutine's one-shot promotion/demotion draw.",
+		Tests:     []string{"TestContractSchedPolicies", "TestContractSchedLIFO", "TestContractSchedPriority", "TestContractSchedPCT"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:92",
+		Recipe:    "hooks/runtime/proc.hook:135",
+		Behaviour: "newproc1 gives a new goroutine its run-queue class: its node's entry in the priority table under priority, a seeded draw over K levels under pct.",
+		Tests:     []string{"TestContractSchedPriority", "TestContractSchedPCT"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:137",
+		Behaviour: "Under priority and pct, runqget takes the first goroutine of the highest class in the local run queue instead of the head.",
+		Tests:     []string{"TestContractSchedPriority", "TestContractSchedPCT"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:98",
 		Behaviour: "runqputslow's batch shuffle runs under the seam, not only under race mode.",
 		Tests:     []string{"TestContractRunQueueShuffle"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:98",
+		Recipe:    "hooks/runtime/proc.hook:104",
 		Behaviour: "runqputslow's batch shuffle draws from the seeded stream instead of cheaprandn.",
 		Tests:     []string{"TestContractRunQueueShuffle"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:104",
+		Recipe:    "hooks/runtime/proc.hook:110",
 		Behaviour: "runqputbatch's local-queue shuffle runs under the seam, not only under race mode.",
 		Tests:     []string{"TestContractRunQueueShuffle"},
 	},
 	{
-		Recipe:    "hooks/runtime/proc.hook:110",
+		Recipe:    "hooks/runtime/proc.hook:116",
 		Behaviour: "runqputbatch's local-queue shuffle draws from the seeded stream.",
 		Tests:     []string{"TestContractRunQueueShuffle"},
 	},
@@ -289,7 +299,7 @@ var recipeInventory = []recipeContract{
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:43",
+		Recipe:    "hooks/runtime/runtime2.hook:49",
 		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock.",
 		Tests:     []string{"TestContractMutexWaitIdle"},
 	},

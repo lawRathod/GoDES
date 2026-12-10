@@ -85,6 +85,12 @@
 		case dstSchedLIFO:
 			// Runnext always: the newest-ready goroutine runs next.
 			next = true
+		case dstSchedPriority:
+			// The class decides at runqget; runnext would bypass it.
+			next = false
+		case dstSchedPCT:
+			next = false
+			dstPrioReady(gp)
 		}
 	} else if randomizeScheduler && next && randn(2) == 0 {
 		next = false
@@ -126,3 +132,17 @@
 	newg.dstNode = callergp.dstNode
 @@ before		if procresize(procs) != nil {
 	dstForceSched(&procs)
+@@ after		newg.ditWanted = callergp.ditWanted
+	dstPrioSpawn(newg)
+@@ after <<<
+	if next != 0 && pp.runnext.cas(next, 0) {
+		return next.ptr(), true
+	}
+>>>
+	// priority and pct: the first goroutine of the highest class in the local
+	// queue, not the head. One compare for every other policy.
+	if dstSchedPolicy >= dstSchedPriority && dstActive() {
+		if gp := dstRunqPick(pp); gp != nil {
+			return gp, false
+		}
+	}
