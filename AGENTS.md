@@ -10,10 +10,11 @@ only; benches own their dependency graphs.
 
 - Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
-  bubble transport), `runner/` (bench harness, record.json, goldens), `internal/seam/` (the only
-  `go:linkname` layer: probe, overlay stamp, net install, file cost, machine faults, and the node
-  table with its identity and syscall report in `node.go`, `node_syscall_*.go` and
-  `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
+  bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a durability boundary,
+  crash and restart, a state digest), `runner/` (bench harness, record.json, goldens),
+  `internal/seam/` (the only `go:linkname` layer: probe, overlay stamp, net install, file cost,
+  machine faults, and the node table with its identity and syscall report in `node.go`,
+  `node_syscall_*.go` and `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
 - `bench/etcd`: its own module, with the vendored etcd client under `third_party/`.
 - `bench/temporal`: its own module; Temporal SDK, server and the gRPC conformance tests live here.
 - `runtime_overlay/check` and `runtime_overlay/audit`: their own modules. `runtime_overlay/patch` is
