@@ -24,7 +24,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `faulthooks/runtime/time.hook:14` | `runtime/time.go` | replace | killed-by-test | TestContractFaultDeadlineScale |
 | `faulthooks/runtime/time.hook:16` | `runtime/time.go` | after | killed-by-test | TestContractFaultTimerDrop |
 | `faulthooks/runtime/time.hook:20` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockDriftPersists, TestContractNodeClockDriftTimers, TestContractNodeClockOffset, TestContractNodeClockStep |
-| `faulthooks/runtime/time.hook:30` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockTimerArms |
+| `faulthooks/runtime/time.hook:30` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockTicker, TestContractNodeClockTimerArms |
 | `faulthooks/runtime/time.hook:32` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockTimerReset |
 | `faulthooks/syscall/syscall_linux.hook:12` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractFaultTrapSyscall |
 | `faulthooks/syscall/syscall_linux.hook:15` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractFaultTrapSyscall6 |
@@ -149,7 +149,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 114 contracts in the overlay build, 1 of them visible on stock, 113 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 115 contracts in the overlay build, 1 of them visible on stock, 114 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -201,6 +201,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 114 contract
 | `TestContractNodeClockDriftTimers` | absent (overlay-only) | present |
 | `TestContractNodeClockOffset` | absent (overlay-only) | present |
 | `TestContractNodeClockStep` | absent (overlay-only) | present |
+| `TestContractNodeClockTicker` | absent (overlay-only) | present |
 | `TestContractNodeClockTimerArms` | absent (overlay-only) | present |
 | `TestContractNodeClockTimerReset` | absent (overlay-only) | present |
 | `TestContractNodeHostname` | absent (overlay-only) | present |
