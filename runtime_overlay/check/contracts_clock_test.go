@@ -72,6 +72,27 @@ func TestContractNodeClockOffset(t *testing.T) {
 	})
 }
 
+// TestContractNodeClockWindowStats: the runtime's per-window counters say which
+// target reached and fired, and a reading on the other node does not count.
+func TestContractNodeClockWindowStats(t *testing.T) {
+	declareContract(t, "faulthooks/runtime/time.hook:20")
+	installClockSchedule(t, 0, faults.Fault{
+		Site: faults.SiteClock, Kind: faults.Skew, Node: "n1",
+		Offset: 100 * time.Millisecond, Rate: 1000,
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		_ = at(2)
+		if reached, fired := dstFaultWindowStats(0); reached != 0 || fired != 0 {
+			t.Fatalf("n2's reading reported the n1 window reached=%d fired=%d, want 0/0", reached, fired)
+		}
+		_ = at(1)
+		if reached, fired := dstFaultWindowStats(0); reached != 1 || fired == 0 {
+			t.Fatalf("n1's reading reported reached=%d fired=%d, want 1 and >0", reached, fired)
+		}
+	})
+}
+
 // TestContractNodeClockStep: a step at 100ms moves only the target's wall
 // reading, and only from its scheduled instant. The monotonic reading does not
 // move, so time.Since across the step measures 100ms while the wall difference

@@ -348,7 +348,7 @@ var recipeInventory = []recipeContract{
 		Behaviour: "time.Now reads the calling node's declared clock: a step moves only its wall reading, drift moves its " +
 			"wall and monotonic readings, and a node with no clock keeps the stock synctest reading.",
 		Tests: []string{"TestContractNodeClockOffset", "TestContractNodeClockStep", "TestContractNodeClockDriftPersists",
-			"TestContractNodeClockDriftTimers", "TestContractNodeClockAcrossProcesses"},
+			"TestContractNodeClockDriftTimers", "TestContractNodeClockWindowStats", "TestContractNodeClockAcrossProcesses"},
 	},
 	{
 		Recipe: "faulthooks/runtime/time.hook:30",

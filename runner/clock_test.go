@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/faults/machine"
 )
 
 // TestClockRecordsStateTheSchedule: the record's clocks block is the declared
@@ -76,5 +77,28 @@ func TestTargetedRowsAreOnePerTargetedFault(t *testing.T) {
 	}
 	if got := targetedRows(nil); got != nil {
 		t.Fatalf("nil schedule targetedRows = %+v", got)
+	}
+}
+
+// TestTargetedRowsMachine: a targeted machine slot has a row, and its counters
+// come from the runtime's per-window table rather than the schedule's (which
+// the machine plane never updates). A stock runner reports the row armed and
+// not reached, because no runtime window exists here.
+func TestTargetedRowsMachine(t *testing.T) {
+	s, err := faults.NewFor(1, 0, []string{"n1"}, faults.Fault{
+		Site: faults.SiteClock, Kind: faults.Skew, Node: "n1",
+		Offset: 10 * time.Millisecond, Rate: 1000,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, _ = machine.Install(s)
+	defer func() { _, _ = machine.Install(nil) }()
+	rows := targetedRows(s)
+	if len(rows) != 1 {
+		t.Fatalf("targetedRows = %+v, want one machine row", rows)
+	}
+	if row := rows[0]; row.Node != "n1" || row.Site != string(faults.SiteClock) || !row.Armed {
+		t.Fatalf("machine row = %+v, want an armed n1 clock row", row)
 	}
 }
