@@ -64,6 +64,10 @@ func (p pathCost) Cost(c seam.FileCall, _ float64) time.Duration {
 	return ms
 }
 
+// ResetFileCost clears the per-arm attribution. The runner calls ResetFileIO at the start of every
+// arm, so a second arm's disk_by_file cannot inherit the first one's files.
+func (pathCost) ResetFileCost() { ResetDiskByFile() }
+
 // Name is what the record says the model was.
 func (p pathCost) Name() string {
 	if p.PerClass {

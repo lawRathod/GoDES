@@ -52,6 +52,13 @@ type FileCost interface {
 	Cost(c FileCall, draw float64) time.Duration
 }
 
+// FileCostReset is an optional interface for a model with per-run attribution. ResetFileIO calls
+// it, so a second arm starts from an empty account rather than inheriting the first one's calls.
+// A model whose state is a pure function of its arguments does not implement it.
+type FileCostReset interface {
+	ResetFileCost()
+}
+
 // FileIOStat is what one kind of call was charged, as the seam saw it: independent of the handler,
 // so a model that silently declines to charge still shows up as calls with no time.
 type FileIOStat struct {
@@ -125,14 +132,20 @@ func (r *Registry) FileIOStats() FileIO {
 	}
 }
 
-// ResetFileIO zeroes the account, so a second arm cannot inherit the first one's calls.
+// ResetFileIO zeroes the account, so a second arm cannot inherit the first one's calls. A model
+// with its own per-run attribution is asked to clear it here too: this is the per-arm reset point
+// the runner already uses for the durability counter.
 func (r *Registry) ResetFileIO() {
 	r.fio.mu.Lock()
-	defer r.fio.mu.Unlock()
 	r.fio.read, r.fio.write, r.fio.fsync = FileIOStat{}, FileIOStat{}, FileIOStat{}
 	r.fio.uncovered, r.fio.bypassed = 0, 0
 	r.fio.unsynced = map[int]int{}
 	r.fio.paths = map[int]string{}
+	cost := r.fio.cost
+	r.fio.mu.Unlock()
+	if c, ok := cost.(FileCostReset); ok {
+		c.ResetFileCost()
+	}
 }
 
 // fileCostState is one registry's model, its account and its per-fd bookkeeping.

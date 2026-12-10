@@ -91,3 +91,36 @@ func TestFileCostAccountingMatchesTheModel(t *testing.T) {
 		}
 	}
 }
+
+// resettingCost is a model with per-run attribution: its own account must be cleared by the same
+// per-arm reset that clears the seam's counters.
+type resettingCost struct {
+	stubCost
+	resets int
+}
+
+func (r *resettingCost) ResetFileCost() { r.resets++ }
+
+// TestResetFileIOAsksTheModelToReset: the per-arm reset is not only the seam's own account; a
+// model with per-run state is cleared through FileCostReset, while a stateless model is untouched.
+func TestResetFileIOAsksTheModelToReset(t *testing.T) {
+	c := &resettingCost{stubCost: stubCost{perKind: map[FileOp]time.Duration{FileWrite: time.Millisecond}}}
+	r := Build(Config{FileCost: c})
+	defer r.SetFileCost(nil)
+	if ms := fileCharge(3, 7, 10, 0, false); ms != 1 {
+		t.Fatalf("write charged %dms, want 1", ms)
+	}
+	r.ResetFileIO()
+	if c.resets != 1 {
+		t.Fatalf("model reset %d time(s), want 1", c.resets)
+	}
+	if got := r.FileIOStats(); !got.Empty() {
+		t.Fatalf("seam account after reset = %+v, want empty", got)
+	}
+
+	// A model without the optional interface stays the pure function it was.
+	plain := &stubCost{perKind: map[FileOp]time.Duration{FileWrite: time.Millisecond}}
+	rf := Build(Config{FileCost: plain})
+	defer rf.SetFileCost(nil)
+	rf.ResetFileIO()
+}
