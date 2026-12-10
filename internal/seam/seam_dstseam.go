@@ -62,15 +62,24 @@ func dstSetSched(policy, k uint32)
 //go:linkname dstSchedState runtime.dstSchedState
 func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
 
-func setSchedPolicy(p SchedPolicy) bool {
-	dstSetSched(uint32(p), 0)
+//go:linkname dstSchedLevels runtime.dstSchedLevels
+func dstSchedLevels() uint32
+
+//go:linkname dstSetNodePrio runtime.dstSetNodePrio
+func dstSetNodePrio(node, class uint32)
+
+func setSched(s SchedSpec) bool {
+	dstSetSched(uint32(s.Policy), s.K)
 	return true
 }
+
+func installNodePriority(index uint32, class uint8) { dstSetNodePrio(index, uint32(class)) }
 
 func schedSnapshot() (SchedState, bool) {
 	policy, procs, asyncPreempt, forced := dstSchedState()
 	return SchedState{
 		Policy:       SchedPolicy(policy),
+		K:            dstSchedLevels(),
 		Procs:        procs,
 		AsyncPreempt: asyncPreempt != 0,
 		Forced:       forced != 0,

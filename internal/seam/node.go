@@ -106,7 +106,42 @@ var nodeTable = struct {
 	index      map[string]uint32
 	identities map[uint32]NodeIdentity
 	configs    map[uint32]NodeConfig
+	// priority is the priority policy's table by node name ("" is the
+	// harness); a node not named is class 0.
+	priority map[string]uint8
 }{index: map[string]uint32{}, identities: map[uint32]NodeIdentity{}, configs: map[uint32]NodeConfig{}}
+
+// SetNodePriorities declares the priority policy's classes by node name: a
+// higher class runs first, and "" names the unlabelled harness. A node not in
+// the table is class 0. Names are resolved to indices as nodes register, so a
+// table can be declared before the run starts its nodes. It replaces any
+// earlier table; ResetNodes clears it.
+func SetNodePriorities(classes map[string]uint8) {
+	nodeTable.mu.Lock()
+	defer nodeTable.mu.Unlock()
+	nodeTable.priority = make(map[string]uint8, len(classes))
+	for name, class := range classes {
+		nodeTable.priority[name] = class
+	}
+	installNodePriority(0, nodeTable.priority[""])
+	for i, name := range nodeTable.names {
+		installNodePriority(uint32(i+1), nodeTable.priority[name])
+	}
+}
+
+// NodePriorities is the declared priority table, or nil when none was set.
+func NodePriorities() map[string]uint8 {
+	nodeTable.mu.Lock()
+	defer nodeTable.mu.Unlock()
+	if len(nodeTable.priority) == 0 {
+		return nil
+	}
+	out := make(map[string]uint8, len(nodeTable.priority))
+	for name, class := range nodeTable.priority {
+		out[name] = class
+	}
+	return out
+}
 
 // SetNode registers name (if it is new) and makes it the calling goroutine's
 // node. Every goroutine spawned from this one, directly or transitively,
@@ -256,6 +291,10 @@ func envKeys(env []string) []string {
 // ResetNodes empties the table. The runner calls it at the start of each run.
 func ResetNodes() {
 	nodeTable.mu.Lock()
+	for i := range len(nodeTable.names) + 1 {
+		installNodePriority(uint32(i), 0)
+	}
+	nodeTable.priority = nil
 	nodeTable.names = nil
 	nodeTable.index = map[string]uint32{}
 	nodeTable.identities = map[uint32]NodeIdentity{}
@@ -294,5 +333,6 @@ func nodeIndexLocked(name string) (index uint32, isNew bool) {
 	nodeTable.names = append(nodeTable.names, name)
 	i := uint32(len(nodeTable.names))
 	nodeTable.index[name] = i
+	installNodePriority(i, nodeTable.priority[name])
 	return i, true
 }

@@ -66,7 +66,7 @@ backwards: fix a violation rather than listing it.
   compares the canonical record digest (every record field except `runner.VolatileRecordFields`) and
   the `SEAMTRACE` event streams.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
-  scheduler policies (`fifo` default, `seeded`, `lifo`), one process and one record per run, in a
+  scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `pct:K`), one process and one record per run, in a
   deterministic order (bench, pin set, quiet-first profile, fifo-first policy, ascending seed).
   It is resumable: a cell is skipped only when every expected arm is present and
   its record passes `godes record check`; otherwise it is rerun. The etcd experiments are specs:
@@ -81,8 +81,12 @@ backwards: fix a violation rather than listing it.
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
   `-strict` makes a non-empty list fail the run; without it the block is informational.
-- `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`), the P count and async
-  preemption the runtime used, and whether the seam had to override the host to get them.
+- `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`pct`), `k` for
+  pct, the node `classes` for priority, the P count and async preemption the runtime used, and
+  whether the seam had to override the host to get them.
+- `priority` runs the goroutines of the highest-class node first (`runner.Bench.NodePriority`, node
+  name -> class); `pct:K` is PCT-style: a seeded class over K levels per goroutine plus one
+  promotion/demotion draw with probability 1/K. `pct` without K, or K outside 1..254, is refused.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).

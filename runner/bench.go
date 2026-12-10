@@ -183,10 +183,18 @@ type Bench[S any] struct {
 	// only a real timer ends it.
 	Budget time.Duration
 	Faults bool
-	// Sched selects the run-queue policy: "fifo" (the default), "seeded" or
-	// "lifo". DSTSCHED overrides it for one process, which is how `godes bench
-	// -sched` and a sweep cell choose a policy without a new bench binary.
-	Sched               string
+	// Sched selects the run-queue policy: "fifo" (the default), "seeded",
+	// "lifo", "priority" or "pct:K" (PCT-style, K levels). DSTSCHED overrides
+	// it for one process, which is how `godes bench -sched` and a sweep cell
+	// choose a policy without a new bench binary.
+	Sched string
+	// PCTLevels is pct's K when Sched is the bare "pct". It must agree with a
+	// K spelled in Sched; pct with no K anywhere is refused.
+	PCTLevels int
+	// NodePriority is the priority policy's table: node name -> class, higher
+	// runs first, "" is the unlabelled harness, and an unnamed node is class
+	// 0. Other policies ignore it.
+	NodePriority        map[string]uint8
 	FileCost            seam.FileCost
 	RequiresNet         bool
 	StreamDrop          bool
@@ -474,22 +482,40 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 // bench's own declaration applies; otherwise fifo. A non-fifo policy needs the
 // runtime seam, so a stock build fails instead of pretending to honour it.
 func applySchedPolicy[S any](b Bench[S]) error {
-	policy := rtseam.SchedFIFO
-	name := b.Sched
-	if v := os.Getenv("DSTSCHED"); v != "" {
-		name = v
+	spec, err := schedSpecOf(b)
+	if err != nil {
+		return err
 	}
-	if name != "" {
-		p, err := rtseam.ParseSchedPolicy(name)
-		if err != nil {
-			return err
-		}
-		policy = p
-	}
-	if !rtseam.SetSchedPolicy(policy) && policy != rtseam.SchedFIFO {
-		return fmt.Errorf("scheduler policy %s needs the runtime seam: run with -tags dstseam and the overlay", policy)
+	if !rtseam.SetSched(spec) && spec.Policy != rtseam.SchedFIFO {
+		return fmt.Errorf("scheduler policy %s needs the runtime seam: run with -tags dstseam and the overlay", spec)
 	}
 	return nil
+}
+
+// schedSpecOf is applySchedPolicy's resolution without the install. A bench's
+// bare "pct" takes K from PCTLevels; DSTSCHED must spell K itself.
+func schedSpecOf[S any](b Bench[S]) (rtseam.SchedSpec, error) {
+	if v := os.Getenv("DSTSCHED"); v != "" {
+		return rtseam.ParseSched(v)
+	}
+	name := b.Sched
+	if name == "" {
+		if b.PCTLevels != 0 {
+			return rtseam.SchedSpec{}, fmt.Errorf("PCTLevels=%d is set but Sched is not pct", b.PCTLevels)
+		}
+		return rtseam.SchedSpec{Policy: rtseam.SchedFIFO}, nil
+	}
+	if name == "pct" && b.PCTLevels != 0 {
+		name = fmt.Sprintf("pct:%d", b.PCTLevels)
+	}
+	spec, err := rtseam.ParseSched(name)
+	if err != nil {
+		return spec, err
+	}
+	if b.PCTLevels != 0 && (spec.Policy != rtseam.SchedPCT || int(spec.K) != b.PCTLevels) {
+		return spec, fmt.Errorf("PCTLevels=%d disagrees with Sched=%q", b.PCTLevels, b.Sched)
+	}
+	return spec, nil
 }
 
 // determinismClaimable reports whether this build can even make the claim.
@@ -652,6 +678,11 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	// process-wide (the runtime's identity is), so start each arm's record
 	// from an empty one.
 	rtseam.ResetNodes()
+	// The priority table is by node name, so it is declared again for every
+	// arm and binds each node as the arm registers it.
+	if len(b.NodePriority) > 0 {
+		rtseam.SetNodePriorities(b.NodePriority)
+	}
 
 	var runStart time.Time
 	var (

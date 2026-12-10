@@ -7,7 +7,9 @@ func SeamState() (present, active bool) { return false, false }
 
 // A stock build has no runtime seam, so it cannot set or report a scheduler
 // policy: the request is refused and the snapshot is absent.
-func setSchedPolicy(p SchedPolicy) bool { return false }
+func setSched(s SchedSpec) bool { return false }
+
+func installNodePriority(index uint32, class uint8) {}
 
 func schedSnapshot() (SchedState, bool) { return SchedState{}, false }
 

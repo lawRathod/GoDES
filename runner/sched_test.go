@@ -44,3 +44,50 @@ func TestRowKeyIncludesSchedPolicy(t *testing.T) {
 		t.Fatalf("rowKey ignores the policy: both are %q", rowKey(base))
 	}
 }
+
+// TestSchedSpecOfPCT pins how a bench states pct's K: in Sched ("pct:3") or
+// as PCTLevels beside a bare "pct". Missing or conflicting K is refused.
+func TestSchedSpecOfPCT(t *testing.T) {
+	t.Setenv("DSTSCHED", "")
+	want := rtseam.SchedSpec{Policy: rtseam.SchedPCT, K: 3}
+	for _, b := range []Bench[struct{}]{
+		{Name: "spelled", Sched: "pct:3"},
+		{Name: "field", Sched: "pct", PCTLevels: 3},
+		{Name: "both", Sched: "pct:3", PCTLevels: 3},
+	} {
+		got, err := schedSpecOf(b)
+		if err != nil || got != want {
+			t.Errorf("%s: schedSpecOf = %+v, %v; want %+v", b.Name, got, err, want)
+		}
+	}
+	for _, b := range []Bench[struct{}]{
+		{Name: "no-k", Sched: "pct"},
+		{Name: "zero", Sched: "pct:0"},
+		{Name: "negative", Sched: "pct", PCTLevels: -1},
+		{Name: "conflict", Sched: "pct:2", PCTLevels: 3},
+		{Name: "not-pct", Sched: "lifo", PCTLevels: 3},
+		{Name: "no-policy", PCTLevels: 3},
+	} {
+		if got, err := schedSpecOf(b); err == nil {
+			t.Errorf("%s: schedSpecOf accepted %+v", b.Name, got)
+		}
+	}
+	t.Setenv("DSTSCHED", "pct")
+	if got, err := schedSpecOf(Bench[struct{}]{Name: "env", PCTLevels: 3}); err == nil {
+		t.Errorf("DSTSCHED=pct without K was accepted: %+v", got)
+	}
+	t.Setenv("DSTSCHED", "pct:5")
+	if got, err := schedSpecOf(Bench[struct{}]{Name: "env", Sched: "fifo"}); err != nil || got.K != 5 {
+		t.Errorf("DSTSCHED=pct:5 = %+v, %v; want pct with K 5", got, err)
+	}
+}
+
+// TestRowKeyIncludesPCTLevels: pct at two K values is two cells.
+func TestRowKeyIncludesPCTLevels(t *testing.T) {
+	a := Record{Bench: "bench", Seed: 1, Profile: "quiet", Arm: "quiet", Sched: &Sched{Policy: "pct", K: 2}}
+	b := a
+	b.Sched = &Sched{Policy: "pct", K: 5}
+	if rowKey(a) == rowKey(b) {
+		t.Fatalf("rowKey ignores pct's K: both are %q", rowKey(a))
+	}
+}

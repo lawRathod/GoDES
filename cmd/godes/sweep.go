@@ -32,7 +32,7 @@ set, profile (quiet first), policy (fifo first), seed ascending.
   -spec FILE        read the sweep declaration from FILE
   -bench B[,B]      registered bench name(s) or package directories
   -profiles P[,P]   fault profiles (quiet is added when a fault is named)
-  -policies P[,P]   scheduler policies (fifo|seeded|lifo; default fifo)
+  -policies P[,P]   scheduler policies (fifo|seeded|lifo|priority|pct:K; default fifo)
   -seeds RANGE      e.g. 1-20 or 1,7,42
   -pin K=V          force a world knob; repeatable, later wins
   -pinfile FILE     a named world; repeatable
@@ -131,7 +131,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	fs.Var(&pinFileFlags, "pinfile", "pin file; repeatable")
 	fs.Var(&envFlags, "env", "environment for every cell (K=V); repeatable")
 	fs.StringVar(&profiles, "profiles", "", "comma-separated fault profiles")
-	fs.StringVar(&policies, "policies", "", "comma-separated scheduler policies (fifo|seeded|lifo)")
+	fs.StringVar(&policies, "policies", "", "comma-separated scheduler policies (fifo|seeded|lifo|priority|pct:K)")
 	fs.StringVar(&seeds, "seeds", "", "seed list or range, e.g. 1-20 or 1,7,42")
 	fs.StringVar(&record, "record", "", "record root")
 	fs.StringVar(&budget, "budget", "", "per-run wall budget (DSTBUDGET)")
@@ -482,9 +482,12 @@ func sweepPolicies(in []string) ([]string, error) {
 		if p == "" {
 			continue
 		}
-		if _, err := seam.ParseSchedPolicy(p); err != nil {
+		spec, err := seam.ParseSched(p)
+		if err != nil {
 			return nil, fmt.Errorf("sweep: %w", err)
 		}
+		// One spelling per policy, so the cell, its marker and its record agree.
+		p = spec.String()
 		if !seen[p] {
 			seen[p] = true
 			out = append(out, p)
@@ -936,6 +939,7 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 			World   any    `json:"world"`
 			Sched   *struct {
 				Policy string `json:"policy"`
+				K      uint32 `json:"k"`
 			} `json:"sched"`
 		}
 		dec := json.NewDecoder(bytes.NewReader(b))
@@ -947,6 +951,10 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 		policy := ""
 		if doc.Sched != nil {
 			policy = doc.Sched.Policy
+			if doc.Sched.K != 0 {
+				// A sweep cell names pct with its K, as -sched spells it.
+				policy = fmt.Sprintf("%s:%d", policy, doc.Sched.K)
+			}
 		}
 		out = append(out, sweepRow{Path: path, Bench: doc.Bench, Seed: doc.Seed, Profile: doc.Profile,
 			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world})
