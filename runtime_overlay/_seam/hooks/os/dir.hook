@@ -1,0 +1,43 @@
+# os/dir.go
+#
+# The synthetic /proc view's fd listing is served in memory. A host directory
+# would need getdents plus one symlink per entry, and the host syscall count
+# would then depend on how often a metrics collector reads the listing. The
+# interposer opens the directory as a nameless kernel object and answers these
+# two readdir entry points with the node's current VFS descriptors. A descriptor
+# the interposer did not open as a synthetic directory reports false and keeps
+# its stock path, so host directories and mount directories are unaffected.
+@@ after	func (f *File) Readdirnames(n int) (names []string, err error) {
+	if f != nil {
+		if procNames, ok := dstVFSProcDirNames(int(f.Fd())); ok {
+			if n < 0 {
+				return procNames, nil
+			}
+			if n == 0 {
+				return []string{}, nil
+			}
+			if n < len(procNames) {
+				return procNames[:n], nil
+			}
+			return procNames, io.EOF
+		}
+	}
+@@ after	func (f *File) ReadDir(n int) ([]DirEntry, error) {
+	if f != nil {
+		if procNames, ok := dstVFSProcDirNames(int(f.Fd())); ok {
+			dirents := make([]DirEntry, 0, len(procNames))
+			for _, name := range procNames {
+				dirents = append(dirents, fs.FileInfoToDirEntry(&fileStat{name: name, mode: ModeSymlink | 0777}))
+			}
+			if n < 0 {
+				return dirents, nil
+			}
+			if n == 0 {
+				return []DirEntry{}, nil
+			}
+			if n < len(dirents) {
+				return dirents[:n], nil
+			}
+			return dirents, io.EOF
+		}
+	}

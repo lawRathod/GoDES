@@ -508,6 +508,16 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractProcFDListing"},
 	},
 	{
+		Recipe:    "hooks/os/dir.hook:10",
+		Behaviour: "Readdirnames on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names from memory, without host getdents.",
+		Tests:     []string{"TestContractProcFDListing"},
+	},
+	{
+		Recipe:    "hooks/os/dir.hook:25",
+		Behaviour: "ReadDir on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names as directory entries from memory, without host getdents.",
+		Tests:     []string{"TestContractProcFDListing"},
+	},
+	{
 		Recipe:    "hooks/os/file.hook:27",
 		Behaviour: "Rename moves a file or directory on the node's mount, durable once both parents are fsynced.",
 		Tests:     []string{"TestContractVFSRename"},

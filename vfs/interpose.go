@@ -96,7 +96,6 @@ type Interposer struct {
 	fds        map[int]*hookFD
 	bypass     map[string]uint64
 	procDenied map[string]uint64
-	procDirs   map[uint32]map[string]*procDirCache
 }
 
 // hookFD is a descriptor the interposer opened.
@@ -120,7 +119,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 	if nodeName == nil {
 		nodeName = seam.NodeNameAt
 	}
-	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}, procDenied: map[string]uint64{}, procDirs: map[uint32]map[string]*procDirCache{}}
+	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}, procDenied: map[string]uint64{}}
 	if !active.CompareAndSwap(nil, ip) {
 		return nil, errors.New("vfs: an interposer is already installed")
 	}
@@ -128,6 +127,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 		active.Store(nil)
 		return nil, ErrNoSeam
 	}
+	seam.RegisterVFSProcDir(ip.procDirNames)
 	return ip, nil
 }
 
@@ -138,16 +138,10 @@ func (ip *Interposer) Uninstall() {
 		return
 	}
 	seam.RegisterVFS(nil)
+	seam.RegisterVFSProcDir(nil)
 	ip.mu.Lock()
 	ip.fds = map[int]*hookFD{}
-	dirs := ip.procDirs
-	ip.procDirs = map[uint32]map[string]*procDirCache{}
 	ip.mu.Unlock()
-	for _, bySuffix := range dirs {
-		for _, cache := range bySuffix {
-			_ = hostRemoveAll(cache.dir)
-		}
-	}
 	active.Store(nil)
 }
 

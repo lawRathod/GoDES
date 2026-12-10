@@ -22,10 +22,12 @@ import (
 // so omitting one sends /proc/self back to the host.
 
 const (
-	recipeProcOpen    = "hooks/os/file.hook:16"
-	recipeProcOpenDir = "hooks/os/file.hook:34"
-	recipeProcStat    = "hooks/os/stat.hook:5"
-	recipeProcLstat   = "hooks/os/stat.hook:9"
+	recipeProcOpen         = "hooks/os/file.hook:16"
+	recipeProcOpenDir      = "hooks/os/file.hook:34"
+	recipeProcReaddirnames = "hooks/os/dir.hook:10"
+	recipeProcReadDir      = "hooks/os/dir.hook:25"
+	recipeProcStat         = "hooks/os/stat.hook:5"
+	recipeProcLstat        = "hooks/os/stat.hook:9"
 )
 
 // procField returns the value of a "Name:\tvalue" line in /proc/self/status.
@@ -155,7 +157,7 @@ func TestContractProcUnknownCounted(t *testing.T) {
 // TestContractProcFDListing proves /proc/self/fd lists exactly the node's open
 // VFS descriptors and forgets one when it closes.
 func TestContractProcFDListing(t *testing.T) {
-	declareContract(t, recipeProcOpen, recipeProcOpenDir)
+	declareContract(t, recipeProcOpen, recipeProcOpenDir, recipeProcReaddirnames, recipeProcReadDir)
 	dstNodeSeamReset()
 	t.Cleanup(dstNodeSeamReset)
 
@@ -180,6 +182,29 @@ func TestContractProcFDListing(t *testing.T) {
 			names := map[string]bool{}
 			for _, e := range entries {
 				names[e.Name()] = true
+			}
+			// A metrics collector (etcd's FDUsage among them) opens the
+			// directory and calls Readdirnames, not os.ReadDir. Both must
+			// come from the same synthetic listing.
+			f, err := os.Open("/proc/self/fd")
+			if err != nil {
+				t.Fatalf("open /proc/self/fd: %v", err)
+			}
+			raw, err := f.Readdirnames(-1)
+			closeErr := f.Close()
+			if err != nil {
+				t.Fatalf("Readdirnames /proc/self/fd: %v", err)
+			}
+			if closeErr != nil {
+				t.Fatalf("close /proc/self/fd: %v", closeErr)
+			}
+			if len(raw) != len(names) {
+				t.Fatalf("Readdirnames /proc/self/fd = %v, os.ReadDir = %v", raw, names)
+			}
+			for _, name := range raw {
+				if !names[name] {
+					t.Fatalf("Readdirnames /proc/self/fd = %v, os.ReadDir = %v", raw, names)
+				}
 			}
 			return names
 		}

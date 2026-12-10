@@ -118,6 +118,8 @@ deletion.
 | `hooks/os/file.hook:16` | In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass. | TestContractVFSOpen<br>TestContractVFSOtherNode<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSENOSPC<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime<br>TestContractProcSelfIdentity<br>TestContractProcUnknownCounted<br>TestContractProcFDListing |
 | `hooks/os/file.hook:20` | Mkdir (and MkdirAll and MkdirTemp through it) creates the directory on the node's mount, durable once its parent is fsynced. | TestContractVFSMkdir<br>TestContractVFSDirSync |
 | `hooks/os/file.hook:34` | os.ReadDir routes through the interposer's open, so /proc/self/fd is the node's synthetic descriptor listing and a mount directory is read from its mirror. | TestContractProcFDListing |
+| `hooks/os/dir.hook:10` | Readdirnames on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names from memory, without host getdents. | TestContractProcFDListing |
+| `hooks/os/dir.hook:25` | ReadDir on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names as directory entries from memory, without host getdents. | TestContractProcFDListing |
 | `hooks/os/file.hook:27` | Rename moves a file or directory on the node's mount, durable once both parents are fsynced. | TestContractVFSRename |
 | `hooks/os/file_posix.hook:5` | Chtimes sets the modification time the node's mount reports. | TestContractVFSStatAcrossProcesses |
 | `hooks/os/file_unix.hook:5` | Remove unlinks a file or empty directory on the node's mount. | TestContractVFSRemove |
@@ -200,7 +202,7 @@ deletion.
 | `TestContractNodeTimeLocal` | `hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:131` |
 | `TestContractNodeUser` | `hooks/os/user/lookup.hook:7` |
-| `TestContractProcFDListing` | `hooks/os/file.hook:16`<br>`hooks/os/file.hook:34` |
+| `TestContractProcFDListing` | `hooks/os/dir.hook:10`<br>`hooks/os/dir.hook:25`<br>`hooks/os/file.hook:16`<br>`hooks/os/file.hook:34` |
 | `TestContractProcSelfIdentity` | `hooks/os/file.hook:16`<br>`hooks/os/stat.hook:5`<br>`hooks/os/stat.hook:9` |
 | `TestContractProcUnknownCounted` | `hooks/os/file.hook:16` |
 | `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:104`<br>`hooks/runtime/proc.hook:110`<br>`hooks/runtime/proc.hook:116`<br>`hooks/runtime/proc.hook:98` |
