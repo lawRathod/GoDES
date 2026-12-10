@@ -7,7 +7,7 @@ uid_gid virtualised
 num_cpu virtualised
 time_local virtualised
 environ virtualised
-file_mtime leak owned by Phase 4 (virtual file I/O)
+file_mtime virtualised
 proc_self leak owned by Phase 4 (virtual file I/O)
 x_sys_unix_direct leak module code, not GOROOT; owner phase TBD
 map_hash_seed virtualised

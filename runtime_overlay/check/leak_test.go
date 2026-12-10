@@ -16,6 +16,8 @@ import (
 	"unsafe"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/lawRathod/GoDES/vfs"
 )
 
 // sysGetrandom is SYS_GETRANDOM on linux/amd64. The overlay's syscall recipes
@@ -79,7 +81,7 @@ var scoreboardSources = []scoreboardSource{
 	{name: "num_cpu"},
 	{name: "time_local"},
 	{name: "environ"},
-	{name: "file_mtime", reason: "owned by Phase 4 (virtual file I/O)"},
+	{name: "file_mtime"},
 	{name: "proc_self", reason: "owned by Phase 4 (virtual file I/O)"},
 	{name: "x_sys_unix_direct", reason: "module code, not GOROOT; owner phase TBD"},
 	{name: "map_hash_seed"},
@@ -88,12 +90,13 @@ var scoreboardSources = []scoreboardSource{
 // scoreboardPerNodeKeys are the values every virtualised row reports for each
 // node. They are compared across the three child processes for one node.
 var scoreboardPerNodeKeys = []string{
-	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random",
+	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random", "mtime",
 }
 
 // scoreboardNodeKeys must differ between the two nodes: the plan declares
-// hostname, pid, uname's nodename, the environment and getrandom per node.
-var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random"}
+// hostname, pid, uname's nodename, the environment and getrandom per node. Each node writes its
+// file an hour later than the one before, so its mount's mtime differs too.
+var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime"}
 
 // scoreboardProcess is one child process's report.
 type scoreboardProcess struct {
@@ -266,8 +269,26 @@ func TestChildLeakScoreboard(t *testing.T) {
 	envs := make([]string, 0, len(scoreboardNodes))
 	uidOverrides := make([]int, 0, len(scoreboardNodes))
 	gidOverrides := make([]int, 0, len(scoreboardNodes))
+	mtimes := make([]time.Time, 0, len(scoreboardNodes))
+	mtimeWant := make([]time.Time, 0, len(scoreboardNodes))
+	diskBase := t.TempDir() + "/disk"
 
 	synctest.Test(t, func(t *testing.T) {
+		// file_mtime: each node writes a file on its own mount and stats it through package os.
+		disk := vfs.NewAt(diskBase)
+		defer disk.Close()
+		ip, err := vfs.Install(disk, func(index uint32) string {
+			for _, n := range scoreboardNodes {
+				if n.index == index {
+					return n.name
+				}
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatalf("vfs install: %v", err)
+		}
+		defer ip.Uninstall()
 		for _, n := range scoreboardNodes {
 			dstNodeSet(n.index)
 
@@ -330,15 +351,34 @@ func TestChildLeakScoreboard(t *testing.T) {
 			uidOverrides[len(uidOverrides)-1] = os.Getuid()
 			gidOverrides[len(gidOverrides)-1] = os.Getgid()
 			dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
+
+			m, err := disk.Mount(n.name)
+			if err != nil {
+				t.Fatalf("mount %s: %v", n.name, err)
+			}
+			path := m.Dir() + "/mtime.txt"
+			mtimeWant = append(mtimeWant, time.Now())
+			if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
+				t.Fatalf("write on %s's mount: %v", n.name, err)
+			}
+			fi, err := os.Stat(path)
+			if err != nil {
+				t.Fatalf("stat on %s's mount: %v", n.name, err)
+			}
+			mtimes = append(mtimes, fi.ModTime())
 		}
 
-		// The leak rows are probed once, inside the same bubble. They are
-		// expected to fail today and are fenced with a reason in the table.
-		insideFI, err := os.Stat(host.mtimePath)
-		if err != nil {
-			t.Fatalf("stat in bubble: %v", err)
+		// file_mtime leaks when a node's file reports anything but the bubble time of its write
+		// (a host mtime is wall-clock time, decades after the bubble's 2000-01-01 start).
+		fileLeaks := false
+		for i := range mtimes {
+			if !mtimes[i].Equal(mtimeWant[i]) || mtimes[i].Equal(host.mtime) {
+				fileLeaks = true
+			}
 		}
-		fileLeaks := insideFI.ModTime().Equal(host.mtime)
+
+		// The remaining leak rows are probed once, inside the same bubble. They are
+		// expected to fail today and are fenced with a reason in the table.
 		insidePid, err := procPid()
 		if err != nil {
 			t.Fatalf("/proc/self in bubble: %v", err)
@@ -350,9 +390,9 @@ func TestChildLeakScoreboard(t *testing.T) {
 			xtimeDelta > 30*time.Minute || !xrandRepeat
 
 		for i, n := range scoreboardNodes {
-			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x\n",
+			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d\n",
 				n.index, hostnames[i], pids[i], uids[i], gids[i], ncpus[i], zones[i], offsets[i],
-				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i])
+				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i], mtimes[i].UnixNano())
 		}
 
 		results := map[string]string{
