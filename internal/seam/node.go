@@ -209,6 +209,20 @@ func SetNodeIndex(index uint32) uint32 { return setNode(index) }
 // NodeIndex is the calling goroutine's node index; 0 means unlabelled.
 func NodeIndex() uint32 { return currentNode() }
 
+// NodeIndexByName is name's registered index, and false when the run never
+// registered it. A node director resolves a fault target through this before
+// freezing it, so a name the run did not declare is refused rather than
+// silently freezing the harness.
+func NodeIndexByName(name string) (uint32, bool) {
+	if name == "" {
+		return 0, false
+	}
+	nodeTable.mu.Lock()
+	defer nodeTable.mu.Unlock()
+	index, ok := nodeTable.index[name]
+	return index, ok
+}
+
 // NodeName is the name registered for the calling goroutine's node, or "" for
 // the unlabelled harness.
 func NodeName() string { return NodeNameAt(NodeIndex()) }

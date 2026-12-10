@@ -46,7 +46,29 @@
 	// dstDelay counts this goroutine's switch-delay yields (feature D), so a
 	// delay is addressable by (actor, site, ordinal) like any other decision.
 	dstDelay uint32
+	// Node pause: a goroutine frozen by a node.pause window is moved off the run
+	// queue onto its node's held list, and wakes when the window closes.
+	// dstPauseNext links the list (guintptr keeps the scheduler path free of
+	// write barriers); dstPauseHeld is 1 while the goroutine is on it;
+	// dstPausing stops the gopark gate from recursing into itself.
+	dstPauseNext guintptr
+	dstPauseHeld uint32
+	dstPausing   uint32
 @@ after	var isIdleInSynctest = [len(waitReasonStrings)]bool{
 	waitReasonSyncMutexLock:         true,
 	waitReasonSyncRWMutexLock:       true,
 	waitReasonSyncRWMutexRLock:      true,
+	// A goroutine held by a node.pause window is idle as far as synctest is
+	// concerned: it cannot run, and the pause's thaw timer is what advances
+	// the bubble. Without this, a paused node would look like a busy
+	// goroutine and the bubble would never move.
+	waitReasonNodePaused: true,
+
+@@ after		waitReasonCleanupWait                             // "cleanup wait"
+	// waitReasonNodePaused is a goroutine held off the run queue by an open
+	// node.pause window. It is idle in synctest: only the window's thaw wakes
+	// it.
+	waitReasonNodePaused // "node paused"
+
+@@ after		waitReasonCleanupWait:           "cleanup wait",
+	waitReasonNodePaused:            "node paused",

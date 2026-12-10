@@ -38,6 +38,15 @@ func dstFaultNow() int64
 //go:linkname dstFaultBaseN runtime.dstFaultBaseN
 func dstFaultBaseN() int64
 
+//go:linkname dstFaultInit runtime.dstFaultInit
+func dstFaultInit()
+
+//go:linkname dstNodeFreeze runtime.dstNodeFreeze
+func dstNodeFreeze(index uint32)
+
+//go:linkname dstNodeThaw runtime.dstNodeThaw
+func dstNodeThaw(index uint32)
+
 //go:linkname dstFaultIORegister runtime.dstFaultIORegister
 func dstFaultIORegister(fn func(op uint32, n int, now int64) error)
 
@@ -61,6 +70,29 @@ func FaultNowNanos() int64 { return dstFaultNow() }
 
 // FaultBaseNanos is the runtime's clock at the instant it first saw the bubble.
 func FaultBaseNanos() int64 { return dstFaultBaseN() }
+
+// InitFaultBase makes the runtime adopt its fault-clock origin now and returns
+// it. A node director calls this before scheduling its windows, so the pause
+// bit and the director's timers share one origin; without it the origin would
+// be the first unrelated fault hook.
+func InitFaultBase() int64 {
+	dstFaultInit()
+	return dstFaultBaseN()
+}
+
+// NodeFreeze stops the runtime from running index's goroutines until NodeThaw.
+// It reports false when this build has no fault seam.
+func NodeFreeze(index uint32) bool {
+	dstNodeFreeze(index)
+	return true
+}
+
+// NodeThaw clears index's frozen state and makes every goroutine it held
+// runnable. It reports false when this build has no fault seam.
+func NodeThaw(index uint32) bool {
+	dstNodeThaw(index)
+	return true
+}
 
 // installFaultNodeName binds a node index to its name's hash in the runtime,
 // so a targeted window can compare against the calling goroutine's node without

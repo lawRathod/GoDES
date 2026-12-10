@@ -34,6 +34,14 @@ func FaultStats() (armed, reached, fired uint64) { return 0, 0, 0 }
 func FaultNowNanos() int64  { return 0 }
 func FaultBaseNanos() int64 { return 0 }
 
+// InitFaultBase reports no runtime fault clock: a stock build cannot freeze a
+// node.
+func InitFaultBase() int64 { return 0 }
+
+// NodeFreeze and NodeThaw report false: a stock build has no run queue to hold.
+func NodeFreeze(index uint32) bool { return false }
+func NodeThaw(index uint32) bool   { return false }
+
 // installFaultNodeName does nothing: a stock build has no runtime window table
 // that could be targeted.
 func installFaultNodeName(index uint32, name string) {}

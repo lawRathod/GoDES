@@ -31,6 +31,12 @@ func dstFaultNodeNameSet(index uint32, name string)
 //go:linkname dstFaultWindowStats runtime.dstFaultWindowStats
 func dstFaultWindowStats(i uint32) (reached uint32, fired uint64)
 
+//go:linkname dstNodeFreeze runtime.dstNodeFreeze
+func dstNodeFreeze(index uint32)
+
+//go:linkname dstNodeThaw runtime.dstNodeThaw
+func dstNodeThaw(index uint32)
+
 //go:linkname dstIORead runtime.dstIORead
 func dstIORead() uint64
 

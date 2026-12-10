@@ -42,6 +42,9 @@ type Schedule struct {
 	// clocks is the declared per-node clock, in first-declaration order. It is a view of
 	// the schedule's clock faults, kept so the record can state what a node's time read.
 	clocks []NodeClock
+	// markHooks are the callbacks a node director registers to resolve an
+	// anchored window when its mark arrives.
+	markHooks []func(name string, at time.Duration)
 }
 
 // New validates fs and returns the schedule they describe. A targeted fault is
@@ -89,6 +92,9 @@ func NewFor(seed uint64, t0 time.Duration, nodes []string, fs ...Fault) (*Schedu
 		s.cov = append(s.cov, Coverage{Fault: f})
 	}
 	if err := s.checkClockWindows(); err != nil {
+		return nil, err
+	}
+	if err := s.checkNodeWindows(); err != nil {
 		return nil, err
 	}
 	s.clocks = s.nodeClocks()
@@ -144,6 +150,30 @@ func overlaps(a, b window) bool {
 		return true
 	}
 	return a.fault.End > b.fault.Start
+}
+
+// checkNodeWindows refuses two node events that overlap on one node. A crash
+// and a pause at the same instant would leave the node's state ambiguous: the
+// restart and the resume would fight over the same goroutines.
+func (s *Schedule) checkNodeWindows() error {
+	byNode := map[string][]window{}
+	for _, w := range s.wins {
+		if w.fault.Site == SiteNode {
+			byNode[w.fault.Node] = append(byNode[w.fault.Node], w)
+		}
+	}
+	for node, ws := range byNode {
+		for i := 0; i < len(ws); i++ {
+			for j := i + 1; j < len(ws); j++ {
+				if overlaps(ws[i], ws[j]) {
+					return fmt.Errorf("faults: node %q has overlapping node windows [%v,%v) and [%v,%v): "+
+						"a node can crash or pause once at a time (%w)",
+						node, ws[i].fault.Start, ws[i].fault.End, ws[j].fault.Start, ws[j].fault.End, ErrBadNodeFault)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // nodeClocks derives the declared clock of every targeted node, in the order
@@ -246,11 +276,70 @@ func (s *Schedule) Mark(name string, now time.Duration) {
 		return
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if s.marked(name) {
+		s.mu.Unlock()
 		return
 	}
 	s.marks = append(s.marks, mark{name: name, at: now})
+	hooks := append([]func(string, time.Duration){}, s.markHooks...)
+	s.mu.Unlock()
+	for _, fn := range hooks {
+		fn(name, now)
+	}
+}
+
+// OnMark registers fn to run when an anchor is marked, once per mark, outside
+// the schedule lock. A node director uses it to resolve an anchored window at
+// the instant the bench marks it. fn must not block: the bench's Drive goroutine
+// is usually the marker.
+func (s *Schedule) OnMark(fn func(name string, at time.Duration)) {
+	if s == nil || fn == nil {
+		return
+	}
+	s.mu.Lock()
+	for _, m := range s.marks {
+		if m.name != "" {
+			at := m.at
+			s.mu.Unlock()
+			fn(m.name, at)
+			s.mu.Lock()
+		}
+	}
+	s.markHooks = append(s.markHooks, fn)
+	s.mu.Unlock()
+}
+
+// MarkNodeFired records that one declared node window began: the node plane's
+// reached fact and one firing. index is the fault's declaration order, the same
+// index Coverage uses. Other sites' rows are refused so a call cannot mark the
+// wrong plane.
+func (s *Schedule) MarkNodeFired(index int) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if index < 0 || index >= len(s.cov) || s.cov[index].Fault.Site != SiteNode {
+		return
+	}
+	s.cov[index].Reached = true
+	s.cov[index].Fired++
+}
+
+// MarkNodeHealed records that one declared node window closed at now: the node
+// was restarted or resumed.
+func (s *Schedule) MarkNodeHealed(index int, now time.Duration) {
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if index < 0 || index >= len(s.cov) || s.cov[index].Fault.Site != SiteNode {
+		return
+	}
+	s.cov[index].Reached = true
+	s.cov[index].Recovered = now
+	s.cov[index].Healed = true
 }
 
 // marked reports whether name was marked. The caller holds s.mu.

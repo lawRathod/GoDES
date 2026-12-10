@@ -15,3 +15,19 @@
 	if gp != nil && dstFaultSelect(dstFaultKindStrand, gp.dstSeed) {
 		return
 	}
+
+@@ after	func gopark(unlockf func(*g, unsafe.Pointer) bool, lock unsafe.Pointer, reason waitReason, traceReason traceBlockReason, traceskip int) {
+	// A paused node's goroutine waits for its window before performing the
+	// park its caller asked for. The gate re-enters gopark for the pause
+	// wait; dstPausing makes that inner call skip the gate.
+	dstPauseGate(getg())
+
+@@ after		dstTraceEvent(dstTraceReady, gp.dstSeed, uint64(gp.goid), uint64(getg().goid))
+	if dstPauseHoldReady(gp) {
+		return
+	}
+
+@@ before		execute(gp, inheritTime)
+	if dstPauseHoldRunnable(gp) {
+		goto top
+	}
