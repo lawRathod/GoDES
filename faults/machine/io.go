@@ -56,6 +56,9 @@ func itoa(v uint64) string {
 type ioFaults struct {
 	view  faults.Sampler
 	sleep func(time.Duration)
+	// targeted is true when any io fault names a node. Only then does the
+	// action pay for the seam's node lookup; an untargeted profile is unchanged.
+	targeted bool
 }
 
 var (
@@ -77,16 +80,20 @@ func (f *ioFaults) action(op uint32, _ int, now int64) error {
 	}
 	at := time.Duration(now - seam.FaultBaseNanos())
 	key := opname(op)
+	node := ""
+	if f.targeted {
+		node = seam.NodeName()
+	}
 	// Magnitude first: a delay is what makes a dependency slow, and it composes with a failure
 	// rather than replacing it.
-	if m, ok := f.view.Magnitude(at, key); ok {
+	if m, ok := f.view.MagnitudeFrom(at, key, node, ""); ok {
 		ioReached.Add(1)
 		if delay := m.Offset; delay > 0 && f.sleep != nil {
 			ioFired.Add(1)
 			f.sleep(delay)
 		}
 	}
-	if _, ok := f.view.Hit(at, key); ok {
+	if _, ok := f.view.HitFrom(at, key, node, ""); ok {
 		ioReached.Add(1)
 		ioFired.Add(1)
 		return fmt.Errorf("machine: injected io failure on %s: %w", key, syscall.EIO)
@@ -119,11 +126,17 @@ func ioFaultsFor(s *faults.Schedule, opts Options) (*ioFaults, error) {
 		}
 	}
 	ioArmed.Store(uint64(len(io)))
+	targeted := false
+	for _, f := range io {
+		if f.Node != "" {
+			targeted = true
+		}
+	}
 	if opts.Sleep == nil {
 		// Only Fail faults: a nil sleep is fine, and checked above when a Delay needs one.
-		return &ioFaults{view: s.At(faults.SiteIO), sleep: nil}, nil
+		return &ioFaults{view: s.At(faults.SiteIO), sleep: nil, targeted: targeted}, nil
 	}
-	return &ioFaults{view: s.At(faults.SiteIO), sleep: opts.Sleep}, nil
+	return &ioFaults{view: s.At(faults.SiteIO), sleep: opts.Sleep, targeted: targeted}, nil
 }
 
 // Now is the machine plane's clock, measured since the runtime's T0, the instant it first saw the bubble.

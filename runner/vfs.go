@@ -171,7 +171,7 @@ func (a *armDisk) mount(node string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	fa, err := vfs.ScheduleFaults(a.sched, a.clock)
+	fa, err := vfs.ScheduleFaultsFor(a.sched, node, a.clock)
 	if err != nil {
 		return "", fmt.Errorf("runner: Env.Mount(%q): %w", node, err)
 	}
@@ -197,8 +197,7 @@ func vfsFaultsOf(s *faults.Schedule) []string {
 
 // validateDiskFaults refuses a disk fault the VFS cannot realise, before the world is built.
 func validateDiskFaults(s *faults.Schedule) error {
-	_, err := vfs.ScheduleFaults(s, nil)
-	return err
+	return vfs.ValidateFaults(s)
 }
 
 // freeze captures node's durable image and makes its later syncs no-ops.

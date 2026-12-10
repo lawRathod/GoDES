@@ -25,6 +25,9 @@ func dstFaultBaseN() int64
 //go:linkname dstFaultReset runtime.dstFaultReset
 func dstFaultReset()
 
+//go:linkname dstFaultNodeNameSet runtime.dstFaultNodeNameSet
+func dstFaultNodeNameSet(index uint32, name string)
+
 //go:linkname dstIORead runtime.dstIORead
 func dstIORead() uint64
 

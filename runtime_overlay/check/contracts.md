@@ -87,6 +87,9 @@ deletion.
 | `hooks/runtime/time.hook:14` | The timer heap's tie-break order draws from the seeded stream. | TestContractTimerOrder |
 | `faulthooks/runtime/time.hook:14` | Sleep and timer deadlines are scaled by the active deadline fault. | TestContractFaultDeadlineScale |
 | `faulthooks/runtime/time.hook:16` | A timer arming selected by the drop fault is pushed to maxWhen, deferring the deadline instead of hanging. | TestContractFaultTimerDrop |
+| `faulthooks/runtime/time.hook:20` | time.Now reads the calling node's declared clock: a step moves only its wall reading, drift moves its wall and monotonic readings, and a node with no clock keeps the stock synctest reading. | TestContractNodeClockOffset<br>TestContractNodeClockStep<br>TestContractNodeClockDriftTimers<br>TestContractNodeClockAcrossProcesses |
+| `faulthooks/runtime/time.hook:30` | A timer, ticker or sleep armed on a drifting node has its deadline and period stretched by that node's rate, so a 1s timer on a 2000 permille node fires after 500ms of shared time. | TestContractNodeClockDriftTimers<br>TestContractNodeClockTimerArms<br>TestContractNodeClockAcrossProcesses |
+| `faulthooks/runtime/time.hook:32` | Reset re-arms a timer by the resetting node's drift, not by the rate in force when the timer was created. | TestContractNodeClockTimerReset |
 | `hooks/runtime/time_nofake.hook:14` | nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine. | TestContractBubbleTime |
 | `faulthooks/internal/poll/fd_fsync_posix.hook:10` | FD.Fsync enters the durability site and deduplicates the underlying syscall charge, so one fsync is counted once. | allowlisted: reachable; no observable effect: on linux/amd64 os.File.Sync reaches syscall.Fsync, whose own recipe still applies the delay and counts the operation |
 | `faulthooks/internal/poll/fd_unix.hook:10` | FD.Read applies the machine.io delay/fail action. | TestContractFaultIORead |
@@ -194,6 +197,12 @@ deletion.
 | `TestContractNetDialRoutes` | `hooks/net/dial.hook:19` |
 | `TestContractNetListenRoutes` | `hooks/net/dial.hook:23` |
 | `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
+| `TestContractNodeClockAcrossProcesses` | `faulthooks/runtime/time.hook:20`<br>`faulthooks/runtime/time.hook:30` |
+| `TestContractNodeClockDriftTimers` | `faulthooks/runtime/time.hook:20`<br>`faulthooks/runtime/time.hook:30` |
+| `TestContractNodeClockOffset` | `faulthooks/runtime/time.hook:20` |
+| `TestContractNodeClockStep` | `faulthooks/runtime/time.hook:20` |
+| `TestContractNodeClockTimerArms` | `faulthooks/runtime/time.hook:30` |
+| `TestContractNodeClockTimerReset` | `faulthooks/runtime/time.hook:32` |
 | `TestContractNodeHostname` | `hooks/os/sys.hook:6` |
 | `TestContractNodeIdentityAcrossProcesses` | `hooks/os/sys.hook:6`<br>`hooks/os/user/lookup.hook:7`<br>`hooks/runtime/debug.hook:6`<br>`hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeInheritance` | `hooks/runtime/proc.hook:131` |

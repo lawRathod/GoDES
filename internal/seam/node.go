@@ -347,5 +347,8 @@ func nodeIndexLocked(name string) (index uint32, isNew bool) {
 	i := uint32(len(nodeTable.names))
 	nodeTable.index[name] = i
 	installNodePriority(i, nodeTable.priority[name])
+	// A targeted fault compares this stable hash, so binding it here means a
+	// schedule may be installed before the node's first goroutine starts.
+	installFaultNodeName(i, name)
 	return i, true
 }

@@ -39,10 +39,24 @@ type Schedule struct {
 	// decisions counts the queries this schedule answered. Diagnostics: it draws nothing and
 	// feeds no decision.
 	decisions uint64
+	// clocks is the declared per-node clock, in first-declaration order. It is a view of
+	// the schedule's clock faults, kept so the record can state what a node's time read.
+	clocks []NodeClock
 }
 
-// New validates fs and returns the schedule they describe.
+// New validates fs and returns the schedule they describe. A targeted fault is
+// refused: no run's node names were declared, so no target can be resolved. An
+// untargeted schedule is exactly the schedule this package built before node
+// targeting existed.
 func New(seed uint64, t0 time.Duration, fs ...Fault) (*Schedule, error) {
+	return NewFor(seed, t0, nil, fs...)
+}
+
+// NewFor is New with the node names the run declares. A fault may target only
+// one of those names; an unknown target is an error at construction, not a
+// silent no-op when the target goroutine runs. Duplicate names are accepted (a
+// caller may pass its table as it built it) and the empty name is not a target.
+func NewFor(seed uint64, t0 time.Duration, nodes []string, fs ...Fault) (*Schedule, error) {
 	s := &Schedule{
 		seed:  seed,
 		t0:    t0,
@@ -50,9 +64,21 @@ func New(seed uint64, t0 time.Duration, fs ...Fault) (*Schedule, error) {
 		cov:   make([]Coverage, 0, len(fs)),
 		marks: make([]mark, 0, len(fs)),
 	}
+	known := make(map[string]bool, len(nodes))
+	var names []string
+	for _, name := range nodes {
+		if name == "" || known[name] {
+			continue
+		}
+		known[name] = true
+		names = append(names, name)
+	}
 	for i, f := range fs {
 		if err := f.Validate(); err != nil {
 			return nil, fmt.Errorf("faults: fault %d (%s at %s): %w", i, f.Kind, f.Site, err)
+		}
+		if err := checkTarget(i, f, known, names); err != nil {
+			return nil, err
 		}
 		s.wins = append(s.wins, window{
 			fault:    f,
@@ -62,7 +88,106 @@ func New(seed uint64, t0 time.Duration, fs ...Fault) (*Schedule, error) {
 		})
 		s.cov = append(s.cov, Coverage{Fault: f})
 	}
+	if err := s.checkClockWindows(); err != nil {
+		return nil, err
+	}
+	s.clocks = s.nodeClocks()
 	return s, nil
+}
+
+// checkTarget refuses a fault that names a node the run did not declare.
+func checkTarget(i int, f Fault, known map[string]bool, names []string) error {
+	for _, what := range []struct {
+		field string
+		name  string
+	}{{"Node", f.Node}, {"Peer", f.Peer}} {
+		if what.name == "" || known[what.name] {
+			continue
+		}
+		return fmt.Errorf("faults: fault %d (%s at %s): %w: %s=%q (declared: %v)",
+			i, f.Kind, f.Site, ErrUnknownNode, what.field, what.name, names)
+	}
+	return nil
+}
+
+// checkClockWindows refuses overlapping drift windows on one node: the rate at
+// an instant would otherwise depend on declaration order, and the record would
+// no longer be a statement of what the run's clocks did.
+func (s *Schedule) checkClockWindows() error {
+	byNode := map[string][]window{}
+	for _, w := range s.wins {
+		if w.fault.Site == SiteClock && w.fault.Kind == Delay && w.fault.Node != "" {
+			byNode[w.fault.Node] = append(byNode[w.fault.Node], w)
+		}
+	}
+	for node, ws := range byNode {
+		for i := 0; i < len(ws); i++ {
+			for j := i + 1; j < len(ws); j++ {
+				if overlaps(ws[i], ws[j]) {
+					return fmt.Errorf("faults: node %q has overlapping drift windows [%v,%v) and [%v,%v): "+
+						"a node's rate must be one value at every instant (%w)",
+						node, ws[i].fault.Start, ws[i].fault.End, ws[j].fault.Start, ws[j].fault.End, ErrBadClockTarget)
+				}
+			}
+		}
+	}
+	return nil
+}
+
+// overlaps reports whether two windows share an instant. An open-ended window
+// shares every instant after its start.
+func overlaps(a, b window) bool {
+	if a.fault.Start > b.fault.Start {
+		a, b = b, a
+	}
+	if a.fault.End == 0 {
+		return true
+	}
+	return a.fault.End > b.fault.Start
+}
+
+// nodeClocks derives the declared clock of every targeted node, in the order
+// each node's first clock fault appears. Steps and drift keep declaration order.
+func (s *Schedule) nodeClocks() []NodeClock {
+	var out []NodeClock
+	at := map[string]int{}
+	for _, w := range s.wins {
+		f := w.fault
+		if f.Site != SiteClock || f.Node == "" {
+			continue
+		}
+		i, ok := at[f.Node]
+		if !ok {
+			i = len(out)
+			at[f.Node] = i
+			out = append(out, NodeClock{Node: f.Node})
+		}
+		switch f.Kind {
+		case Skew:
+			out[i].Steps = append(out[i].Steps, ClockStep{At: f.Start, Offset: f.Offset})
+		case Delay:
+			out[i].Drift = append(out[i].Drift, ClockDrift{Start: f.Start, End: f.End, Scale: f.Scale})
+		}
+	}
+	return out
+}
+
+// NodeClocks returns the declared clocks of the nodes this schedule targets.
+// An untargeted schedule returns nil: the shared clock has no settings of its
+// own.
+func (s *Schedule) NodeClocks() []NodeClock {
+	if s == nil || len(s.clocks) == 0 {
+		return nil
+	}
+	out := make([]NodeClock, len(s.clocks))
+	for i, c := range s.clocks {
+		out[i] = NodeClock{
+			Node:  c.Node,
+			Steps: append([]ClockStep(nil), c.Steps...),
+			Drift: append([]ClockDrift(nil), c.Drift...),
+		}
+	}
+	return out
 }
 
 // endAt resolves an End offset to an absolute instant; the zero offset stays zero, which is
@@ -225,6 +350,9 @@ type ResolvedWindow struct {
 	EndMs    int64
 	Anchored bool
 	Resolved bool
+	// Node and Peer are the declared target, empty when the window is not targeted.
+	Node string
+	Peer string
 }
 
 // ResolvedWindows returns every declared window in absolute milliseconds, in declaration order.
@@ -237,7 +365,8 @@ func (s *Schedule) ResolvedWindows() []ResolvedWindow {
 	out := make([]ResolvedWindow, 0, len(s.wins))
 	for i := range s.wins {
 		w := &s.wins[i]
-		rw := ResolvedWindow{Site: w.fault.Site, Kind: w.fault.Kind, Resolved: true, Anchored: w.fault.Anchor != ""}
+		rw := ResolvedWindow{Site: w.fault.Site, Kind: w.fault.Kind, Resolved: true, Anchored: w.fault.Anchor != "",
+			Node: w.fault.Node, Peer: w.fault.Peer}
 		if rw.Anchored {
 			rw.Resolved = false
 			for j := range s.marks {
