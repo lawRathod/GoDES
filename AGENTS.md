@@ -75,6 +75,11 @@ backwards: fix a violation rather than listing it.
 - `go tool godes record check <root> [--strict]` validates the rows under a record root: checks,
   fingerprint, series or a stated `"samples": "n/a: <reason>"`, and a unit per series measure.
   Budget-aborted, transcript and sweep-driver rows are counted as their own classes.
+- `go tool godes calibrate` measures the CPU ledger's rates on this machine (syscall, byte and message
+  timed outside a bubble; dispatch fitted to an etcd seed-1 run's real bubble CPU) and prints the
+  four constants to commit in `internal/seam/cpu.go`. A run overrides them with the runner-owned
+  pins `-pin cpu.dispatch_ps=N` (also `cpu.syscall_ps`, `cpu.byte_ps`, `cpu.message_ps`), which a
+  bench's world never sees.
 
 ## Reading output
 

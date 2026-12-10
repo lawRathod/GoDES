@@ -26,14 +26,25 @@ type CPUModel struct {
 	MessagePs  uint64 `json:"message_ps"`
 }
 
-// The calibrated rates: the default CPUModel of every run. They are zero
-// until a calibration is committed, so an uncalibrated run counts every class
-// and prices none of it.
+// The calibrated rates: the default CPUModel of every run.
+//
+// Produced by `go tool godes calibrate` (cmd/godes/calibrate.go) on the machine
+// named below, once, and committed as constants; rerun the command and replace
+// all four together, never one by hand. Syscall, byte and message are timed
+// with the real wall clock outside any bubble at GOMAXPROCS=1, median of 7
+// trials: a raw getppid; the marginal cost per byte of a page-cached pread at
+// the etcd run's mean payload (265 bytes); a 1-byte loopback TCP write plus
+// read. Dispatch is fitted to an etcd run (seed 1, quiet, both arms): the
+// host CPU its bubbles used (165.1 ms, from getrusage) minus what the other
+// three classes explain, over its 10386 parks. It is the mean CPU of the work
+// between two parks; the bare scheduler cost of a park measured 124 ns.
+//
+//	machine: VirtualApple @ 2.50GHz, 5 CPUs, linux 6.18.56, linux/amd64, go1.27.4
 const (
-	CPUDispatchPsCalibrated uint64 = 0
-	CPUSyscallPsCalibrated  uint64 = 0
-	CPUBytePsCalibrated     uint64 = 0
-	CPUMessagePsCalibrated  uint64 = 0
+	CPUDispatchPsCalibrated uint64 = 15_636_913
+	CPUSyscallPsCalibrated  uint64 = 134_473
+	CPUBytePsCalibrated     uint64 = 25
+	CPUMessagePsCalibrated  uint64 = 1_649_968
 )
 
 // CalibratedCPUModel is the model a run uses when nothing overrides it.

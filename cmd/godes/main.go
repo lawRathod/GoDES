@@ -29,6 +29,7 @@ usage:
   godes overlay gen [-goroot DIR]
   godes overlay verify
   godes profiles [flags]
+  godes calibrate [-record DIR] [-trials N]
   godes docs
 
 bench run flags:
@@ -109,6 +110,8 @@ func main() {
 		err = profilesCommand(os.Args[2:])
 	case "docs":
 		err = docsCommand(os.Args[2:])
+	case "calibrate":
+		err = calibrateCommand(os.Args[2:])
 	case "-h", "--help", "help":
 		fmt.Print(usage)
 		return
