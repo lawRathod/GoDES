@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"io/fs"
 	"os"
 	"sort"
 )
@@ -17,6 +18,10 @@ type inode struct {
 	f       *os.File
 	durSize int64 // size at the last sync (journaled mode)
 	undo    []undoRec
+	perm    fs.FileMode
+	// mtime is the clock reading of the last write, truncate or Chtimes; durMtime is mtime as
+	// of the last sync, which is what a crash restores. Neither enters the digest.
+	mtime, durMtime int64
 
 	// snapshot mode: a raw handle writes behind the package's back, so the durable image is
 	// kept whole instead of as an undo log.
@@ -154,6 +159,7 @@ func (n *inode) truncate(size int64) error {
 
 // sync commits the live image. In snapshot mode each dirty extent is offered to tear.
 func (n *inode) sync(p string, tear func(string, int64, int) int) error {
+	n.durMtime = n.mtime
 	if !n.snapshot {
 		size, err := n.size()
 		if err != nil {
@@ -252,6 +258,7 @@ func (f *File) writeAt(b []byte, off int64) (int, error) {
 			keep = k
 		}
 	}
+	f.n.mtime = now()
 	if _, err := f.f.WriteAt(b[:keep], off); err != nil {
 		return 0, err
 	}
@@ -287,6 +294,7 @@ func (f *File) Truncate(size int64) error {
 	if err := f.live(); err != nil {
 		return err
 	}
+	f.n.mtime = now()
 	return f.n.truncate(size)
 }
 
