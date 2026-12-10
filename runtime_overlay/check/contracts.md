@@ -87,7 +87,7 @@ deletion.
 | `hooks/runtime/time.hook:14` | The timer heap's tie-break order draws from the seeded stream. | TestContractTimerOrder |
 | `faulthooks/runtime/time.hook:14` | Sleep and timer deadlines are scaled by the active deadline fault. | TestContractFaultDeadlineScale |
 | `faulthooks/runtime/time.hook:16` | A timer arming selected by the drop fault is pushed to maxWhen, deferring the deadline instead of hanging. | TestContractFaultTimerDrop |
-| `faulthooks/runtime/time.hook:20` | time.Now reads the calling node's declared clock: a step moves only its wall reading, drift moves its wall and monotonic readings, and a node with no clock keeps the stock synctest reading. | TestContractNodeClockOffset<br>TestContractNodeClockStep<br>TestContractNodeClockDriftTimers<br>TestContractNodeClockAcrossProcesses |
+| `faulthooks/runtime/time.hook:20` | time.Now reads the calling node's declared clock: a step moves only its wall reading, drift moves its wall and monotonic readings, and a node with no clock keeps the stock synctest reading. | TestContractNodeClockOffset<br>TestContractNodeClockStep<br>TestContractNodeClockDriftPersists<br>TestContractNodeClockDriftTimers<br>TestContractNodeClockAcrossProcesses |
 | `faulthooks/runtime/time.hook:30` | A timer, ticker or sleep armed on a drifting node has its deadline and period stretched by that node's rate, so a 1s timer on a 2000 permille node fires after 500ms of shared time. | TestContractNodeClockDriftTimers<br>TestContractNodeClockTimerArms<br>TestContractNodeClockAcrossProcesses |
 | `faulthooks/runtime/time.hook:32` | Reset re-arms a timer by the resetting node's drift, not by the rate in force when the timer was created. | TestContractNodeClockTimerReset |
 | `hooks/runtime/time_nofake.hook:14` | nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine. | TestContractBubbleTime |
@@ -198,6 +198,7 @@ deletion.
 | `TestContractNetListenRoutes` | `hooks/net/dial.hook:23` |
 | `TestContractNetNeutral` | `hooks/net/dial.hook:19`<br>`hooks/net/dial.hook:23` |
 | `TestContractNodeClockAcrossProcesses` | `faulthooks/runtime/time.hook:20`<br>`faulthooks/runtime/time.hook:30` |
+| `TestContractNodeClockDriftPersists` | `faulthooks/runtime/time.hook:20` |
 | `TestContractNodeClockDriftTimers` | `faulthooks/runtime/time.hook:20`<br>`faulthooks/runtime/time.hook:30` |
 | `TestContractNodeClockOffset` | `faulthooks/runtime/time.hook:20` |
 | `TestContractNodeClockStep` | `faulthooks/runtime/time.hook:20` |

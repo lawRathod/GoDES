@@ -358,7 +358,7 @@ var recipeInventory = []recipeContract{
 			"TestContractNodeClockAcrossProcesses"},
 	},
 	{
-		Recipe: "faulthooks/runtime/time.hook:32",
+		Recipe:    "faulthooks/runtime/time.hook:32",
 		Behaviour: "Reset re-arms a timer by the resetting node's drift, not by the rate in force when the timer was created.",
 		Tests:     []string{"TestContractNodeClockTimerReset"},
 	},
