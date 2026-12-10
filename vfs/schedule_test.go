@@ -131,3 +131,27 @@ func TestScheduleFaultsWindowUsesTheClock(t *testing.T) {
 		t.Fatal("a closed window dropped a sync")
 	}
 }
+
+// TestScheduleFaultsLostDirSync: a drop keyed syncdir loses a directory's entry changes while a
+// file's own sync still commits its data.
+func TestScheduleFaultsLostDirSync(t *testing.T) {
+	d, m := newMount(t, "n1")
+	durableFile(t, m, "f", "x")
+	s := diskSchedule(t, faults.Fault{Site: faults.SiteDisk, Kind: faults.Drop, Key: "syncdir", Rate: 1000, Count: 1})
+	fa, err := ScheduleFaults(s, nil)
+	must(t, err)
+	m.SetFaults(fa)
+	durableFile(t, m, "g", "y") // the directory sync is lost
+	must(t, d.Crash("n1"))
+	must(t, d.Restart("n1"))
+	if got := content(t, m, "g"); got != nil {
+		t.Fatalf("a create survived a lost directory sync as %q", got)
+	}
+	if got := content(t, m, "f"); string(got) != "x" {
+		t.Fatalf("the committed file f = %q after a lost directory sync, want x", got)
+	}
+	cov := s.Coverage()
+	if len(cov) != 1 || !cov[0].Reached || cov[0].Fired != 1 {
+		t.Fatalf("coverage after a lost directory sync: %+v", cov)
+	}
+}
