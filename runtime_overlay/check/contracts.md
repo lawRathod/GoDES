@@ -57,6 +57,7 @@ deletion.
 | `hooks/runtime/proc.hook:47` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:131` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
 | `hooks/runtime/proc.hook:133` | When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it. | TestContractSchedForcedOneP |
+| `hooks/runtime/synctest.hook:19` | With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged. | TestContractCPUClockWake<br>TestContractCPUClockAcrossProcesses<br>TestContractCPUClockOffNeutral<br>TestContractCPUClockRecord<br>TestContractCPUClockFaultClock |
 | `hooks/runtime/proc.hook:149` | gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves. | TestContractCPUCountsTimesRates<br>TestContractCPUZeroRatesNeutral<br>TestContractCPURecord |
 | `hooks/runtime/proc.hook:151` | casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once. | TestContractCPUMaxRunnable |
 | `hooks/runtime/proc.hook:53` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
@@ -94,7 +95,7 @@ deletion.
 | `faulthooks/internal/poll/fd_unix.hook:25` | FD.Pwrite applies the machine.io delay/fail action. | TestContractFaultIOPwrite |
 | `faulthooks/runtime/sema.hook:14` | A semaphore release selected by the lost-wake fault skips the wake, stranding a waiter. | TestContractFaultLostWake |
 | `faulthooks/runtime/synctest.hook:14` | Initializes the fault base when a bubble starts, so window offsets are relative to bubble time. | allowlisted: reachable; no observable effect: the same base is initialized lazily by the first fault hook, so no deterministic probe distinguishes the two orders |
-| `faulthooks/runtime/synctest.hook:16` | Every bubble clock advance goes through the fault transform, applying clock scale and clock skew. | TestContractFaultClockScale<br>TestContractFaultSkew |
+| `faulthooks/runtime/synctest.hook:16` | Every bubble clock advance goes through the fault transform, applying clock scale and clock skew. | TestContractFaultClockScale<br>TestContractFaultSkew<br>TestContractCPUClockFaultClock |
 | `faulthooks/syscall/syscall_linux.hook:12` | Syscall counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall |
 | `faulthooks/syscall/syscall_linux.hook:15` | Syscall6 counts and prices file traps crossing the raw syscall funnel. | TestContractFaultTrapSyscall6 |
 | `faulthooks/syscall/zsyscall_linux_amd64.hook:11` | Fdatasync enters the durability site directly, so stores that bypass package os still see fsync faults. | TestContractFaultRawFsync |
@@ -120,6 +121,11 @@ deletion.
 | Contract | Recipes |
 | --- | --- |
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
+| `TestContractCPUClockAcrossProcesses` | `hooks/runtime/synctest.hook:19` |
+| `TestContractCPUClockFaultClock` | `faulthooks/runtime/synctest.hook:16`<br>`hooks/runtime/synctest.hook:19` |
+| `TestContractCPUClockOffNeutral` | `hooks/runtime/synctest.hook:19` |
+| `TestContractCPUClockRecord` | `hooks/runtime/synctest.hook:19` |
+| `TestContractCPUClockWake` | `hooks/runtime/synctest.hook:19` |
 | `TestContractCPUCountsTimesRates` | `hooks/runtime/proc.hook:149` |
 | `TestContractCPUMaxRunnable` | `hooks/runtime/proc.hook:151` |
 | `TestContractCPURecord` | `hooks/runtime/proc.hook:149` |

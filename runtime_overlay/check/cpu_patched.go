@@ -31,3 +31,9 @@ func dstCPUTotals() (total, folded, foldedNode uint64)
 
 //go:linkname dstCPUGoroutineAt runtime.dstCPUGoroutineAt
 func dstCPUGoroutineAt(i uint32) (actor, busy uint64, live uint32)
+
+//go:linkname dstCPUClockSet runtime.dstCPUClockSet
+func dstCPUClockSet(on uint32)
+
+//go:linkname dstCPUClockMode runtime.dstCPUClockMode
+func dstCPUClockMode() uint32

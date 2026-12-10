@@ -82,6 +82,40 @@ func TestContractFaultSkew(t *testing.T) {
 	}
 }
 
+// TestContractCPUClockFaultClock proves the fault clock still applies in CPU
+// clock mode: the fault transform picks the advance, and charged CPU may only
+// delay it. Each want is derived by hand (a message is 1ms of CPU):
+//
+//	scale 2000, 50ms sleep, 30ms charged:      advance 100ms, max(100, 30)    -> 100ms
+//	scale 2000, 50ms sleep, 130ms charged:     advance 100ms, max(100, 130)   -> 130ms
+//	skew 1000ms, 10ms sleep, 20ms charged:     advance 1010ms, max(1010, 20)  -> 1010ms
+//	skew 1000ms, 10ms sleep, 1500ms charged:   advance 1010ms, max(1010, 1500) -> 1500ms
+func TestContractCPUClockFaultClock(t *testing.T) {
+	declareContract(t, "faulthooks/runtime/synctest.hook:16", recipeCPUClock)
+
+	scale := faults.Fault{Site: faults.SiteClock, Kind: faults.Delay, Rate: 1000, Scale: 2000}
+	skew := faults.Fault{Site: faults.SiteClock, Kind: faults.Skew, Rate: 1000, Offset: 1000 * time.Millisecond}
+	for _, c := range []struct {
+		name  string
+		f     faults.Fault
+		sleep time.Duration
+		msgs  uint64
+		want  time.Duration
+	}{
+		{"scale-under", scale, 50 * time.Millisecond, 30, 100 * time.Millisecond},
+		{"scale-over", scale, 50 * time.Millisecond, 130, 130 * time.Millisecond},
+		{"skew-under", skew, 10 * time.Millisecond, 20, 1010 * time.Millisecond},
+		{"skew-over", skew, 10 * time.Millisecond, 1500, 1500 * time.Millisecond},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			installSchedule(t, magnitudeSchedule(t, c.f))
+			if got := cpuClockSleep(t, true, c.sleep, 0, c.msgs, 0); got != c.want {
+				t.Errorf("%v sleep with %d ms charged under %s: A woke at %v, want %v", c.sleep, c.msgs, c.name, got, c.want)
+			}
+		})
+	}
+}
+
 func TestContractFaultTimerDrop(t *testing.T) {
 	declareContract(t, "faulthooks/runtime/time.hook:16")
 	installSchedule(t, magnitudeSchedule(t, faults.Fault{
