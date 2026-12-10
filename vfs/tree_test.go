@@ -144,8 +144,19 @@ func TestNewAt(t *testing.T) {
 	if m.Dir() != filepath.Join(base, "n1") {
 		t.Fatalf("mount dir %s, want %s", m.Dir(), filepath.Join(base, "n1"))
 	}
+	// A node name is a directory name: letters that happen to spell a NUL escape are valid.
+	for _, name := range []string{"node0", "proxy-x"} {
+		m, err := d.Mount(name)
+		must(t, err)
+		if want := filepath.Join(base, name); m.Dir() != want {
+			t.Fatalf("Mount(%q) dir %s, want %s", name, m.Dir(), want)
+		}
+	}
 	if _, err := d.Mount("../x"); err == nil {
 		t.Fatal("a node name with a path separator was accepted")
+	}
+	if _, err := d.Mount("n\x00"); err == nil {
+		t.Fatal("a node name with a NUL was accepted")
 	}
 	must(t, d.Close())
 	if _, err := os.Stat(base); !errors.Is(err, fs.ErrNotExist) {

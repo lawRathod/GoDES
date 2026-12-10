@@ -144,7 +144,7 @@ func (d *Disk) scratchDir(node string) (string, error) {
 	if d.base == "" {
 		return os.MkdirTemp("", "godes-vfs-")
 	}
-	if node == "" || node == "." || node == ".." || strings.ContainsAny(node, "/\x00") {
+	if node == "" || node == "." || node == ".." || strings.ContainsAny(node, `/\`) || strings.ContainsRune(node, 0) {
 		return "", fmt.Errorf("vfs: node name %q cannot name a directory", node)
 	}
 	if err := syscall.Mkdir(d.base, 0o700); err != nil && err != syscall.EEXIST {
