@@ -39,11 +39,18 @@ const (
 	// Overload turns a capacity or queue limit into refusals under load: brownout, pool
 	// exhaustion.
 	Overload Kind = "overload"
+	// Reset ends the established connections on a link at the window's start: both ends
+	// see ECONNRESET. A later dial is a new connection and succeeds unless another fault
+	// stops it.
+	Reset Kind = "reset"
+	// Bandwidth serializes a link at a fixed byte rate: bytes per second, queued in
+	// virtual time, FIFO per connection. A Bandwidth fault carries the rate in Fault.Bandwidth.
+	Bandwidth Kind = "bandwidth"
 )
 
 // Kinds returns the primitives in a fixed order — for validation messages, tests and docs.
 func Kinds() []Kind {
-	return []Kind{Delay, Drop, Fail, Torn, NoSpace, Duplicate, Reorder, Stall, Skew, Collapse, Overload}
+	return []Kind{Delay, Drop, Fail, Torn, NoSpace, Duplicate, Reorder, Stall, Skew, Collapse, Overload, Reset, Bandwidth}
 }
 
 // knownKind reports whether k is one of the primitives.
@@ -87,6 +94,9 @@ const (
 	SiteWrite Site = "transport.write"
 	// SiteAccept is listener acceptance.
 	SiteAccept Site = "transport.accept"
+	// SiteConn is the lifetime of an established connection: an instantaneous link event
+	// rather than a message. It carries Reset.
+	SiteConn Site = "transport.conn"
 
 	SiteMessage Site = "message.rpc"
 )
@@ -101,7 +111,7 @@ func (s Site) IsDisk() bool { return s == SiteDisk }
 // link site may name a Peer.
 func (s Site) IsLink() bool {
 	switch s {
-	case SiteDial, SiteWrite, SiteAccept, SiteMessage:
+	case SiteDial, SiteWrite, SiteAccept, SiteConn, SiteMessage:
 		return true
 	}
 	return false
@@ -186,9 +196,12 @@ type Fault struct {
 	Count uint64
 	// Scale is the magnitude in permille for Delay (500 halves, 2000 doubles). 0 means
 	// identity, i.e. 1000. A Scale on an event primitive is refused.
-	Scale  uint64
-	Offset time.Duration
-	Jitter time.Duration
+	Scale uint64
+	// Bandwidth is a link's serialization rate in bytes per second. It is set only on a
+	// Bandwidth fault and must be positive.
+	Bandwidth uint64
+	Offset    time.Duration
+	Jitter    time.Duration
 
 	Repeat uint64
 
@@ -297,7 +310,56 @@ var (
 	// cannot express: a drawing or counted clock fault, an anchored one, or a
 	// drift window that overlaps another on the same node.
 	ErrBadClockTarget = errors.New("faults: targeted clock fault is not a well-formed offset, step or drift")
+	// ErrBadKindSite is a primitive declared at a site that cannot express it. It is
+	// refused at construction rather than armed and silently inert.
+	ErrBadKindSite = errors.New("faults: kind is not expressible at this site")
+	// ErrBadBandwidth is a bandwidth fault without a positive rate, or a rate on a kind
+	// that has no byte-rate dimension.
+	ErrBadBandwidth = errors.New("faults: Bandwidth is a positive bytes-per-second rate, for the bandwidth kind only")
+	// ErrBadReset is a reset fault whose shape is not the one instantaneous event it
+	// expresses: a drawing, counted, scaled or anchored reset.
+	ErrBadReset = errors.New("faults: reset is one unanchored instant at its window's start, Rate 1000")
 )
+
+// checkKindSite keeps a primitive at the site that can express it, and refuses a
+// shape the site cannot honour. A kind with no site that serves it would be
+// armed and silently inert, which is the failure this rule exists to prevent.
+func checkKindSite(f Fault) error {
+	switch f.Kind {
+	case Reset:
+		if f.Site != SiteConn {
+			return fmt.Errorf("%w: %s ends a connection, so declare it at %s, not %s", ErrBadKindSite, f.Kind, SiteConn, f.Site)
+		}
+		if f.Start == 0 {
+			return fmt.Errorf("%w: a reset at instant 0 precedes every connection, so it would take none", ErrBadReset)
+		}
+		if f.Rate != 1000 {
+			return fmt.Errorf("%w: got Rate=%d", ErrBadReset, f.Rate)
+		}
+		if f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 || f.Anchor != "" {
+			return fmt.Errorf("%w: got count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d anchor=%q",
+				ErrBadReset, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat, f.Anchor)
+		}
+	case Bandwidth:
+		if f.Site != SiteWrite {
+			return fmt.Errorf("%w: %s paces a link's writes, so declare it at %s, not %s", ErrBadKindSite, f.Kind, SiteWrite, f.Site)
+		}
+		if f.Bandwidth == 0 {
+			return fmt.Errorf("%w: %s at %s declares no rate", ErrBadBandwidth, f.Kind, f.Site)
+		}
+		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 {
+			return fmt.Errorf("%w: %s must pace every message (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter); got rate=%d count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d",
+				ErrBadBandwidth, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat)
+		}
+	}
+	if f.Site == SiteConn && f.Kind != Reset {
+		return fmt.Errorf("%w: %s carries no connection event; %s is the only one", ErrBadKindSite, f.Site, Reset)
+	}
+	if f.Kind != Bandwidth && f.Bandwidth != 0 {
+		return fmt.Errorf("%w: %s carries Bandwidth=%d", ErrBadBandwidth, f.Kind, f.Bandwidth)
+	}
+	return nil
+}
 
 // Validate reports whether f is a well-formed fault. It is the fail-closed rule set, callable
 // without a schedule so a caller can check a fault before declaring it.
@@ -310,6 +372,9 @@ func (f Fault) Validate() error {
 	}
 	if f.Peer != "" && !f.Site.IsLink() {
 		return fmt.Errorf("%w: %s at %s has no destination", ErrBadPeer, f.Kind, f.Site)
+	}
+	if err := checkKindSite(f); err != nil {
+		return err
 	}
 	if f.Start < 0 || f.End < 0 || (f.End != 0 && f.End <= f.Start) {
 		return fmt.Errorf("%w: got Start=%v End=%v", ErrBadWindow, f.Start, f.End)
@@ -422,6 +487,9 @@ func Describe(fs []Fault) []string {
 		if f.Scale != 0 {
 			fmt.Fprintf(&d, " scale=%.3gx", float64(f.Scale)/1000)
 		}
+		if f.Bandwidth != 0 {
+			fmt.Fprintf(&d, " bandwidth=%dB/s", f.Bandwidth)
+		}
 		if f.Offset != 0 {
 			fmt.Fprintf(&d, " offset=%dms", f.Offset/time.Millisecond)
 		}
@@ -479,6 +547,10 @@ func Selftest() error {
 		{Site: SiteIO, Kind: Fail, Rate: 1000, Count: 1},
 		{Site: SiteSched, Kind: Stall, Start: 0, Rate: 1000},
 		{Site: SiteRand, Kind: Collapse, Rate: 1000},
+		// The link's connection and rate shapes.
+		{Site: SiteConn, Kind: Reset, Node: "n1", Peer: "n2", Rate: 1000, Start: 250 * time.Millisecond},
+		{Site: SiteWrite, Kind: Bandwidth, Node: "n1", Peer: "n2", Rate: 1000, Bandwidth: 1 << 20},
+		{Site: SiteWrite, Kind: Bandwidth, Rate: 1000, Bandwidth: 4096, Start: 100 * time.Millisecond, End: 200 * time.Millisecond},
 		{Site: "rpc.AddActivityTask", Kind: Fail, Rate: 10}, // a bench's own site
 	}
 	invalid := []struct {
@@ -507,6 +579,18 @@ func Selftest() error {
 		{Fault{Site: SiteClock, Kind: Skew, Node: "n1", Rate: 1000}, ErrBadClockTarget},
 		{Fault{Site: SiteClock, Kind: Skew, Node: "n1", Offset: 5 * time.Millisecond, Scale: 2000, Rate: 1000}, ErrBadClockTarget},
 		{Fault{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 2000, Rate: 1000, Anchor: "x"}, ErrBadClockTarget},
+		// The link's new shapes: a reset is a connection event, a bandwidth is a
+		// write rate, and each refuses the other's site and a drawn shape.
+		{Fault{Site: SiteWrite, Kind: Reset, Rate: 1000}, ErrBadKindSite},
+		{Fault{Site: SiteConn, Kind: Drop, Rate: 1000}, ErrBadKindSite},
+		{Fault{Site: SiteConn, Kind: Reset, Rate: 1000}, ErrBadReset},
+		{Fault{Site: SiteConn, Kind: Reset, Rate: 500}, ErrBadReset},
+		{Fault{Site: SiteConn, Kind: Reset, Rate: 1000, Anchor: "x"}, ErrBadReset},
+		{Fault{Site: SiteConn, Kind: Reset, Rate: 1000, Count: 1}, ErrBadReset},
+		{Fault{Site: SiteWrite, Kind: Bandwidth, Rate: 1000}, ErrBadBandwidth},
+		{Fault{Site: SiteWrite, Kind: Bandwidth, Rate: 500, Bandwidth: 1 << 20}, ErrBadBandwidth},
+		{Fault{Site: SiteConn, Kind: Bandwidth, Rate: 1000, Bandwidth: 1 << 20}, ErrBadKindSite},
+		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Bandwidth: 1 << 20}, ErrBadBandwidth},
 	}
 	var failures []string
 	for i, f := range valid {

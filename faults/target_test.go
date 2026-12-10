@@ -113,6 +113,56 @@ func TestSamplerRoutesTargets(t *testing.T) {
 	}
 }
 
+// TestBandwidthAndResetRouting pins the two new link primitives' schedule
+// behaviour: a bandwidth is a per-message rate on its own route, and a reset
+// schedules its window's start once and fires at that instant.
+func TestBandwidthAndResetRouting(t *testing.T) {
+	s, err := NewFor(7, 0, []string{"n1", "n2", "n3"},
+		Fault{Site: SiteWrite, Kind: Bandwidth, Node: "n1", Peer: "n2", Rate: 1000,
+			Bandwidth: 8192, Start: 0, End: 100 * time.Millisecond},
+		Fault{Site: SiteConn, Kind: Reset, Node: "n1", Peer: "n2", Rate: 1000,
+			Start: 50 * time.Millisecond},
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	write := s.At(SiteWrite)
+	if bps, ok := write.BandwidthFrom(10*time.Millisecond, "peer", "n1", "n2"); !ok || bps != 8192 {
+		t.Fatalf("n1->n2 bandwidth = %d, %v; want 8192", bps, ok)
+	}
+	if bps, ok := write.BandwidthFrom(10*time.Millisecond, "peer", "n2", "n1"); ok || bps != 0 {
+		t.Fatalf("n2->n1 took n1->n2's bandwidth: %d, %v", bps, ok)
+	}
+	if _, ok := write.BandwidthFrom(100*time.Millisecond, "peer", "n1", "n2"); ok {
+		t.Fatal("the bandwidth window was still open at its end")
+	}
+
+	conn := s.At(SiteConn)
+	if at, ok := conn.NextResetFrom(0, "peer", "n1", "n2"); !ok || at != 50*time.Millisecond {
+		t.Fatalf("next reset = %v, %v; want 50ms", at, ok)
+	}
+	if _, ok := conn.NextResetFrom(50*time.Millisecond, "peer", "n1", "n2"); ok {
+		t.Fatal("a reset whose instant has arrived was scheduled again")
+	}
+	if _, ok := conn.NextResetFrom(0, "peer", "n2", "n1"); ok {
+		t.Fatal("n2->n1 took n1->n2's reset")
+	}
+	if _, ok := conn.FireResetFrom(49*time.Millisecond, "peer", "n1", "n2"); ok {
+		t.Fatal("a reset fired before its instant")
+	}
+	if f, ok := conn.FireResetFrom(50*time.Millisecond, "peer", "n1", "n2"); !ok || f.Kind != Reset {
+		t.Fatalf("reset at its instant = %+v, %v", f, ok)
+	}
+
+	cov := s.Coverage()
+	if !cov[0].Reached || cov[0].Fired != 1 {
+		t.Fatalf("bandwidth reached=%v fired=%d, want reached and one paced message", cov[0].Reached, cov[0].Fired)
+	}
+	if !cov[1].Reached || cov[1].Fired != 1 {
+		t.Fatalf("reset reached=%v fired=%d, want reached and one instant", cov[1].Reached, cov[1].Fired)
+	}
+}
+
 // TestUntargetedMatchIgnoresRoute: an untargeted window matches every route,
 // and a route cannot narrow it. This is the compatibility rule the golden
 // cells rely on.
