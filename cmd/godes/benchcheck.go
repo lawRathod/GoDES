@@ -113,6 +113,9 @@ func runBenchCheck(args []string, stdout, stderr io.Writer) error {
 		module = "own module (" + filepath.Join(dir, "go.mod") + ")"
 	}
 
+	if err := checkBenchXSysDir(root, dir); err != nil {
+		return err
+	}
 	state := &benchCheckState{out: stdout}
 	fmt.Fprintf(stdout, "bench_check: %s (%s)\n", spec.Name, dir)
 

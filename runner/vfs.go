@@ -1,6 +1,7 @@
 package runner
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -21,6 +22,10 @@ type VFSRecord struct {
 	// Bypass counts, by os operation, the bubble's path calls the disk did not own: a path under
 	// no node's mount reached the host file system.
 	Bypass map[string]uint64 `json:"vfs_bypass"`
+	// ProcDenied counts, by normalized /proc/self suffix, the reads the synthetic
+	// view refused with ENOENT. It is present when a run tried to read a path the
+	// view does not synthesize (for example /proc/self/exe or /proc/self/maps).
+	ProcDenied map[string]uint64 `json:"proc_denied,omitempty"`
 	// Reads states what the disk does not see.
 	Reads string `json:"reads"`
 }
@@ -34,23 +39,34 @@ type armDisk struct {
 	sched *faults.Schedule
 	clock func() time.Duration
 
-	mu     sync.Mutex
-	disk   *vfs.Disk
-	ip     *vfs.Interposer
-	mounts []string
+	mu         sync.Mutex
+	disk       *vfs.Disk
+	ip         *vfs.Interposer
+	mounts     []string
+	installErr error
 }
 
 var armDiskSeq atomic.Uint64
 
 // newArmDisk names the arm's disk directory outside the bubble: the host temp directory is a
 // host environment fact, and the name draws nothing from the seeded stream. sched supplies the
-// vfs.disk faults each mount will consult; clock is the run's virtual time.
+// vfs.disk faults each mount will consult; clock is the run's virtual time. The interposer is
+// installed eagerly, even before a mount is declared, so the synthetic /proc view covers a run
+// whose nodes mount nothing (Temporal does not mount a disk today). A stock build has no seam;
+// Install returns vfs.ErrNoSeam and every call stays on the host.
 func newArmDisk(sched *faults.Schedule, clock func() time.Duration) *armDisk {
-	return &armDisk{
+	a := &armDisk{
 		base:  filepath.Join(os.TempDir(), fmt.Sprintf("godes-vfs-%d-%d", os.Getpid(), armDiskSeq.Add(1))),
 		sched: sched,
 		clock: clock,
 	}
+	d := vfs.NewAt(a.base)
+	if ip, err := vfs.Install(d, nil); err == nil {
+		a.disk, a.ip = d, ip
+	} else if !errors.Is(err, vfs.ErrNoSeam) {
+		a.installErr = err
+	}
+	return a
 }
 
 // Mount gives node a simulated disk and returns its root directory. Inside the bubble, package
@@ -69,6 +85,9 @@ func (e Env) Mount(node string) (string, error) {
 func (a *armDisk) mount(node string) (string, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
+	if a.installErr != nil {
+		return "", fmt.Errorf("runner: Env.Mount(%q): %w", node, a.installErr)
+	}
 	if a.disk == nil {
 		d := vfs.NewAt(a.base)
 		ip, err := vfs.Install(d, nil)
@@ -123,12 +142,15 @@ func (a *armDisk) close() (*VFSRecord, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.disk == nil {
-		return nil, nil
+		return nil, a.installErr
 	}
 	a.ip.Uninstall()
-	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), Reads: vfsReadsNote}
+	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), ProcDenied: a.ip.ProcDenied(), Reads: vfsReadsNote}
 	sort.Strings(rec.Mounts)
 	err := a.disk.Close()
 	a.disk, a.ip = nil, nil
+	if len(rec.Mounts) == 0 && len(rec.ProcDenied) == 0 {
+		return nil, err
+	}
 	return rec, err
 }

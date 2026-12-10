@@ -46,7 +46,7 @@ func (r *recordingCost) seen(kind nseam.FileOp) []nseam.FileCall {
 // logical mount-relative path for a mounted file, never a host path; an unmounted file keeps
 // the /proc/self/fd resolution it has always had.
 func TestContractFileCostKeysMountedPathsLogically(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		model := &recordingCost{}
 		reg := nseam.Build(nseam.Config{})
@@ -102,7 +102,7 @@ func TestContractFileCostKeysMountedPathsLogically(t *testing.T) {
 // TestContractFileCostFsyncChargesVirtualTime proves a declared 20 ms fsync costs at least 20 ms
 // of the bubble's virtual clock, so the cost model is charged on the run's time.
 func TestContractFileCostFsyncChargesVirtualTime(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		reg := nseam.Build(nseam.Config{})
 		if !reg.SetFileCost(runner.FixedFileCost{Fsync: 20 * time.Millisecond}) {

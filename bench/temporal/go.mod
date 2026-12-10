@@ -220,3 +220,5 @@ require (
 )
 
 replace github.com/lawRathod/GoDES => ../..
+
+replace golang.org/x/sys => ../../third_party/x-sys

@@ -1,0 +1,30 @@
+# x/sys/unix/syscall_linux.go
+#
+# Shared helpers for the amd64 wrappers. Syscall is x/sys's assembly entry,
+# which jumps to package syscall's Syscall; that function calls the patched
+# RawSyscall6 funnel, so the VDSO and the direct SYSCALL fallback are both
+# replaced by the bubble clock.
+
+@@ before	func Getrandom(buf []byte, flags int) (n int, err error) {
+// dstGettimeofday is the x/sys Gettimeofday wrapper's route to the patched
+// syscall funnel. The stock wrapper's assembly path (its own gettimeofday,
+// then package syscall's asm, then the runtime VDSO symbol) never reaches it.
+func dstGettimeofday(tv *Timeval) error {
+	if _, _, e := Syscall(SYS_GETTIMEOFDAY, uintptr(unsafe.Pointer(tv)), 0, 0); e != 0 {
+		return e
+	}
+	return nil
+}
+
+// dstTime is Time's route through the same funnel.
+func dstTime(t *Time_t) (tt Time_t, err error) {
+	var tv Timeval
+	if err := dstGettimeofday(&tv); err != nil {
+		return 0, err
+	}
+	if t != nil {
+		*t = Time_t(tv.Sec)
+	}
+	return Time_t(tv.Sec), nil
+}
+

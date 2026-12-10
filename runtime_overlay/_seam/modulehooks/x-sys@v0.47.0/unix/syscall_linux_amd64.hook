@@ -1,0 +1,39 @@
+# x/sys/unix/syscall_linux_amd64.go
+#
+# x/sys's Gettimeofday and Time call the lowercase gettimeofday assembly
+# (asm_linux_amd64.s), which jumps to package syscall's assembly gettimeofday:
+# that calls the runtime's __vdso_gettimeofday symbol, or issues SYSCALL when
+# the VDSO has none. Both paths are below the package syscall Go wrapper the
+# GOROOT recipe hooks, so the wrappers need their own branch. dstGettimeofday
+# and dstTime (added to syscall_linux.go) call Syscall, whose assembly jumps to
+# package syscall's Syscall and so reaches the patched RawSyscall6 funnel.
+
+@@ replace <<<
+func Gettimeofday(tv *Timeval) (err error) {
+	errno := gettimeofday(tv)
+	if errno != 0 {
+		return errno
+	}
+	return nil
+}
+>>>
+func Gettimeofday(tv *Timeval) (err error) {
+	return dstGettimeofday(tv)
+}
+
+@@ replace <<<
+func Time(t *Time_t) (tt Time_t, err error) {
+	var tv Timeval
+	errno := gettimeofday(&tv)
+	if errno != 0 {
+		return 0, errno
+	}
+	if t != nil {
+		*t = Time_t(tv.Sec)
+	}
+	return Time_t(tv.Sec), nil
+}
+>>>
+func Time(t *Time_t) (tt Time_t, err error) {
+	return dstTime(t)
+}

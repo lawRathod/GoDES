@@ -125,7 +125,7 @@ func readMount(t *testing.T, m *vfs.Mount, rel string) []byte {
 // under the disk's directory); two nodes writing the same relative path hold different bytes; and
 // a path under no mount bypasses to the host and is counted.
 func TestContractVFSOpen(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13")
+	declareContract(t, "hooks/os/file.hook:16")
 	hostDir := t.TempDir()
 	hostPath := filepath.Join(hostDir, "data")
 	if err := os.WriteFile(hostPath, []byte("host sentinel"), 0o600); err != nil {
@@ -186,7 +186,7 @@ func TestContractVFSOpen(t *testing.T) {
 // TestContractVFSOtherNode proves the node's mount is enforced: a goroutine on node B cannot
 // open or stat node A's files, and the error names both nodes.
 func TestContractVFSOtherNode(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/os/stat.hook:5")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/os/stat.hook:5")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		p := w.durable(t, "owned", "a's bytes")
 		dstNodeSet(vfsNodeB)
@@ -245,7 +245,7 @@ func TestContractVFSFdatasync(t *testing.T) {
 // TestContractVFSDirSync proves a directory fsync commits its entries: a create whose parent was
 // never synced is gone after a crash, and one whose parent was is kept.
 func TestContractVFSDirSync(t *testing.T) {
-	declareContract(t, "hooks/syscall/zsyscall_linux_amd64.hook:50", "hooks/os/file.hook:17")
+	declareContract(t, "hooks/syscall/zsyscall_linux_amd64.hook:50", "hooks/os/file.hook:20")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		dir := filepath.Join(w.a.Dir(), "member", "wal")
 		mustOK(t, os.MkdirAll(dir, 0o700))
@@ -273,7 +273,7 @@ func TestContractVFSDirSync(t *testing.T) {
 // TestContractVFSMkdir proves Mkdir (and MkdirAll through it) creates the directory on the
 // mount.
 func TestContractVFSMkdir(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:17")
+	declareContract(t, "hooks/os/file.hook:20")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		mustOK(t, os.MkdirAll(filepath.Join(w.a.Dir(), "a", "b"), 0o750))
 		st, err := w.a.Stat("a/b")
@@ -289,7 +289,7 @@ func TestContractVFSMkdir(t *testing.T) {
 // TestContractVFSRename proves Rename moves the name on the mount, and the move is durable only
 // after the directory is synced.
 func TestContractVFSRename(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:24")
+	declareContract(t, "hooks/os/file.hook:27")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		w.durable(t, "final", "v1")
 		tmp := w.durable(t, "tmp", "v2")

@@ -227,6 +227,16 @@ func NodeNameAt(index uint32) string {
 	return ""
 }
 
+// NodeSyscallValues is the pid, ppid, tid and uid/gid family the raw-syscall
+// layer answers for index, plus the node's name. The values use the same
+// defaults as the runtime table: pid 1000+index, every other id 1000, unless
+// the node's NodeConfig overrides a field. Index 0 is the unlabelled harness.
+// The synthetic /proc view uses these values, so a process reading
+// /proc/self/status sees the same identity as getpid(2) and getuid(2).
+func NodeSyscallValues(index uint32) (pid, ppid, tid, uid, euid, gid, egid int, name string, ok bool) {
+	return syscallNodeValues(index)
+}
+
 // Nodes is the node table in index order, with each node's effective identity
 // and declared environment keys filled in. Index 0 is implicit: an empty slice
 // means the run declared no nodes.

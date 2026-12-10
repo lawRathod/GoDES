@@ -125,6 +125,11 @@ func runBenchBuild(args []string, stdout, stderr io.Writer) error {
 func benchBuildJobs(root string, targets []string) ([]buildJob, error) {
 	overlay := filepath.Join(root, "runtime_overlay", "patch", "overlay.json")
 	if len(targets) == 0 {
+		for _, dir := range []string{filepath.Join(root, "bench", "etcd"), filepath.Join(root, "bench", "temporal")} {
+			if err := checkBenchXSysDir(root, dir); err != nil {
+				return nil, err
+			}
+		}
 		return []buildJob{
 			{Label: "runner", Dir: root, Pkg: "./...", Overlay: overlay},
 			{Label: "bench/etcd", Dir: filepath.Join(root, "bench", "etcd"), Pkg: "./..."},
@@ -141,6 +146,9 @@ func benchBuildJobs(root string, targets []string) ([]buildJob, error) {
 		dir, pkg = target.dir, "."
 	} else if fileExists(filepath.Join(root, target.spec.Dir, "go.mod")) {
 		dir, pkg = filepath.Join(root, target.spec.Dir), "./..."
+	}
+	if err := checkBenchXSysDir(root, dir); err != nil {
+		return nil, err
 	}
 	var jobs []buildJob
 	for _, arm := range []struct {

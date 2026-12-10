@@ -28,6 +28,7 @@ usage:
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
   godes overlay verify
+  godes xsys copy -version V [-dir DIR] [-check]
   godes profiles [flags]
   godes calibrate [-record DIR] [-trials N]
   godes docs
@@ -107,6 +108,8 @@ func main() {
 		err = sweepCommand(os.Args[2:])
 	case "overlay":
 		err = overlayCommand(os.Args[2:])
+	case "xsys":
+		err = xsysCommand(os.Args[2:])
 	case "profiles":
 		err = profilesCommand(os.Args[2:])
 	case "docs":
@@ -124,6 +127,13 @@ func main() {
 		fmt.Fprintf(os.Stderr, "godes: %v\n", err)
 		os.Exit(exitCode(err))
 	}
+}
+
+func xsysCommand(args []string) error {
+	if len(args) == 0 || args[0] != "copy" {
+		return errors.New("xsys: want copy (see godes xsys copy -h)")
+	}
+	return xsysCopyCommand(args[1:])
 }
 
 func benchCommand(args []string) error {
@@ -375,6 +385,13 @@ func benchRun(args []string) error {
 	if err != nil {
 		return err
 	}
+	benchDir := filepath.Join(root, spec.Dir)
+	if target.path {
+		benchDir = target.dir
+	}
+	if err := checkBenchXSysDir(root, benchDir); err != nil {
+		return err
+	}
 	resolvedPins := make([]string, len(pinfiles))
 	for i, p := range pinfiles {
 		path := p
@@ -575,12 +592,20 @@ func overlayVerify() error {
 	if err := checkOverlayMeta(workspaceMeta, version, goos, goarch); err != nil {
 		return fmt.Errorf("overlay verify: %w", err)
 	}
+	var workspaceMetaValue overlayMeta
+	if err := json.Unmarshal(workspaceMeta, &workspaceMetaValue); err != nil {
+		return fmt.Errorf("overlay verify: runtime_overlay/patch/overlay.meta.json is malformed: %w", err)
+	}
+	var moduleRoots []string
+	for _, rel := range workspaceMetaValue.ModuleRoots {
+		moduleRoots = append(moduleRoots, filepath.Join(root, rel))
+	}
 	overlayPath := filepath.Join(patchDir, "overlay.json")
 	workspaceOverlay, err := os.ReadFile(overlayPath)
 	if err != nil {
 		return fmt.Errorf("overlay verify: read %s: %w\n       run `go tool godes overlay gen`", overlayPath, err)
 	}
-	if err := checkOverlayGOROOT(workspaceOverlay, goroot); err != nil {
+	if err := checkOverlayGOROOT(workspaceOverlay, goroot, moduleRoots...); err != nil {
 		return fmt.Errorf("overlay verify: %w", err)
 	}
 
@@ -615,16 +640,49 @@ func overlayVerify() error {
 	if string(workspaceMeta) != string(freshMeta) {
 		return fmt.Errorf("overlay verify: runtime_overlay/patch/overlay.meta.json differs from a fresh generation:\n  workspace:\n%s\n  generated:\n%s\nrun `go tool godes overlay gen`", workspaceMeta, freshMeta)
 	}
+	freshPatches, err := filepath.Glob(filepath.Join(tmp, "modules-*.patch"))
+	if err != nil {
+		return fmt.Errorf("overlay verify: list regenerated module patches: %w", err)
+	}
+	trackedPatches, err := filepath.Glob(filepath.Join(patchDir, "modules-*.patch"))
+	if err != nil {
+		return fmt.Errorf("overlay verify: list tracked module patches: %w", err)
+	}
+	trackedNames := map[string]bool{}
+	for _, path := range trackedPatches {
+		trackedNames[filepath.Base(path)] = true
+	}
+	for _, freshPath := range freshPatches {
+		name := filepath.Base(freshPath)
+		trackedPath := filepath.Join(patchDir, name)
+		tracked, err := os.ReadFile(trackedPath)
+		if err != nil {
+			return fmt.Errorf("overlay verify: tracked module patch %s is missing: %w\n       run `go tool godes overlay gen`", name, err)
+		}
+		fresh, err := os.ReadFile(freshPath)
+		if err != nil {
+			return fmt.Errorf("overlay verify: read regenerated %s: %w", name, err)
+		}
+		if string(tracked) != string(fresh) {
+			return fmt.Errorf("overlay verify: runtime_overlay/patch/%s differs from a fresh generation:\n%s\nrun `go tool godes overlay gen`", name, firstOverlayDiff(tracked, fresh))
+		}
+		delete(trackedNames, name)
+	}
+	for name := range trackedNames {
+		return fmt.Errorf("overlay verify: runtime_overlay/patch/%s names a module version mkpatch.py no longer supports; delete it or add the version to MODULE_SPECS", name)
+	}
 	fmt.Printf("overlay: %s matches a fresh generation for this toolchain (%s, %s/%s)\n", version, trackedRel, goos, goarch)
 	return nil
 }
 
 // overlayMeta is the provenance mkpatch.py writes beside overlay.json.
 type overlayMeta struct {
-	Go               string   `json:"go"`
-	GOOS             string   `json:"goos"`
-	GOARCH           string   `json:"goarch"`
-	SupportedTargets []string `json:"supported_targets"`
+	Go               string              `json:"go"`
+	GOOS             string              `json:"goos"`
+	GOARCH           string              `json:"goarch"`
+	SupportedTargets []string            `json:"supported_targets"`
+	Modules          map[string][]string `json:"modules"`
+	ModuleRoots      map[string]string   `json:"module_roots"`
 }
 
 // checkOverlayMeta fails closed when the workspace overlay was generated for
@@ -646,7 +704,7 @@ func checkOverlayMeta(raw []byte, version, goos, goarch string) error {
 // checkOverlayGOROOT fails closed when overlay.json names source files from a
 // different GOROOT. go build silently ignores such a replacement map, which is
 // the "overlay does nothing" case a version check inside the runtime cannot see.
-func checkOverlayGOROOT(raw []byte, goroot string) error {
+func checkOverlayGOROOT(raw []byte, goroot string, extraRoots ...string) error {
 	var overlay struct {
 		Replace map[string]string `json:"Replace"`
 	}
@@ -656,15 +714,25 @@ func checkOverlayGOROOT(raw []byte, goroot string) error {
 	if len(overlay.Replace) == 0 {
 		return fmt.Errorf("runtime_overlay/patch/overlay.json replaces no files\n       run `go tool godes overlay gen`")
 	}
-	prefix := filepath.Clean(goroot) + string(os.PathSeparator) + "src" + string(os.PathSeparator)
+	roots := []string{filepath.Clean(goroot) + string(os.PathSeparator) + "src" + string(os.PathSeparator)}
+	for _, extra := range extraRoots {
+		roots = append(roots, filepath.Clean(extra)+string(os.PathSeparator))
+	}
 	keys := make([]string, 0, len(overlay.Replace))
 	for key := range overlay.Replace {
 		keys = append(keys, key)
 	}
 	sort.Strings(keys)
 	for _, key := range keys {
-		if !strings.HasPrefix(filepath.Clean(key), prefix) {
-			return fmt.Errorf("overlay.json names %s, which is outside this toolchain's %s\n       the overlay was generated for another GOROOT; run `make overlay`", key, filepath.Clean(goroot))
+		ok := false
+		for _, prefix := range roots {
+			if strings.HasPrefix(filepath.Clean(key), prefix) {
+				ok = true
+				break
+			}
+		}
+		if !ok {
+			return fmt.Errorf("overlay.json names %s, which is outside this toolchain's %s and the tracked module copies (%s)\n       the overlay was generated for another checkout; run `make overlay`", key, filepath.Clean(goroot), strings.Join(extraRoots, ", "))
 		}
 	}
 	return nil
@@ -816,11 +884,19 @@ func overlayFor(root, tags string) (string, error) {
 	if err := checkOverlayMeta(raw, version, goos, goarch); err != nil {
 		return "", fmt.Errorf("overlay is stale: %w", err)
 	}
+	var meta overlayMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return "", fmt.Errorf("overlay metadata is malformed: %w", err)
+	}
+	var moduleRoots []string
+	for _, rel := range meta.ModuleRoots {
+		moduleRoots = append(moduleRoots, filepath.Join(root, rel))
+	}
 	overlayRaw, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("overlay: %w", err)
 	}
-	if err := checkOverlayGOROOT(overlayRaw, goroot); err != nil {
+	if err := checkOverlayGOROOT(overlayRaw, goroot, moduleRoots...); err != nil {
 		return "", fmt.Errorf("overlay is stale: %w", err)
 	}
 	return path, nil

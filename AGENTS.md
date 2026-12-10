@@ -11,12 +11,17 @@ only; benches own their dependency graphs.
 - Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
   bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a directory tree, a
-  durability boundary, crash and restart, a state digest, and the `Interposer` the overlay's `os`,
-  `internal/poll` and `syscall` hooks route a bubble's file calls to), `runner/` (bench harness,
-  record.json, goldens),
+  durability boundary, crash and restart, a state digest, the synthetic `/proc/self` view, and
+  the `Interposer` the overlay's `os`, `internal/poll` and `syscall` hooks route a bubble's file
+  and `/proc` calls to), `runner/` (bench harness, record.json, goldens),
   `internal/seam/` (the only `go:linkname` layer: probe, overlay stamp, net install, file cost,
   machine faults, and the node table with its identity and syscall report in `node.go`,
   `node_syscall_*.go` and `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
+- `third_party/x-sys`: a tracked, pruned replacement for `golang.org/x/sys` v0.47.0. Go refuses
+  `-overlay` entries beneath GOMODCACHE, so the benches and `runtime_overlay/check` replace the
+  module with this copy and the module recipes patch the copy. `cmd/godes/xsys_test.go` proves
+  every kept file is byte-identical to the official module (fetched through the proxy or cache and
+  verified against the bench go.sum files); `PROVENANCE.json` records the version and sum.
 - `bench/etcd`: its own module, with the vendored etcd client under `third_party/`.
 - `bench/temporal`: its own module; Temporal SDK, server and the gRPC conformance tests live here.
 - `runtime_overlay/check` and `runtime_overlay/audit`: their own modules. `runtime_overlay/patch` is
@@ -44,6 +49,10 @@ backwards: fix a violation rather than listing it.
   that list.
 - `.agents/setup` installs the pinned Go and golangci-lint, downloads every module, generates the
   overlay and the docs venv. Run it with `bash .agents/setup` if the repository hook did not run.
+- Rebuild the x/sys copy (only after its go.sum entry is in the benches and `MODULE_SPECS` in
+  `runtime_overlay/mkpatch.py` names the version): `go tool godes xsys copy -version v0.47.0`
+  then add its module recipes and `go tool godes overlay gen`. `godes bench` refuses a bench whose
+  module requires a different x/sys version or lacks the replace, naming the supported version.
 - Generate the overlay once per clone and toolchain: `go tool godes overlay gen`. Keep the Go that
   generated it first on `PATH` for every later run (an overlay from one Go install does not link with
   another, even at the same version). `overlay gen` rewrites the tracked patch for the active release,
@@ -91,8 +100,10 @@ backwards: fix a violation rather than listing it.
   `-strict` makes a non-empty list fail the run; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
   returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
-  bubble's path calls under no mount (they reached the host). Reads, including bbolt's mmap reads,
-  go to the kernel object and are neither charged nor faulted.
+  bubble's path calls under no mount (they reached the host). `proc_denied` counts, by
+  normalized suffix, the `/proc/self` reads the synthetic view refused with ENOENT (for example
+  `self/exe` or `self/maps`). Reads, including bbolt's mmap reads, go to the kernel object and are
+  neither charged nor faulted.
 - `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`pct`), `k` for
   pct, the node `classes` for priority, the P count and async preemption the runtime used, and
   whether the seam had to override the host to get them.
@@ -118,8 +129,10 @@ backwards: fix a violation rather than listing it.
 ## Checks before a change
 
 - `make all` (needs the pinned Go; it covers root and nested modules: build, vet, lint, unit tests
-  and the tagged bench compile). `make test-race` runs the race detector over `seed`, `faults` and
-  `net`. `make check-scripts` fails if a `.sh` or `.py` file exists outside `runtime_overlay`.
+  and the tagged bench compile). It includes `TestXSysCopyPristine`, so a hand edit or a pruner
+  change to `third_party/x-sys` fails the normal test path. `make test-race` runs the race
+  detector over `seed`, `faults` and `net`. `make check-scripts` fails if a `.sh` or `.py` file
+  exists outside `runtime_overlay`.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is

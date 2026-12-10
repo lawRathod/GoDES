@@ -1,4 +1,4 @@
-//go:build dstseam
+//go:build dstseam || dstseed
 
 package seam
 
@@ -25,6 +25,14 @@ func dstNodeEnvReset(index uint32)
 
 //go:linkname dstNodeReset syscall.dstNodeReset
 func dstNodeReset()
+
+//go:linkname dstNodeValuesAt syscall.dstNodeValuesAt
+func dstNodeValuesAt(index uint32) (pid, ppid, tid, uid, euid, gid, egid int, name string, ok bool)
+
+// syscallNodeValues is the synthetic /proc view's identity read.
+func syscallNodeValues(index uint32) (pid, ppid, tid, uid, euid, gid, egid int, name string, ok bool) {
+	return dstNodeValuesAt(index)
+}
 
 func installNodeName(index uint32, name string) {
 	dstNodeDeclare(index, name)

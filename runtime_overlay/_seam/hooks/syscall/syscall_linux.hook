@@ -10,7 +10,7 @@
 # goroutine's simulated node. getrandom fills from the node-seeded stream.
 
 @@ after[goos=linux,goarch=amd64]	func RawSyscall6(trap, a1, a2, a3, a4, a5, a6 uintptr) (r1, r2 uintptr, err Errno) {
-	if dstR1, dstR2, dstErrno, ok := dstSyscallHook(trap, a1, a2); ok {
+	if dstR1, dstR2, dstErrno, ok := dstSyscallHook(trap, a1, a2, a3); ok {
 		return dstR1, dstR2, Errno(dstErrno)
 	}
 

@@ -82,3 +82,5 @@ replace (
 	github.com/lawRathod/GoDES => ../..
 	go.etcd.io/etcd/client/pkg/v3 => ./third_party/etcd/client/pkg
 )
+
+replace golang.org/x/sys => ../../third_party/x-sys
