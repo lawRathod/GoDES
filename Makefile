@@ -119,6 +119,8 @@ check-crash-proofs: overlay
 	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
 		$(GO) tool godes bench determinism etcd -n 3 -seeds 1,2,3 \
 		-run '^TestScheduledLeaderPause$$' -budget 20m -record out/determinism/node-pause
+	$(GO) tool godes record check out/determinism/node-crash-host
+	$(GO) tool godes record check out/determinism/node-pause
 
 # The transport's link faults through plain net.Conn calls: a directed
 # partition (A->B dropped, B->A delivered, a dial times out), a connection reset
