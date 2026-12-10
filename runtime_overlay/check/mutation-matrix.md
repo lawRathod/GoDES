@@ -23,7 +23,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `faulthooks/runtime/synctest.hook:16` | `runtime/synctest.go` | replace | killed-by-test | TestContractCPUClockFaultClock, TestContractFaultClockScale, TestContractFaultSkew |
 | `faulthooks/runtime/time.hook:14` | `runtime/time.go` | replace | killed-by-test | TestContractFaultDeadlineScale |
 | `faulthooks/runtime/time.hook:16` | `runtime/time.go` | after | killed-by-test | TestContractFaultTimerDrop |
-| `faulthooks/runtime/time.hook:20` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockDriftPersists, TestContractNodeClockDriftTimers, TestContractNodeClockOffset, TestContractNodeClockStep |
+| `faulthooks/runtime/time.hook:20` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockDriftPersists, TestContractNodeClockDriftTimers, TestContractNodeClockOffset, TestContractNodeClockStep, TestContractNodeClockWindowStats |
 | `faulthooks/runtime/time.hook:30` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockTicker, TestContractNodeClockTimerArms |
 | `faulthooks/runtime/time.hook:32` | `runtime/time.go` | after | killed-by-test | TestContractNodeClockTimerReset |
 | `faulthooks/syscall/syscall_linux.hook:12` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractFaultTrapSyscall |
@@ -149,7 +149,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 115 contracts in the overlay build, 1 of them visible on stock, 114 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 116 contracts in the overlay build, 1 of them visible on stock, 115 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -204,6 +204,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 115 contract
 | `TestContractNodeClockTicker` | absent (overlay-only) | present |
 | `TestContractNodeClockTimerArms` | absent (overlay-only) | present |
 | `TestContractNodeClockTimerReset` | absent (overlay-only) | present |
+| `TestContractNodeClockWindowStats` | absent (overlay-only) | present |
 | `TestContractNodeHostname` | absent (overlay-only) | present |
 | `TestContractNodeIdentityAcrossProcesses` | absent (overlay-only) | present |
 | `TestContractNodeInheritance` | absent (overlay-only) | present |
