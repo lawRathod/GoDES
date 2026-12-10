@@ -55,10 +55,11 @@ func cpuNode(i uint32) cpuRow {
 //
 //	4*1000 + 2*20000 + 1000*3 + 4*500000 = 2_047_000 ps
 //
-// node 7 writes and reads 64 bytes of a file through the file seam: one pwrite
-// and one pread (2 syscalls, 128 bytes) and no park:
+// node 7 writes and reads 64 bytes of a file through the file seam, one pwrite
+// and one pread, then writes a newline to stdout, which pays its syscall but
+// no bytes (3 syscalls, 128 bytes, no park):
 //
-//	2*20000 + 128*3 = 40_384 ps
+//	3*20000 + 128*3 = 60_384 ps
 func TestContractCPUCountsTimesRates(t *testing.T) {
 	declareContract(t, recipeCPUPark)
 
@@ -101,6 +102,10 @@ func TestContractCPUCountsTimesRates(t *testing.T) {
 			if _, err := f.ReadAt(buf, 0); err != nil {
 				t.Errorf("read: %v", err)
 			}
+			// A console write pays its syscall but no bytes.
+			if _, err := os.Stdout.Write([]byte("\n")); err != nil {
+				t.Errorf("console: %v", err)
+			}
 		}()
 		for i := 0; i < 3; i++ {
 			synctest.Wait()
@@ -121,10 +126,10 @@ func TestContractCPUCountsTimesRates(t *testing.T) {
 			t.Fatalf("node 5 busy = %d ps, want %d (counts x rates)", n5.busy, want5)
 		}
 
-		const want7 = 2*cpuRateSyscall + 128*cpuRateByte
+		const want7 = 3*cpuRateSyscall + 128*cpuRateByte
 		n7 := cpuNode(7)
-		if n7.dispatches != 0 || n7.syscalls != 2 || n7.bytes != 128 || n7.messages != 0 {
-			t.Fatalf("node 7 counts = %+v, want syscalls 2 (pwrite, pread), bytes 128", n7)
+		if n7.dispatches != 0 || n7.syscalls != 3 || n7.bytes != 128 || n7.messages != 0 {
+			t.Fatalf("node 7 counts = %+v, want syscalls 3 (pwrite, pread, the console write), bytes 128", n7)
 		}
 		if n7.busy != want7 {
 			t.Fatalf("node 7 busy = %d ps, want %d", n7.busy, want7)

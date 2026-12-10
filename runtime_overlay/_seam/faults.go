@@ -225,7 +225,11 @@ func dstIOBegin(op uint32, fd int32, n int, raw bool) error {
 			break
 		}
 	}
-	if op >= 1 && op <= 4 && n > 0 { // read, pread, write, pwrite: the bytes this call moves
+	// read, pread, write, pwrite: the bytes this call moves. The console
+	// (fd 0-2) pays its syscall but no bytes: a log line's length can carry
+	// host facts (a heap address printed with %p), and the ledger must be a
+	// function of the seed.
+	if op >= 1 && op <= 4 && n > 0 && fd > 2 {
 		dstCPUCharge(getg(), dstCPUByte, uint64(n))
 	}
 	if dstFileCost != nil {
