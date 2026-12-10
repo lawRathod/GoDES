@@ -411,6 +411,31 @@ func (d *FakeDialer) SilenceNode(node string) int {
 	return len(listeners) + len(conns)
 }
 
+// CloseSilenced closes every endpoint of this node that a host crash
+// silenced, without touching listeners or live connections. A restarted host's
+// old connections are still dead; closing them here releases the peers' HTTP
+// and probe goroutines at the restart instant instead of leaving them blocked
+// forever on a socket no packet will ever reach.
+func (d *FakeDialer) CloseSilenced(node string) int {
+	d.mu.Lock()
+	var conns []*FakeConn
+	for _, c := range d.conns {
+		if c.involvesNode(node) && !c.closedState() {
+			c.mu.Lock()
+			silent := c.silenced
+			c.mu.Unlock()
+			if silent {
+				conns = append(conns, c)
+			}
+		}
+	}
+	d.mu.Unlock()
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	return len(conns)
+}
+
 // tracked counts the conns currently remembered (caller holds d.mu).
 func (d *FakeDialer) tracked() int {
 	n := 0

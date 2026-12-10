@@ -36,8 +36,11 @@ type Registry struct {
 	real      map[string]struct{} // addresses that must reach the kernel (AllowReal)
 	// down maps an address whose node suffered crash.host to that node. While
 	// it is present a dial waits for its context instead of being refused, and
-	// a later bind of the same address clears it.
-	down map[string]string
+	// a later bind of the same address clears it. downWait is closed when the
+	// node resumes, so a pending dial retries instead of waiting forever on a
+	// context the prober never cancels.
+	down     map[string]string
+	downWait map[string]chan struct{}
 
 	installed bool
 
@@ -84,6 +87,9 @@ func (r *Registry) initMaps() {
 	}
 	if r.down == nil {
 		r.down = map[string]string{}
+	}
+	if r.downWait == nil {
+		r.downWait = map[string]chan struct{}{}
 	}
 	if r.nextPort == 0 {
 		r.nextPort = ephemeralBase
@@ -201,23 +207,33 @@ func (r *Registry) CrashNodeSilence(node string) int {
 	for addr, l := range r.listeners {
 		if l.Owner() == node {
 			r.down[addr] = node
+			if r.downWait[addr] == nil {
+				r.downWait[addr] = make(chan struct{})
+			}
 		}
 	}
 	r.mu.Unlock()
 	return r.dialer.SilenceNode(node)
 }
 
-// ResumeNode clears node's host-down addresses. A restarted server binds them
-// again; until it does, a dial keeps waiting rather than being refused.
+// ResumeNode clears node's host-down addresses and closes the endpoints the
+// host crash silenced. A restarted server binds its addresses again; until it
+// does, a dial keeps waiting rather than being refused. The old connections
+// stay dead, as a rebooted host's do.
 func (r *Registry) ResumeNode(node string) {
 	r.initMaps()
 	r.mu.Lock()
 	for addr, owner := range r.down {
 		if owner == node {
+			if ch := r.downWait[addr]; ch != nil {
+				close(ch)
+			}
 			delete(r.down, addr)
+			delete(r.downWait, addr)
 		}
 	}
 	r.mu.Unlock()
+	r.dialer.CloseSilenced(node)
 }
 
 // dial is the closure the seam calls from (*Dialer).DialContext.
@@ -227,18 +243,27 @@ func (r *Registry) dial(ctx context.Context, _, address string) (net.Conn, error
 		return nil, nil, false
 	}
 	r.initMaps()
-	r.mu.Lock()
-	_, live := r.listeners[address]
-	owner, down := r.down[address]
-	r.mu.Unlock()
-	if down {
-		// A crashed host's stack does not answer a SYN: the connect runs out
-		// its context instead of being refused by a closed port.
-		<-ctx.Done()
-		if err := ctx.Err(); err != nil {
-			return nil, fmt.Errorf("seam: %s is down (%s): %w", address, owner, err), true
+	var live bool
+	for {
+		r.mu.Lock()
+		_, live = r.listeners[address]
+		owner, down := r.down[address]
+		ch := r.downWait[address]
+		r.mu.Unlock()
+		if !down {
+			break
 		}
-		return nil, fmt.Errorf("seam: %s is down (%s)", address, owner), true
+		// A crashed host's stack does not answer a SYN: the connect waits for
+		// its context. ResumeNode closes ch, so a pending connect retries and
+		// reaches the restarted listener instead of leaking.
+		select {
+		case <-ctx.Done():
+			if err := ctx.Err(); err != nil {
+				return nil, fmt.Errorf("seam: %s is down (%s): %w", address, owner, err), true
+			}
+			return nil, fmt.Errorf("seam: %s is down (%s)", address, owner), true
+		case <-ch:
+		}
 	}
 	if !live {
 		// Refused, like the kernel would refuse it -- and critically NOT the
@@ -286,6 +311,10 @@ func (r *Registry) bindLocked(address string) (string, *fake.FakeListener, error
 	l.SetOwner(rtseam.NodeName())
 	r.listeners[address] = l
 	r.addrs[address] = struct{}{}
+	if ch := r.downWait[address]; ch != nil {
+		close(ch)
+		delete(r.downWait, address)
+	}
 	delete(r.down, address)
 	// The address is released when the listener closes, so a service that restarts can bind its own
 	// port again -- the first thing every real server does after a restart.
