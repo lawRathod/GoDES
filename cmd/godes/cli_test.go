@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/lawRathod/GoDES/runner"
 )
 
 func requireOverlay(t *testing.T) {
@@ -298,25 +300,121 @@ func TestSweepDeadCellWritesADriverRow(t *testing.T) {
 	}
 }
 
-// TestSweepOrder pins the deterministic order: bench, pin set, profile, seed.
+// TestSweepOrder pins the deterministic order: bench, pin set, profile, policy, seed.
 func TestSweepOrder(t *testing.T) {
 	benches := []sweepBench{{Arg: "etcd", Name: "etcd"}, {Arg: "/x/w", Name: "w"}}
 	shapes := []sweepShape{{Name: "a"}, {Name: "b"}}
 	profiles := []string{"quiet", "slowlink"}
+	policies := []string{"fifo", "seeded"}
 	seeds := []int64{1, 2}
-	cells := sweepOrder(benches, shapes, profiles, seeds)
+	cells := sweepOrder(benches, shapes, profiles, policies, seeds)
 	var got []string
 	for _, c := range cells {
-		got = append(got, c.Bench.Name+"/"+shapeLabel(c)+"/"+c.Profile+"/"+strconv.FormatInt(c.Seed, 10))
+		got = append(got, c.Bench.Name+"/"+shapeLabel(c)+"/"+c.Profile+"/"+c.Policy+"/"+strconv.FormatInt(c.Seed, 10))
 	}
 	want := []string{
-		"etcd/a/quiet/1", "etcd/a/quiet/2", "etcd/a/slowlink/1", "etcd/a/slowlink/2",
-		"etcd/b/quiet/1", "etcd/b/quiet/2", "etcd/b/slowlink/1", "etcd/b/slowlink/2",
-		"w/a/quiet/1", "w/a/quiet/2", "w/a/slowlink/1", "w/a/slowlink/2",
-		"w/b/quiet/1", "w/b/quiet/2", "w/b/slowlink/1", "w/b/slowlink/2",
+		"etcd/a/quiet/fifo/1", "etcd/a/quiet/fifo/2", "etcd/a/quiet/seeded/1", "etcd/a/quiet/seeded/2",
+		"etcd/a/slowlink/fifo/1", "etcd/a/slowlink/fifo/2", "etcd/a/slowlink/seeded/1", "etcd/a/slowlink/seeded/2",
+		"etcd/b/quiet/fifo/1", "etcd/b/quiet/fifo/2", "etcd/b/quiet/seeded/1", "etcd/b/quiet/seeded/2",
+		"etcd/b/slowlink/fifo/1", "etcd/b/slowlink/fifo/2", "etcd/b/slowlink/seeded/1", "etcd/b/slowlink/seeded/2",
+		"w/a/quiet/fifo/1", "w/a/quiet/fifo/2", "w/a/quiet/seeded/1", "w/a/quiet/seeded/2",
+		"w/a/slowlink/fifo/1", "w/a/slowlink/fifo/2", "w/a/slowlink/seeded/1", "w/a/slowlink/seeded/2",
+		"w/b/quiet/fifo/1", "w/b/quiet/fifo/2", "w/b/quiet/seeded/1", "w/b/quiet/seeded/2",
+		"w/b/slowlink/fifo/1", "w/b/slowlink/fifo/2", "w/b/slowlink/seeded/1", "w/b/slowlink/seeded/2",
 	}
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("order = %v, want %v", got, want)
+	}
+}
+
+// TestSweepPolicies pins the default and the refusal: no policies means fifo
+// alone, so an old spec's cell set does not grow.
+func TestSweepPolicies(t *testing.T) {
+	got, err := sweepPolicies(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "fifo" {
+		t.Fatalf("default policies = %v, want [fifo]", got)
+	}
+	got, err = sweepPolicies([]string{"lifo", "fifo", "lifo", "seeded"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "fifo,lifo,seeded" {
+		t.Fatalf("policies = %v, want fifo first and duplicates removed", got)
+	}
+	if _, err := sweepPolicies([]string{"bogus"}); err == nil {
+		t.Fatal("sweepPolicies accepted an unknown policy")
+	}
+}
+
+// TestSweepPolicyAxisRunsAndResumes drives one cell through the policy axis:
+// the record must say lifo with one P, and the resumed sweep must treat that
+// row as the completed lifo cell.
+func TestSweepPolicyAxisRunsAndResumes(t *testing.T) {
+	requireOverlay(t)
+	root := t.TempDir()
+	args := []string{"-bench", repoPath(t, "examples/workerpool"), "-seeds", "1", "-profiles", "quiet",
+		"-policies", "lifo", "-record", root, "-budget", "60s", "-cell-timeout", "2m"}
+
+	var first bytes.Buffer
+	if err := runSweep(args, &first, &first); err != nil {
+		t.Fatalf("sweep: %v\n%s", err, first.String())
+	}
+	if !strings.Contains(first.String(), "ok=1 failed=0") {
+		t.Fatalf("policy sweep did not run the cell:\n%s", first.String())
+	}
+
+	paths, err := filepath.Glob(filepath.Join(root, "*", "*", "*", "record.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(paths) == 0 {
+		t.Fatal("the policy sweep left no record")
+	}
+	for _, path := range paths {
+		b, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r runner.Record
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if r.Sched == nil {
+			t.Fatalf("%s has no sched block", path)
+		}
+		if r.Sched.Policy != "lifo" || r.Sched.Procs != 1 || r.Sched.AsyncPreempt {
+			t.Fatalf("%s sched = %+v, want lifo, procs 1, async_preempt false", path, *r.Sched)
+		}
+	}
+
+	var second bytes.Buffer
+	if err := runSweep(args, &second, &second); err != nil {
+		t.Fatalf("resumed sweep: %v\n%s", err, second.String())
+	}
+	if !strings.Contains(second.String(), "ok=0 failed=0 skipped=1") {
+		t.Fatalf("resumed policy sweep did not skip the completed cell:\n%s", second.String())
+	}
+}
+
+// TestMatchingSweepRowsUsesPolicy pins the resume match: rows from another
+// policy are not this cell's evidence, and a pre-policy row counts as fifo.
+func TestMatchingSweepRowsUsesPolicy(t *testing.T) {
+	cell := sweepCell{Bench: sweepBench{Name: "b"}, Seed: 1, Profile: "quiet", Policy: "seeded"}
+	rows := []sweepRow{{Bench: "b", Seed: 1, Profile: "quiet", Policy: "fifo", Arm: "quiet", Outcome: "ran"}}
+	if got := matchingSweepRows(rows, cell, nil); len(got) != 0 {
+		t.Fatalf("a fifo row completed a seeded cell: %v", got)
+	}
+	rows[0].Policy = "seeded"
+	if got := matchingSweepRows(rows, cell, nil); len(got) != 1 {
+		t.Fatalf("the seeded row did not match its cell: %v", got)
+	}
+	rows[0].Policy = ""
+	cell.Policy = "fifo"
+	if got := matchingSweepRows(rows, cell, nil); len(got) != 1 {
+		t.Fatalf("a row written before policy was recorded is not treated as fifo: %v", got)
 	}
 }
 
@@ -350,6 +448,9 @@ func TestSweepSpecsParse(t *testing.T) {
 			t.Errorf("%s: %v", rel, err)
 		}
 		if _, err := resolvePinFiles(root, spec.PinFiles); err != nil {
+			t.Errorf("%s: %v", rel, err)
+		}
+		if _, err := sweepPolicies(spec.Policies); err != nil {
 			t.Errorf("%s: %v", rel, err)
 		}
 		shapes, err := sweepShapes(spec, nil, false)

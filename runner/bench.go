@@ -181,8 +181,12 @@ type Bench[S any] struct {
 	Seeds []int64
 	// Budget is the wall-clock limit for one seed. A wedged bubble cannot advance virtual time, so
 	// only a real timer ends it.
-	Budget              time.Duration
-	Faults              bool
+	Budget time.Duration
+	Faults bool
+	// Sched selects the run-queue policy: "fifo" (the default), "seeded" or
+	// "lifo". DSTSCHED overrides it for one process, which is how `godes bench
+	// -sched` and a sweep cell choose a policy without a new bench binary.
+	Sched               string
 	FileCost            seam.FileCost
 	RequiresNet         bool
 	StreamDrop          bool
@@ -396,6 +400,9 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 	if err != nil {
 		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
 	}
+	if err := applySchedPolicy(b); err != nil {
+		t.Fatalf("runner: %s: %v", b.Name, err)
+	}
 
 	if sched == nil {
 		first := runArm(t, b, runSeed, profile, "quiet", nil, RegimeWindow{})
@@ -460,6 +467,29 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 				"that is fixed", b.Name, runSeed, control.Fingerprint, again.Fingerprint)
 		}
 	}
+}
+
+// applySchedPolicy resolves and installs the run-queue policy for this process.
+// DSTSCHED is the override a probe or `godes bench -sched` uses; otherwise the
+// bench's own declaration applies; otherwise fifo. A non-fifo policy needs the
+// runtime seam, so a stock build fails instead of pretending to honour it.
+func applySchedPolicy[S any](b Bench[S]) error {
+	policy := rtseam.SchedFIFO
+	name := b.Sched
+	if v := os.Getenv("DSTSCHED"); v != "" {
+		name = v
+	}
+	if name != "" {
+		p, err := rtseam.ParseSchedPolicy(name)
+		if err != nil {
+			return err
+		}
+		policy = p
+	}
+	if !rtseam.SetSchedPolicy(policy) && policy != rtseam.SchedFIFO {
+		return fmt.Errorf("scheduler policy %s needs the runtime seam: run with -tags dstseam and the overlay", policy)
+	}
+	return nil
 }
 
 // determinismClaimable reports whether this build can even make the claim.
@@ -1052,6 +1082,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		HorizonMs:     b.Horizon.Milliseconds(),
 		Nodes:         nodeRecords(),
 		Syscalls:      rtseam.SyscallSnapshot(),
+		Sched:         schedBlock(),
 
 		Pinned: PinNames(),
 	}

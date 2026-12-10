@@ -5,6 +5,12 @@ package seam
 // SeamState reports "absent": this binary was built without -tags=dstseam, so it carries no probe onto the runtime seam.
 func SeamState() (present, active bool) { return false, false }
 
+// A stock build has no runtime seam, so it cannot set or report a scheduler
+// policy: the request is refused and the snapshot is absent.
+func setSchedPolicy(p SchedPolicy) bool { return false }
+
+func schedSnapshot() (SchedState, bool) { return SchedState{}, false }
+
 // The seam primitives, stock form.
 func seamCoverage() (stamped, unstamped uint64) { return 0, 0 }
 

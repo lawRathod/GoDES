@@ -28,6 +28,7 @@
 		dstSetSeed(dstSeedDefault)
 	}
 	dstFeaturesFromEnv()
+	dstSchedFromEnv()
 	if s := gogetenv("DSSWEEP"); s != "" {
 		dstSweepFromEnv(s)
 	}
@@ -66,12 +67,28 @@
 			continue
 		}
 
-@@ replace		if randomizeScheduler && next && randn(2) == 0 {
-	if dstSchedFIFO != 0 {
-		// DSTSCHED_FIFO: no runnext slot, so the pick order is the ready order (see dstSchedFIFO).
+@@ replace <<<
+	if randomizeScheduler && next && randn(2) == 0 {
 		next = false
 	}
-	if (randomizeScheduler || dstActive()) && next && dstRandn(dstSiteRunq, 2) == 0 {
+>>>
+	if dstActive() {
+		switch dstSchedPolicy {
+		case dstSchedFIFO:
+			// No runnext slot, so the pick order is the ready order.
+			next = false
+		case dstSchedSeeded:
+			// A runnext slot half the time, from the seeded stream.
+			if next && dstRandn(dstSiteRunq, 2) == 0 {
+				next = false
+			}
+		case dstSchedLIFO:
+			// Runnext always: the newest-ready goroutine runs next.
+			next = true
+		}
+	} else if randomizeScheduler && next && randn(2) == 0 {
+		next = false
+	}
 @@ replace <<<
 	if randomizeScheduler {
 		for i := uint32(1); i <= n; i++ {
@@ -107,3 +124,5 @@
 	dstMapHashEnd()
 @@ after		gcController.addScannableStack(pp, int64(newg.stack.hi-newg.stack.lo))
 	newg.dstNode = callergp.dstNode
+@@ before		if procresize(procs) != nil {
+	dstForceSched(&procs)

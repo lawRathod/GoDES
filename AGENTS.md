@@ -51,7 +51,7 @@ backwards: fix a violation rather than listing it.
 
 ## Run
 
-- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-record out] [-strict]`.
+- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded] [-record out] [-strict]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
 - Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
   list` is the table; it is the source of truth, not a copy in the docs.
@@ -65,9 +65,10 @@ backwards: fix a violation rather than listing it.
 - `go tool godes bench determinism <bench|dir> -n N` runs the same cell in N separate processes and
   compares the canonical record digest (every record field except `runner.VolatileRecordFields`) and
   the `SEAMTRACE` event streams.
-- `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets, one
-  process and one record per run, in a deterministic order (bench, pin set, quiet-first profile,
-  ascending seed). It is resumable: a cell is skipped only when every expected arm is present and
+- `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
+  scheduler policies (`fifo` default, `seeded`, `lifo`), one process and one record per run, in a
+  deterministic order (bench, pin set, quiet-first profile, fifo-first policy, ascending seed).
+  It is resumable: a cell is skipped only when every expected arm is present and
   its record passes `godes record check`; otherwise it is rerun. The etcd experiments are specs:
   `bench/etcd/experiments/metastable/t1-2mib.json`, `t1-16mib.json` and
   `bench/etcd/experiments/recovery/storm.json`.
@@ -80,6 +81,8 @@ backwards: fix a violation rather than listing it.
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
   `-strict` makes a non-empty list fail the run; without it the block is informational.
+- `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`), the P count and async
+  preemption the runtime used, and whether the seam had to override the host to get them.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).

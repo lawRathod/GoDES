@@ -10,6 +10,65 @@ import (
 // seamTraceBuf is the runtime buffer's event capacity (mkpatch.py dstTraceBuf).
 const seamTraceBuf = 262144
 
+// SchedPolicy is the run-queue policy a run asks the runtime to use.
+type SchedPolicy uint32
+
+const (
+	// SchedFIFO never uses the runnext slot, so goroutines run in ready order.
+	SchedFIFO SchedPolicy = iota
+	// SchedSeeded flips the runnext coin from the seeded stream.
+	SchedSeeded
+	// SchedLIFO always uses the runnext slot, so the newest-ready goroutine runs next.
+	SchedLIFO
+)
+
+func (p SchedPolicy) String() string {
+	switch p {
+	case SchedFIFO:
+		return "fifo"
+	case SchedSeeded:
+		return "seeded"
+	case SchedLIFO:
+		return "lifo"
+	default:
+		return "unknown"
+	}
+}
+
+// ParseSchedPolicy accepts exactly the three names the overlay understands. An
+// unknown name is an error, never a fallback to fifo.
+func ParseSchedPolicy(s string) (SchedPolicy, error) {
+	switch s {
+	case "fifo":
+		return SchedFIFO, nil
+	case "seeded":
+		return SchedSeeded, nil
+	case "lifo":
+		return SchedLIFO, nil
+	default:
+		return 0, fmt.Errorf("unknown scheduler policy %q (have fifo, seeded, lifo)", s)
+	}
+}
+
+// SchedState is what the runtime actually did for this process.
+type SchedState struct {
+	Policy       SchedPolicy
+	Procs        int32
+	AsyncPreempt bool
+	// Forced is true when the seam changed either effective value from what
+	// the runtime would have used without it.
+	Forced bool
+}
+
+// SetSchedPolicy sets the runtime's run-queue policy for the rest of the
+// process. It reports whether the build carries the seam; a stock build cannot
+// honour a policy request.
+func SetSchedPolicy(p SchedPolicy) bool { return setSchedPolicy(p) }
+
+// SchedSnapshot reports the runtime's effective scheduler state. The bool is
+// false for a stock build, which has no seam to report.
+func SchedSnapshot() (SchedState, bool) { return schedSnapshot() }
+
 // SeamPresent reports whether this binary carries the probe at all: true in a dstseam build, false in a stock build.
 func SeamPresent() bool { present, _ := SeamState(); return present }
 

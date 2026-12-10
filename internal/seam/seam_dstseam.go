@@ -56,6 +56,27 @@ func dstLockTotal(kind uint32) uint64
 // the runtime seam is active.
 func SeamState() (present, active bool) { return true, dstActive() }
 
+//go:linkname dstSetSched runtime.dstSetSched
+func dstSetSched(policy uint32)
+
+//go:linkname dstSchedState runtime.dstSchedState
+func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
+
+func setSchedPolicy(p SchedPolicy) bool {
+	dstSetSched(uint32(p))
+	return true
+}
+
+func schedSnapshot() (SchedState, bool) {
+	policy, procs, asyncPreempt, forced := dstSchedState()
+	return SchedState{
+		Policy:       SchedPolicy(policy),
+		Procs:        procs,
+		AsyncPreempt: asyncPreempt != 0,
+		Forced:       forced != 0,
+	}, true
+}
+
 // The seam primitives, dstseam form: real linknames onto the patched runtime.
 func seamCoverage() (stamped, unstamped uint64) { return dstCoverage() }
 

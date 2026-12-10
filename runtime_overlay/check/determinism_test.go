@@ -122,15 +122,15 @@ func TestCrossProcessDeterminism(t *testing.T) {
 	seeds := []string{"42", "7", "1234"}
 	modes := []struct {
 		name   string
-		fifo   string
+		sched  string
 		probes []string
 	}{
 		// Map iteration has its own cross-process contract below
 		// (TestContractMapHashCrossProcess): the runtime hash key and the
 		// iterator offsets both follow DSTSEED, so map order is reproducible
 		// across processes.
-		{"fifo", "1", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
-		{"seeded", "0", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
+		{"fifo", "fifo", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
+		{"seeded", "seeded", []string{"select", "runq", "shuffle", "mathrand", "cryptorand", "timer", "addr", "trace"}},
 	}
 
 	// got[mode/seed/probe] = the digest every process agreed on. It becomes the
@@ -144,7 +144,7 @@ func TestCrossProcessDeterminism(t *testing.T) {
 				env := map[string]string{
 					"OVERLAY_DET_CHILD": "1",
 					"DSTSEED":           seed,
-					"DSTSCHED_FIFO":     mode.fifo,
+					"DSTSCHED":          mode.sched,
 					"GOMAXPROCS":        "1",
 					"GODEBUG":           "asyncpreemptoff=1",
 				}
@@ -173,7 +173,7 @@ func TestCrossProcessDeterminism(t *testing.T) {
 		}
 
 		for _, probe := range mode.probes {
-			if err := compareProbe(probe, seeds, observed[probe], probe != "runq" || mode.fifo == "0"); err != nil {
+			if err := compareProbe(probe, seeds, observed[probe], probe != "runq" || mode.sched != "fifo"); err != nil {
 				t.Errorf("mode %s: %v", mode.name, err)
 			}
 			for _, seed := range seeds {
@@ -404,8 +404,8 @@ func boolInt(v bool) int {
 // second leg turns AES off so hashkey, not aeskeysched, places the keys.
 func TestContractMapHashCrossProcess(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/proc.hook:99",
-		"hooks/runtime/proc.hook:104",
+		"hooks/runtime/proc.hook:116",
+		"hooks/runtime/proc.hook:121",
 		"hooks/runtime/rand.hook:48",
 	)
 

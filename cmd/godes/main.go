@@ -12,6 +12,8 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/lawRathod/GoDES/internal/seam"
 )
 
 const usage = `godes — run one GoDES cell, or the tools around it.
@@ -32,6 +34,7 @@ usage:
 bench run flags:
   -seed N              DSTSEED (a seed is one world)
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
+  -sched POLICY        DSTSCHED (fifo|seeded|lifo; default fifo)
   -pin K=V             force one world knob; repeatable (runner-pin benches)
   -pinfile FILE        a named world; repeatable, -pin wins
   -pins                ask the bench to list its pinnable knobs (DSTPINS=1)
@@ -253,11 +256,11 @@ func benchRun(args []string) error {
 	name := spec.Name
 
 	var (
-		seed, faults, budget, record, cover string
-		pins, pinfiles                      multiFlag
-		listPins                            bool
-		arms                                bool
-		strict                              bool
+		seed, faults, sched, budget, record, cover string
+		pins, pinfiles                             multiFlag
+		listPins                                   bool
+		arms                                       bool
+		strict                                     bool
 	)
 	flags := args[1:]
 	var extra []string
@@ -290,6 +293,15 @@ func benchRun(args []string) error {
 				return err
 			}
 			faults = v
+		case "-sched":
+			v, err := need()
+			if err != nil {
+				return err
+			}
+			if _, err := seam.ParseSchedPolicy(v); err != nil {
+				return err
+			}
+			sched = v
 		case "-budget":
 			v, err := need()
 			if err != nil {
@@ -409,7 +421,7 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, budget, recordPath, pins, resolvedPins, listPins, arms, strict)
+	env := environment(root, spec, tags, overlay, seed, faults, sched, budget, recordPath, pins, resolvedPins, listPins, arms, strict)
 
 	fmt.Printf("# %s: %s%s\n", name, tagsOrNone(tags), faultsSuffix(faults))
 	if target.path {
@@ -808,7 +820,7 @@ func overlayFor(root, tags string) (string, error) {
 	return path, nil
 }
 
-func environment(root string, spec benchSpec, tags, overlay, seed, faults, budget, record string,
+func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched, budget, record string,
 	pins, pinfiles []string, listPins, arms, strict bool) []string {
 	env := map[string]string{
 		"GOMAXPROCS":  "1",
@@ -840,6 +852,9 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, budge
 	}
 	if faults != "" {
 		env["DSTFAULTS"] = faults
+	}
+	if sched != "" {
+		env["DSTSCHED"] = sched
 	}
 	if budget != "" {
 		env["DSTBUDGET"] = budget

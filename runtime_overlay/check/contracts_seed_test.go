@@ -104,7 +104,7 @@ func childEnv(overrides map[string]string) []string {
 
 // runTestBinary re-executes this test binary for one named child test. It is
 // the contract suite's only way to observe startup-only state (DSTSEED,
-// DSTSCHED_FIFO, DSSWEEP) and deliberate deadlocks.
+// DSTSCHED, DSSWEEP) and deliberate deadlocks.
 func runTestBinary(t *testing.T, name string, env map[string]string, timeout time.Duration) (string, error) {
 	t.Helper()
 	cmd := exec.Command(os.Args[0], "-test.run=^"+name+"$", "-test.v", "-test.timeout=60s")
@@ -201,6 +201,52 @@ func TestChildRunQueueDump(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		fmt.Printf("ORDER %s\n", runqSignature(16))
 	})
+}
+
+// TestChildSchedState is the scheduler probe. It deliberately does NOT call
+// runtime.GOMAXPROCS(1): the overlay under test must force one P itself when
+// the parent launches it with GOMAXPROCS=8.
+func TestChildSchedState(t *testing.T) {
+	if os.Getenv("OVERLAY_CHILD_SCHED") != "1" {
+		t.Skip("child probe")
+	}
+	synctest.Test(t, func(t *testing.T) {
+		policy, procs, async, forced := dstSchedState()
+		fmt.Printf("SCHED policy=%d procs=%d async=%d forced=%d host=%d\n",
+			policy, procs, async, forced, runtime.GOMAXPROCS(0))
+		fmt.Printf("ORDER %s\n", runqSignature(16))
+	})
+}
+
+// TestChildSchedLIFO wakes two parked goroutines from one goroutine, A then B.
+// At one P the waker does not yield between the two closes, so the last one
+// readied is the one the queue holds as newest: LIFO runs B first, FIFO runs
+// A first.
+func TestChildSchedLIFO(t *testing.T) {
+	if os.Getenv("OVERLAY_CHILD_LIFO") != "1" {
+		t.Skip("child probe")
+	}
+	policy, _, _, _ := dstSchedState()
+	order := ""
+	synctest.Test(t, func(t *testing.T) {
+		a := make(chan struct{})
+		b := make(chan struct{})
+		done := make(chan int, 2)
+		go func() {
+			<-a
+			done <- 1
+		}()
+		go func() {
+			<-b
+			done <- 2
+		}()
+		synctest.Wait()
+		close(a)
+		close(b)
+		order = fmt.Sprintf("%d%d", <-done, <-done)
+	})
+	fmt.Printf("POLICY %d\n", policy)
+	fmt.Printf("ORDER %s\n", order)
 }
 
 // ---- contracts -----------------------------------------------------------
@@ -394,37 +440,151 @@ func TestContractSelectSeed(t *testing.T) {
 	})
 }
 
-// TestContractRunQueueFIFO proves the default run queue is FIFO (spawn order),
-// and that DSTSCHED_FIFO=0 reintroduces the seeded runnext coin.
-func TestContractRunQueueFIFO(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:69")
+// TestContractSchedForcedOneP proves the overlay itself makes a seeded run a
+// simulation: a child launched with GOMAXPROCS=8 and async preemption on gets
+// one P, no async preemption, and the same run-queue order as one launched with
+// GOMAXPROCS=1 and asyncpreemptoff=1. It also proves the record's "forced" bit
+// distinguishes an override from an environment that already agreed.
+func TestContractSchedForcedOneP(t *testing.T) {
+	declareContract(t, "hooks/runtime/proc.hook:127")
 
-	child := func(env map[string]string) string {
+	type probe struct {
+		procs, async, forced uint32
+		host                 int
+		order                string
+	}
+	run := func(gomax, preempt string) probe {
 		t.Helper()
-		m := map[string]string{"OVERLAY_CHILD_RUNQ": "1"}
-		for k, v := range env {
-			m[k] = v
+		out := mustChild(t, "TestChildSchedState", map[string]string{
+			"OVERLAY_CHILD_SCHED": "1",
+			"DSTSEED":             "42",
+			"DSTSCHED":            "fifo",
+			"GOMAXPROCS":          gomax,
+			"GODEBUG":             "asyncpreemptoff=" + preempt,
+		}, 30*time.Second)
+		var p probe
+		var policy uint32
+		line := field(t, out, "SCHED")
+		if _, err := fmt.Sscanf(line, "policy=%d procs=%d async=%d forced=%d host=%d",
+			&policy, &p.procs, &p.async, &p.forced, &p.host); err != nil {
+			t.Fatalf("bad SCHED line %q: %v", line, err)
 		}
-		return field(t, mustChild(t, "TestChildRunQueueDump", m, 30*time.Second), "ORDER")
+		if policy != 0 {
+			t.Fatalf("policy = %d, want fifo (0)", policy)
+		}
+		p.order = field(t, out, "ORDER")
+		return p
 	}
 
-	def := child(map[string]string{"DSTSEED": "42"})
-	if def != "000102030405060708090a0b0c0d0e0f" {
-		t.Fatalf("default run queue is not spawn order: %s", def)
+	wide := run("8", "0")
+	narrow := run("1", "1")
+	if wide.procs != 1 || wide.host != 1 {
+		t.Fatalf("GOMAXPROCS=8 got procs=%d host=%d, want 1 inside the bubble", wide.procs, wide.host)
 	}
-	if again := child(map[string]string{"DSTSEED": "42"}); again != def {
-		t.Fatalf("default FIFO order moved across processes: %s vs %s", def, again)
+	if narrow.procs != 1 || narrow.host != 1 {
+		t.Fatalf("GOMAXPROCS=1 got procs=%d host=%d, want 1", narrow.procs, narrow.host)
+	}
+	if wide.async != 0 || narrow.async != 0 {
+		t.Fatalf("async preemption still on: wide=%d narrow=%d", wide.async, narrow.async)
+	}
+	if wide.order != narrow.order {
+		t.Fatalf("GOMAXPROCS=8 and GOMAXPROCS=1 disagree on order:\n  8: %s\n  1: %s", wide.order, narrow.order)
+	}
+	if wide.order != "000102030405060708090a0b0c0d0e0f" {
+		t.Fatalf("forced run is not ready order: %s", wide.order)
+	}
+	if wide.forced != 1 {
+		t.Fatalf("GOMAXPROCS=8 asyncpreemptoff=0: forced=%d, want 1", wide.forced)
+	}
+	if narrow.forced != 0 {
+		t.Fatalf("GOMAXPROCS=1 asyncpreemptoff=1: forced=%d, want 0 (the environment already agreed)", narrow.forced)
+	}
+}
+
+// TestContractSchedPolicies proves the three-value policy setting: fifo is
+// ready order for every seed; seeded is stable per seed across processes and
+// differs from fifo at seed 42; and an unknown value stops the process.
+func TestContractSchedPolicies(t *testing.T) {
+	declareContract(t,
+		"hooks/runtime/proc.hook:18",
+		"hooks/runtime/proc.hook:70",
+	)
+
+	child := func(seed, policy string) string {
+		t.Helper()
+		out := mustChild(t, "TestChildSchedState", map[string]string{
+			"OVERLAY_CHILD_SCHED": "1",
+			"DSTSEED":             seed,
+			"DSTSCHED":            policy,
+			"GOMAXPROCS":          "1",
+			"GODEBUG":             "asyncpreemptoff=1",
+		}, 30*time.Second)
+		return field(t, out, "ORDER")
 	}
 
-	fifo0 := child(map[string]string{"DSTSEED": "42", "DSTSCHED_FIFO": "0"})
-	if fifo0 == def {
-		t.Fatalf("DSTSCHED_FIFO=0 did not change the run-queue order: %s", fifo0)
+	const readyOrder = "000102030405060708090a0b0c0d0e0f"
+	seeds := []string{"42", "7", "1234"}
+	for _, seed := range seeds {
+		if got := child(seed, "fifo"); got != readyOrder {
+			t.Fatalf("fifo seed %s is not ready order: %s", seed, got)
+		}
 	}
-	if again := child(map[string]string{"DSTSEED": "42", "DSTSCHED_FIFO": "0"}); again != fifo0 {
-		t.Fatalf("DSTSCHED_FIFO=0 order moved across processes: %s vs %s", fifo0, again)
+
+	for _, seed := range seeds {
+		first := child(seed, "seeded")
+		for proc := 0; proc < 2; proc++ {
+			if again := child(seed, "seeded"); again != first {
+				t.Fatalf("seeded seed %s moved across processes: %s vs %s", seed, first, again)
+			}
+		}
+		if seed == "42" && first == readyOrder {
+			t.Fatalf("seeded seed 42 matches fifo: %s", first)
+		}
 	}
-	if other := child(map[string]string{"DSTSEED": "7", "DSTSCHED_FIFO": "0"}); other == fifo0 {
-		t.Fatalf("DSTSCHED_FIFO=0 seed 42 and seed 7 agree: %s", fifo0)
+	if child("42", "seeded") == child("42", "fifo") {
+		t.Fatal("seeded and fifo agree at the pinned seed 42")
+	}
+
+	out, err := runTestBinary(t, "TestChildSchedState", map[string]string{
+		"OVERLAY_CHILD_SCHED": "1",
+		"DSTSEED":             "42",
+		"DSTSCHED":            "bogus",
+		"GOMAXPROCS":          "1",
+		"GODEBUG":             "asyncpreemptoff=1",
+	}, 30*time.Second)
+	if err == nil {
+		t.Fatalf("DSTSCHED=bogus was accepted:\n%s", out)
+	}
+	if !strings.Contains(out, "DSTSCHED must be fifo, seeded or lifo") {
+		t.Fatalf("DSTSCHED=bogus failed for the wrong reason:\n%s", out)
+	}
+}
+
+// TestContractSchedLIFO proves lifo runs the newest-ready goroutine first. The
+// probe parks A and B, then closes A's channel and then B's from one goroutine;
+// with no yield between them B is the newest ready. The expected order is
+// derived by hand: LIFO is "21", FIFO is "12".
+func TestContractSchedLIFO(t *testing.T) {
+	declareContract(t, "hooks/runtime/proc.hook:70")
+
+	child := func(seed, policy string) string {
+		t.Helper()
+		out := mustChild(t, "TestChildSchedLIFO", map[string]string{
+			"OVERLAY_CHILD_LIFO": "1",
+			"DSTSEED":            seed,
+			"DSTSCHED":           policy,
+			"GOMAXPROCS":         "1",
+			"GODEBUG":            "asyncpreemptoff=1",
+		}, 30*time.Second)
+		return field(t, out, "ORDER")
+	}
+	for _, seed := range []string{"42", "7", "1234"} {
+		if got := child(seed, "fifo"); got != "12" {
+			t.Fatalf("fifo seed %s ran %s, want 12 (A first, ready order)", seed, got)
+		}
+		if got := child(seed, "lifo"); got != "21" {
+			t.Fatalf("lifo seed %s ran %s, want 21 (B, the newest ready, first)", seed, got)
+		}
 	}
 }
 
@@ -435,10 +595,10 @@ func TestContractRunQueueFIFO(t *testing.T) {
 // fallback to cheaprandn, or a missing guard, produces no draw from this site.
 func TestContractRunQueueShuffle(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/proc.hook:75",
-		"hooks/runtime/proc.hook:81",
-		"hooks/runtime/proc.hook:87",
-		"hooks/runtime/proc.hook:93",
+		"hooks/runtime/proc.hook:92",
+		"hooks/runtime/proc.hook:98",
+		"hooks/runtime/proc.hook:104",
+		"hooks/runtime/proc.hook:110",
 	)
 
 	siteDraws := func(site uint32) uint64 {

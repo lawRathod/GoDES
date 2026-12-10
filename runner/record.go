@@ -58,6 +58,9 @@ type Record struct {
 	// the seam did not virtualise, counted by number. A run with no raw
 	// syscalls omits it.
 	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
+	// Sched is the scheduler the run actually used. It is absent in a stock
+	// build, which has no seam to force or report one.
+	Sched *Sched `json:"sched,omitempty"`
 	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
 	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
 	HorizonMs int64          `json:"horizon_ms,omitempty"`
@@ -89,6 +92,16 @@ type Record struct {
 	// buildID is the identity a row written from inside the bubble resolved
 	// there. It is nil for a normal row, which stamps itself after the bubble.
 	buildID *identity
+}
+
+// Sched is the effective scheduler state for one row: the policy the run
+// asked for, the P count and async-preemption setting the runtime ended up
+// with, and whether the seam had to override the host to get there.
+type Sched struct {
+	Policy       string `json:"policy"`
+	Procs        int32  `json:"procs"`
+	AsyncPreempt bool   `json:"async_preempt"`
+	Forced       bool   `json:"forced"`
 }
 
 type Faults struct {
@@ -440,10 +453,6 @@ func emitRow(r Record) error {
 
 // emit is emitRow for a run that returned, reporting a failure on the run's own line.
 func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, details any, envelope string, regime *Regime) {
-	key := rowKey(Record{Bench: o.BenchName, Seed: o.BenchSeed, Profile: o.BenchProfile, Arm: o.BenchArm})
-	if failureRowsWritten[key] {
-		return
-	}
 	at := ""
 	if !o.startedAt.IsZero() {
 		at = o.startedAt.UTC().Format(time.RFC3339)
@@ -463,6 +472,7 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Exp:          o.exp(),
 		Nodes:        nodeRecords(),
 		Syscalls:     rtseam.SyscallSnapshot(),
+		Sched:        schedBlock(),
 		RunDir:       o.RunDir,
 		RecordRoot:   o.RecordRoot,
 		Pinned:       o.Pinned,
@@ -488,6 +498,10 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		row.Envelope = "describe:" + desc
 	}
 	row.Fingerprint = fingerprintOf(row)
+	key := rowKey(row)
+	if failureRowsWritten[key] {
+		return
+	}
 	if emitErr := emitRow(row); emitErr != nil {
 		fmt.Fprintf(os.Stderr, "runner: %v (after a run failure: the row is all that is left of it)\n", emitErr)
 		return
@@ -515,6 +529,7 @@ func emitRefusal(o Options, why string) {
 		Describe: "the run never started: the runner refused the declaration before installing anything",
 		Faults:   Faults{Armed: o.BenchArmed, Unread: "nothing was installed, so there are no counters to read"},
 		Exp:      o.exp(),
+		Sched:    schedBlock(),
 		RunDir:   o.RunDir,
 	}); err != nil {
 		fmt.Fprintf(os.Stderr, "runner: %v (refusing: %s)\n", err, why)
@@ -536,9 +551,28 @@ func emit(t *testing.T, r Record) {
 // process runs a seed's arms sequentially, which is the same reason the watchdog can name the arm it kills.
 var failureRowsWritten = map[string]bool{}
 
+// schedBlock reads the runtime's effective scheduler state for the row.
+func schedBlock() *Sched {
+	st, ok := rtseam.SchedSnapshot()
+	if !ok {
+		return nil
+	}
+	return &Sched{
+		Policy:       st.Policy.String(),
+		Procs:        st.Procs,
+		AsyncPreempt: st.AsyncPreempt,
+		Forced:       st.Forced,
+	}
+}
+
 // rowKey identifies one arm of one cell, which is the unit a record file may only carry once.
+// The policy is part of the key: two policies at one seed are two different cells.
 func rowKey(r Record) string {
-	return fmt.Sprintf("%s@%d/%s/%s", r.Bench, r.Seed, r.Profile, r.Arm)
+	policy := ""
+	if r.Sched != nil {
+		policy = r.Sched.Policy
+	}
+	return fmt.Sprintf("%s@%d/%s/%s/%s", r.Bench, r.Seed, r.Profile, r.Arm, policy)
 }
 
 // emitAbort is the budget path's writer.
@@ -554,6 +588,7 @@ func emitAbort(o Options) {
 		RecordRoot: o.RecordRoot,
 		Nodes:      nodeRecords(),
 		Syscalls:   rtseam.SyscallSnapshot(),
+		Sched:      schedBlock(),
 		Pinned:     o.Pinned,
 		// Which step it died in: the abort is written from OUTSIDE the bubble, where the bench's own
 		// snapshot cannot be read safely or correctly. See Record.Phase.

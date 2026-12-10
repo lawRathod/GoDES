@@ -17,20 +17,22 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
+	"github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/runner"
 )
 
 const sweepUsage = `godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
 
-Run a declared sweep: seeds x fault profiles x pin sets. Each cell is one
-process, and each run leaves its own record under ROOT. A cell is skipped only
-when every expected arm is present and its record passes godes record check;
-otherwise it is rerun. The run order is deterministic: bench, pin set, profile
-(quiet first), seed ascending.
+Run a declared sweep: seeds x fault profiles x pin sets x scheduler policies.
+Each cell is one process, and each run leaves its own record under ROOT. A cell
+is skipped only when every expected arm is present and its record passes godes
+record check; otherwise it is rerun. The run order is deterministic: bench, pin
+set, profile (quiet first), policy (fifo first), seed ascending.
 
   -spec FILE        read the sweep declaration from FILE
   -bench B[,B]      registered bench name(s) or package directories
   -profiles P[,P]   fault profiles (quiet is added when a fault is named)
+  -policies P[,P]   scheduler policies (fifo|seeded|lifo; default fifo)
   -seeds RANGE      e.g. 1-20 or 1,7,42
   -pin K=V          force a world knob; repeatable, later wins
   -pinfile FILE     a named world; repeatable
@@ -40,7 +42,7 @@ otherwise it is rerun. The run order is deterministic: bench, pin set, profile
   -cell-timeout DUR kill a cell after this long (default 15m)
   -run REGEX        go test -run selection (default '^TestBench$')
 
-A spec is JSON: {"record","benches","profiles","seeds","pinfile","pins",
+A spec is JSON: {"record","benches","profiles","policies","seeds","pinfile","pins",
 "shapes":[{"name","pins","env"}],"env","run","budget","cell_timeout","note"}.
 Pins named on the command line are applied on top of every shape.
 `
@@ -56,6 +58,7 @@ type sweepSpec struct {
 	Record      string            `json:"record"`
 	Benches     []string          `json:"benches"`
 	Profiles    []string          `json:"profiles"`
+	Policies    []string          `json:"policies,omitempty"`
 	Seeds       string            `json:"seeds"`
 	PinFiles    []string          `json:"pinfile,omitempty"`
 	Pins        []string          `json:"pins,omitempty"`
@@ -76,6 +79,7 @@ type sweepCell struct {
 	Shape   sweepShape
 	ShapeIx int
 	Profile string
+	Policy  string
 	Seed    int64
 }
 
@@ -84,6 +88,7 @@ type sweepRow struct {
 	Bench   string
 	Seed    int64
 	Profile string
+	Policy  string
 	Arm     string
 	Outcome string
 	Exp     string
@@ -113,14 +118,12 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	fs := flag.NewFlagSet("sweep", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	var (
-		specPath              string
-		benchFlags            listFlag
-		pinFlags              listFlag
-		pinFileFlags          listFlag
-		envFlags              listFlag
-		profiles, seeds       string
-		record, budget        string
-		cellTimeout, runRegex string
+		specPath                  string
+		benchFlags, pinFlags      listFlag
+		pinFileFlags, envFlags    listFlag
+		profiles, policies, seeds string
+		record, budget            string
+		cellTimeout, runRegex     string
 	)
 	fs.StringVar(&specPath, "spec", "", "read the sweep declaration from this JSON file")
 	fs.Var(&benchFlags, "bench", "bench name or directory; repeatable or comma-separated")
@@ -128,6 +131,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	fs.Var(&pinFileFlags, "pinfile", "pin file; repeatable")
 	fs.Var(&envFlags, "env", "environment for every cell (K=V); repeatable")
 	fs.StringVar(&profiles, "profiles", "", "comma-separated fault profiles")
+	fs.StringVar(&policies, "policies", "", "comma-separated scheduler policies (fifo|seeded|lifo)")
 	fs.StringVar(&seeds, "seeds", "", "seed list or range, e.g. 1-20 or 1,7,42")
 	fs.StringVar(&record, "record", "", "record root")
 	fs.StringVar(&budget, "budget", "", "per-run wall budget (DSTBUDGET)")
@@ -181,6 +185,9 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	if set["profiles"] {
 		spec.Profiles = splitCSV(profiles)
 	}
+	if set["policies"] {
+		spec.Policies = splitCSV(policies)
+	}
 	if set["seeds"] {
 		spec.Seeds = seeds
 	}
@@ -227,6 +234,10 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	if addedQuiet {
 		fmt.Fprintln(stdout, "# sweep: added the quiet control cells (a faulted sweep without them measures nothing)")
 	}
+	policyList, err := sweepPolicies(spec.Policies)
+	if err != nil {
+		return err
+	}
 	seedList, err := parseSeedSpec(spec.Seeds)
 	if err != nil {
 		return err
@@ -267,12 +278,13 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("sweep: create log directory: %w", err)
 	}
 
-	cells := sweepOrder(benches, shapes, profilesList, seedList)
+	cells := sweepOrder(benches, shapes, profilesList, policyList, seedList)
 	descriptor := map[string]any{
 		"tool":           "godes sweep",
 		"started":        time.Now().UTC().Format(time.RFC3339),
 		"benches":        benches,
 		"profiles":       profilesList,
+		"policies":       policyList,
 		"seeds":          seedList,
 		"pinfile":        pinFiles,
 		"shapes":         shapes,
@@ -287,8 +299,8 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("sweep: write descriptor: %w", err)
 	}
 
-	fmt.Fprintf(stdout, "# sweep: %d bench(es) x %d shape(s) x %d profile(s) x %d seed(s) = %d cell(s)\n",
-		len(benches), len(shapes), len(profilesList), len(seedList), len(cells))
+	fmt.Fprintf(stdout, "# sweep: %d bench(es) x %d shape(s) x %d profile(s) x %d policy(ies) x %d seed(s) = %d cell(s)\n",
+		len(benches), len(shapes), len(profilesList), len(policyList), len(seedList), len(cells))
 	fmt.Fprintf(stdout, "# record: %s\n", recordRoot)
 	fmt.Fprintf(stdout, "# descriptor: %s.descriptor.json\n", recordRoot)
 
@@ -458,6 +470,39 @@ func resolveSweepBenches(names []string) ([]sweepBench, error) {
 		}
 	}
 	return out, nil
+}
+
+// sweepPolicies validates the policy axis and puts fifo first, so the default
+// policy's cells lead and an existing fifo-only sweep keeps its old shape.
+func sweepPolicies(in []string) ([]string, error) {
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range in {
+		p = strings.TrimSpace(p)
+		if p == "" {
+			continue
+		}
+		if _, err := seam.ParseSchedPolicy(p); err != nil {
+			return nil, fmt.Errorf("sweep: %w", err)
+		}
+		if !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	if len(out) == 0 {
+		return []string{"fifo"}, nil
+	}
+	ordered := make([]string, 0, len(out))
+	if seen["fifo"] {
+		ordered = append(ordered, "fifo")
+	}
+	for _, p := range out {
+		if p != "fifo" {
+			ordered = append(ordered, p)
+		}
+	}
+	return ordered, nil
 }
 
 func sweepProfiles(in []string) ([]string, bool, error) {
@@ -664,13 +709,15 @@ func readPinFile(path string) ([]runner.Pin, error) {
 	return runner.ParsePins(strings.Join(lines, ","))
 }
 
-func sweepOrder(benches []sweepBench, shapes []sweepShape, profiles []string, seeds []int64) []sweepCell {
+func sweepOrder(benches []sweepBench, shapes []sweepShape, profiles, policies []string, seeds []int64) []sweepCell {
 	var cells []sweepCell
 	for _, bench := range benches {
 		for i, shape := range shapes {
 			for _, profile := range profiles {
-				for _, seed := range seeds {
-					cells = append(cells, sweepCell{Bench: bench, Shape: shape, ShapeIx: i, Profile: profile, Seed: seed})
+				for _, policy := range policies {
+					for _, seed := range seeds {
+						cells = append(cells, sweepCell{Bench: bench, Shape: shape, ShapeIx: i, Profile: profile, Policy: policy, Seed: seed})
+					}
 				}
 			}
 		}
@@ -811,10 +858,21 @@ func sweepDone(root string, cell sweepCell, env map[string]string, pins map[stri
 	return false, ""
 }
 
+func cellPolicy(cell sweepCell) string {
+	if cell.Policy == "" {
+		return "fifo"
+	}
+	return cell.Policy
+}
+
 func sweepMarkerPath(root string, cell sweepCell) string {
-	return filepath.Join(root, ".sweep", "done", sanitizeToken(cell.Bench.Name),
+	dir := filepath.Join(root, ".sweep", "done", sanitizeToken(cell.Bench.Name),
 		fmt.Sprintf("shape-%d-%s", cell.ShapeIx+1, sanitizeToken(shapeLabel(cell))),
-		sanitizeToken(cell.Profile), fmt.Sprintf("s%d", cell.Seed))
+		sanitizeToken(cell.Profile))
+	if p := cellPolicy(cell); p != "fifo" {
+		dir = filepath.Join(dir, "policy-"+sanitizeToken(p))
+	}
+	return filepath.Join(dir, fmt.Sprintf("s%d", cell.Seed))
 }
 
 func writeSweepMarker(root string, cell sweepCell, rows []sweepRow) error {
@@ -876,6 +934,9 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 			Outcome string `json:"outcome"`
 			Exp     string `json:"exp"`
 			World   any    `json:"world"`
+			Sched   *struct {
+				Policy string `json:"policy"`
+			} `json:"sched"`
 		}
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.UseNumber()
@@ -883,8 +944,12 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 			return nil, fmt.Errorf("%s: %w", path, err)
 		}
 		world, _ := doc.World.(map[string]any)
+		policy := ""
+		if doc.Sched != nil {
+			policy = doc.Sched.Policy
+		}
 		out = append(out, sweepRow{Path: path, Bench: doc.Bench, Seed: doc.Seed, Profile: doc.Profile,
-			Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world})
+			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world})
 	}
 	return out, nil
 }
@@ -896,6 +961,15 @@ func matchingSweepRows(rows []sweepRow, cell sweepCell, pins map[string]string) 
 			continue
 		}
 		if row.Outcome == "not-run" {
+			continue
+		}
+		// A row written before the policy was recorded is a fifo row: that was
+		// the only policy then. Everything else must match the cell's policy.
+		policy := row.Policy
+		if policy == "" {
+			policy = "fifo"
+		}
+		if policy != cellPolicy(cell) {
 			continue
 		}
 		if len(pins) > 0 && !worldMatchesPins(row.World, pins) {
@@ -982,6 +1056,7 @@ func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pinFiles, pin
 	args := []string{"tool", "godes", "bench", cell.Bench.Arg,
 		"-seed", strconv.FormatInt(cell.Seed, 10),
 		"-faults", cell.Profile,
+		"-sched", cellPolicy(cell),
 		"-record", recordRoot}
 	for _, f := range pinFiles {
 		args = append(args, "-pinfile", f)
@@ -1091,6 +1166,7 @@ func writeSweepDriverRow(root string, cell sweepCell, reason, output, note strin
 		"bench":         cell.Bench.Name,
 		"seed":          cell.Seed,
 		"profile":       cell.Profile,
+		"policy":        cellPolicy(cell),
 		"shape":         shapeLabel(cell),
 		"outcome":       "not-run",
 		"driver_note":   noteOrDefault(note),

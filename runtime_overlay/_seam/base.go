@@ -20,6 +20,78 @@ const (
 
 var dstSeedState uint64
 
+// ---- scheduler policy ----
+//
+// DSTSCHED selects how runqput treats a goroutine that becomes ready:
+//
+//	fifo    no runnext slot, so the pick order is the ready order (default)
+//	seeded  the old coin flip: a runnext slot half the time, from the seeded stream
+//	lifo    runnext always, so the newest-ready goroutine runs next
+//
+// The old DSTSCHED_FIFO switch is gone. An unknown value throws: a policy name
+// a run cannot honour must not silently run as fifo.
+const (
+	dstSchedFIFO uint32 = iota
+	dstSchedSeeded
+	dstSchedLIFO
+)
+
+var (
+	dstSchedPolicy uint32
+	dstSchedForced uint32
+)
+
+// dstSchedFromEnv reads DSTSCHED. Unset is fifo, the same default the runner
+// uses when a bench declares no policy.
+func dstSchedFromEnv() {
+	switch gogetenv("DSTSCHED") {
+	case "", "fifo":
+		dstSchedPolicy = dstSchedFIFO
+	case "seeded":
+		dstSchedPolicy = dstSchedSeeded
+	case "lifo":
+		dstSchedPolicy = dstSchedLIFO
+	default:
+		throw("runtime: DSTSCHED must be fifo, seeded or lifo")
+	}
+}
+
+// dstForceSched makes a seeded run a simulation regardless of the environment:
+// one P and no asynchronous preemption. It records whether it had to override
+// anything (the runtime's own default, GOMAXPROCS, or asyncpreemptoff), so the
+// record can say whether the host asked for something else.
+func dstForceSched(procs *int32) {
+	if !dstActive() {
+		return
+	}
+	if *procs != 1 {
+		dstSchedForced = 1
+		*procs = 1
+	}
+	// The automatic GOMAXPROCS updater must not undo the forced value later.
+	sched.customGOMAXPROCS = true
+	if debug.asyncpreemptoff == 0 {
+		debug.asyncpreemptoff = 1
+		dstSchedForced = 1
+	}
+}
+
+//go:linkname dstSetSched
+func dstSetSched(policy uint32) {
+	if policy > dstSchedLIFO {
+		throw("runtime: invalid scheduler policy")
+	}
+	dstSchedPolicy = policy
+}
+
+//go:linkname dstSchedState
+func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32) {
+	if debug.asyncpreemptoff == 0 {
+		asyncPreempt = 1
+	}
+	return dstSchedPolicy, gomaxprocs, asyncPreempt, dstSchedForced
+}
+
 // Counters for goroutines that were never stamped (system goroutines).
 var (
 	dstGlobalRunq, dstGlobalSelect, dstGlobalMap                   uint32
@@ -443,14 +515,7 @@ func dstFeaturesFromEnv() {
 	if s := gogetenv("DSTREPLAY"); s != "" {
 		dstReplayMode = dstEnvUint("DSTREPLAY", s, 2)
 	}
-	if s := gogetenv("DSTSCHED_FIFO"); s != "" {
-		dstSchedFIFO = dstEnvUint("DSTSCHED_FIFO", s, 1)
-	} else if dstActive() {
-		dstSchedFIFO = 1
-	}
 }
-
-var dstSchedFIFO uint32
 
 // dstEnvUint parses one gate: decimal digits, value <= max, nothing else.
 func dstEnvUint(name, s string, max uint32) uint32 {

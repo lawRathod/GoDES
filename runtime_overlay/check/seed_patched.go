@@ -15,6 +15,15 @@ const overlayPresent = true
 //go:linkname dstSetSeed runtime.dstSetSeed
 func dstSetSeed(seed uint64)
 
+// Scheduler state: the policy the run selected, the P count and async
+// preemption the runtime ended up with, and whether the seam forced them.
+//
+//go:linkname dstSchedState runtime.dstSchedState
+func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
+
+//go:linkname dstSetSched runtime.dstSetSched
+func dstSetSched(policy uint32)
+
 //go:linkname dstActor runtime.dstActor
 func dstActor() uint64
 
