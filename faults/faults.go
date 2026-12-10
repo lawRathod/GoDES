@@ -481,7 +481,7 @@ func Describe(fs []Fault) []string {
 		if f.Peer != "" {
 			fmt.Fprintf(&d, " peer=%s", f.Peer)
 		}
-		if f.Rate != 0 {
+		if f.Rate != 0 && f.Kind != Reset && f.Kind != Bandwidth {
 			fmt.Fprintf(&d, " rate=%.1f%%", float64(f.Rate)/10)
 		}
 		if f.Scale != 0 {
