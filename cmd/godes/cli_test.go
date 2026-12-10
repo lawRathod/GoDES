@@ -531,4 +531,12 @@ func TestRowMatchesCPUPins(t *testing.T) {
 	if rowMatchesPins(sweepRow{World: row.World}, map[string]string{"cpu.dispatch_ps": "1000"}) {
 		t.Error("a row with no cpu block matched a rate pin")
 	}
+	// cpu.clock is matched against the row's charged_to_clock.
+	if rowMatchesPins(row, map[string]string{"cpu.clock": "1"}) || !rowMatchesPins(row, map[string]string{"cpu.clock": "0"}) {
+		t.Error("a ledger-only row matched cpu.clock=1 or missed cpu.clock=0")
+	}
+	row.CPUClock = true
+	if !rowMatchesPins(row, map[string]string{"cpu.clock": "1"}) || rowMatchesPins(row, map[string]string{"cpu.clock": "0"}) {
+		t.Error("a clock-mode row missed cpu.clock=1 or matched cpu.clock=0")
+	}
 }

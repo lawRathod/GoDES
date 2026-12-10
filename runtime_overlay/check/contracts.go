@@ -194,6 +194,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSchedForcedOneP"},
 	},
 	{
+		Recipe:    "hooks/runtime/synctest.hook:19",
+		Behaviour: "With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged.",
+		Tests:     []string{"TestContractCPUClockWake", "TestContractCPUClockAcrossProcesses", "TestContractCPUClockOffNeutral", "TestContractCPUClockRecord", "TestContractCPUClockFaultClock"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:149",
 		Behaviour: "gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves.",
 		Tests:     []string{"TestContractCPUCountsTimesRates", "TestContractCPUZeroRatesNeutral", "TestContractCPURecord"},
@@ -381,7 +386,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "faulthooks/runtime/synctest.hook:16",
 		Behaviour: "Every bubble clock advance goes through the fault transform, applying clock scale and clock skew.",
-		Tests:     []string{"TestContractFaultClockScale", "TestContractFaultSkew"},
+		Tests:     []string{"TestContractFaultClockScale", "TestContractFaultSkew", "TestContractCPUClockFaultClock"},
 	},
 	{
 		Recipe:    "faulthooks/syscall/syscall_linux.hook:12",

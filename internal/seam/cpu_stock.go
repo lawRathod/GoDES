@@ -13,3 +13,7 @@ func chargeCPU(CPUClass, uint64) {}
 func cpuSnapshot() (CPULedger, bool) { return CPULedger{}, false }
 
 func cpuGoroutines() []CPUGoroutine { return nil }
+
+func setCPUClock(bool) bool { return false }
+
+func cpuClock() bool { return false }

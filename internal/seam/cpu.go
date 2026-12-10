@@ -116,3 +116,13 @@ func CPUSnapshot() (CPULedger, bool) { return cpuSnapshot() }
 
 // CPUGoroutines lists the live goroutines with a nonzero ledger row.
 func CPUGoroutines() []CPUGoroutine { return cpuGoroutines() }
+
+// SetCPUClock turns the opt-in CPU clock on or off: when on, every charge also
+// delays the bubble's virtual clock, so a timer fires only after the charged
+// work before it is done. It reports whether the build carries the mode.
+// DSTCPUCLOCK=1 turns it on at startup instead.
+func SetCPUClock(on bool) bool { return setCPUClock(on) }
+
+// CPUClock reports whether charges advance the clock. Always false in a stock
+// build.
+func CPUClock() bool { return cpuClock() }

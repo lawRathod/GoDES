@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"syscall"
 	"testing"
 	"testing/synctest"
@@ -199,7 +200,9 @@ func TestContractCPUMaxRunnable(t *testing.T) {
 // TestChildCPUWork is the zero-rate probe: two nodes ping-pong, make raw
 // syscalls and charge net-seam units, with the schedule trace on. It prints
 // the ledger and the trace so the parent can compare a priced run with an
-// unpriced one.
+// unpriced one. CLOCK is the clock mode the runtime started in (DSTCPUCLOCK)
+// and the virtual time the bubble's work took: node 2 sleeps 1ms eight times
+// in sequence, so with the mode off it is exactly 8ms at any rate.
 func TestChildCPUWork(t *testing.T) {
 	rate := os.Getenv("OVERLAY_CHILD_CPU_RATE")
 	if rate == "" {
@@ -214,7 +217,10 @@ func TestChildCPUWork(t *testing.T) {
 	dstTraceEnable(1)
 	dstTraceReset()
 	order := ""
+	var elapsed time.Duration
 	synctest.Test(t, func(t *testing.T) {
+		start := time.Now()
+		defer func() { elapsed = time.Since(start) }()
 		ping, pong := make(chan int), make(chan int)
 		out := make(chan string, 16)
 		go func() {
@@ -250,6 +256,7 @@ func TestChildCPUWork(t *testing.T) {
 	}
 	fmt.Printf("CPU total=%d dispatches=%d n1=%d n2=%d\n", total, dispatches, cpuNode(1).busy, cpuNode(2).busy)
 	fmt.Printf("TRACE events=%d hash=%016x order=%s\n", events, hash, order)
+	fmt.Printf("CLOCK mode=%d elapsed=%d\n", dstCPUClockMode(), elapsed.Nanoseconds())
 }
 
 // TestContractCPUZeroRatesNeutral proves pricing is not a decision: with every
@@ -376,6 +383,11 @@ func TestContractCPURecord(t *testing.T) {
 	c := rec.CPU
 	if c == nil {
 		t.Fatalf("record has no cpu block:\n%s", raw)
+	}
+	// The CPU clock is off by default, and its field is omitted when off so
+	// a ledger-only record is unchanged.
+	if c.ChargedToClock || strings.Contains(string(raw), "charged_to_clock") {
+		t.Fatalf("a default run's record states charged_to_clock:\n%s", raw)
 	}
 	if c.Model.Source != "pinned" || c.Model.DispatchPs != cpuRateDispatch || c.Model.SyscallPs != cpuRateSyscall ||
 		c.Model.BytePs != cpuRateByte || c.Model.MessagePs != cpuRateMessage {

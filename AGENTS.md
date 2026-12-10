@@ -97,6 +97,9 @@ backwards: fix a violation rather than listing it.
   dispatches, syscalls, bytes and messages times `cpu.model`'s rates; `util_pct` is busy / (the
   node's declared NumCPU x `horizon_ms`), a negative `idle_ms` means the model over-subscribed the
   node, and `series` is busy per 100 ms of virtual time. It is not part of `fingerprint`.
+- The ledger never moves virtual time unless a run opts in with `DSTCPUCLOCK=1` or `-pin cpu.clock=1`:
+  then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
+  `"charged_to_clock": true`, a field omitted when the mode is off.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).

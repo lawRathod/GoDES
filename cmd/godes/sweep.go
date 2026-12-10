@@ -96,6 +96,9 @@ type sweepRow struct {
 	// CPUModel is the row's cpu.model block: the rates a cpu.* pin is
 	// matched against, since those pins are the runner's, not the world's.
 	CPUModel map[string]any
+	// CPUClock is the row's cpu.charged_to_clock: what a cpu.clock pin is
+	// matched against.
+	CPUClock bool
 }
 
 // armsProbe is the cached result of asking one bench for its expected arm set
@@ -945,7 +948,8 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 				K      uint32 `json:"k"`
 			} `json:"sched"`
 			CPU *struct {
-				Model map[string]any `json:"model"`
+				Model          map[string]any `json:"model"`
+				ChargedToClock bool           `json:"charged_to_clock"`
 			} `json:"cpu"`
 		}
 		dec := json.NewDecoder(bytes.NewReader(b))
@@ -963,11 +967,12 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 			}
 		}
 		var model map[string]any
+		clock := false
 		if doc.CPU != nil {
-			model = doc.CPU.Model
+			model, clock = doc.CPU.Model, doc.CPU.ChargedToClock
 		}
 		out = append(out, sweepRow{Path: path, Bench: doc.Bench, Seed: doc.Seed, Profile: doc.Profile,
-			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world, CPUModel: model})
+			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world, CPUModel: model, CPUClock: clock})
 	}
 	return out, nil
 }
@@ -1019,6 +1024,12 @@ func rowMatchesPins(row sweepRow, pins map[string]string) bool {
 		rate, isCPU := strings.CutPrefix(name, "cpu.")
 		if !isCPU {
 			world[name] = want
+			continue
+		}
+		if rate == "clock" {
+			if (want == "1") != row.CPUClock || (want != "0" && want != "1") {
+				return false
+			}
 			continue
 		}
 		v, ok := row.CPUModel[rate]

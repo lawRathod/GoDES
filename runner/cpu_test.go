@@ -54,4 +54,24 @@ func TestCPUModelPins(t *testing.T) {
 			t.Fatal("a stock build accepted a pinned rate it cannot apply")
 		}
 	}
+
+	// cpu.clock is a mode, not a rate: it leaves the model calibrated, takes
+	// only 0 or 1, and a stock build refuses it.
+	t.Setenv(pinsEnv, "cpu.clock=1")
+	if m, err := cpuModel(); err != nil || m.Source != "calibrated" {
+		t.Fatalf("cpu.clock changed the rate model: %+v, %v", m, err)
+	}
+	if set, on, err := cpuClock(); err != nil || !set || !on {
+		t.Fatalf("cpu.clock=1 read as set=%v on=%v err=%v", set, on, err)
+	}
+	t.Setenv(pinsEnv, "cpu.clock=2")
+	if _, _, err := cpuClock(); err == nil {
+		t.Fatal("cpu.clock=2 was accepted")
+	}
+	if !rtseam.SeamPresent() {
+		t.Setenv(pinsEnv, "cpu.clock=1")
+		if err := applyCPUModel(); err == nil {
+			t.Fatal("a stock build accepted a CPU clock it cannot apply")
+		}
+	}
 }
