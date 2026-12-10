@@ -123,7 +123,10 @@ type Faults struct {
 	Decisions uint64       `json:"decisions,omitempty"`
 	Transport Plane        `json:"transport"`
 	Machine   MachinePlane `json:"machine"`
-	Armed     []string     `json:"armed,omitempty"`
+	// VFS is the simulated disk's engagement. Absent when the run declared no disk fault, so a
+	// record from a run that never armed one is unchanged.
+	VFS   *Plane   `json:"vfs,omitempty"`
+	Armed []string `json:"armed,omitempty"`
 	// NoPlane names declared faults whose plane was never installed, and Unreached those the owning
 	// plane never reached. An armed fault that reached nothing makes its cell INCONCLUSIVE, not clean.
 	NoPlane   []string `json:"no_plane,omitempty"`
@@ -636,12 +639,25 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 
 	var (
 		tArmed, tReached, tFired uint64
+		vArmed, vReached, vFired uint64
 		unreached, noPlane       []string
 	)
 	for _, c := range s.Coverage() {
 		// A machine-owned site's row in this ledger can never move, so it is neither a transport count
 		// nor evidence of an unreached fault.
 		if machine.Owns(c.Fault.Site) {
+			continue
+		}
+		// The VFS plane is Go code, so the schedule's own coverage is its account. It needs no
+		// mount to be installed, but a run that arms one and mounts nothing is refused in runArm.
+		if c.Fault.Site.IsDisk() {
+			vArmed++
+			if c.Reached {
+				vReached++
+			} else {
+				unreached = append(unreached, fmt.Sprintf("%s/%s", c.Fault.Site, c.Fault.Kind))
+			}
+			vFired += c.Fired
 			continue
 		}
 		if !netPlane {
@@ -659,18 +675,24 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 
 	f := Faults{
 		Armed:     armedOf(s),
-		Declared:  tArmed + mArmed,
-		Reached:   tReached + mReached,
-		Fired:     tFired + mFired,
+		Declared:  tArmed + mArmed + vArmed,
+		Reached:   tReached + mReached + vReached,
+		Fired:     tFired + mFired + vFired,
 		Decisions: s.Decisions(),
 		Transport: Plane{Declared: tArmed, Reached: tReached, Fired: tFired},
 		Machine:   MachinePlane{Plane: Plane{Declared: mArmed, Reached: mReached, Fired: mFired}},
 		NoPlane:   noPlane,
 		Unreached: unreached,
 	}
+	if vArmed > 0 {
+		f.VFS = &Plane{Declared: vArmed, Reached: vReached, Fired: vFired}
+	}
 
 	out := fmt.Sprintf("faults=%d/%d/%d transport=%d/%d/%d machine=%d/%d/%d",
 		f.Declared, f.Reached, f.Fired, tArmed, tReached, tFired, mArmed, mReached, mFired)
+	if f.VFS != nil {
+		out += fmt.Sprintf(" vfs=%d/%d/%d", vArmed, vReached, vFired)
+	}
 	if len(unreached) > 0 {
 		out += fmt.Sprintf(" unreached=%d %v", len(unreached), unreached)
 	}

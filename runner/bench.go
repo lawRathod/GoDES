@@ -672,7 +672,14 @@ func scheduleFor(runSeed int64, name string) (*faults.Schedule, error) {
 	if len(fs) == 0 {
 		return nil, nil
 	}
-	return faults.New(uint64(runSeed), 0, fs...)
+	s, err := faults.New(uint64(runSeed), 0, fs...)
+	if err != nil {
+		return nil, err
+	}
+	if err := validateDiskFaults(s); err != nil {
+		return nil, err
+	}
+	return s, nil
 }
 
 // runArm is ONE run: the planes are installed from the arm's schedule, and the bench's functions are called in order inside one bubble.
@@ -752,7 +759,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			t.Fatalf("runner: %s: %v", label, err)
 		}
 	}
-	disk := newArmDisk()
+	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
 	phase := &atomic.Value{}
 	opts := Options{
 		phase:        phase,
@@ -887,6 +894,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	vfsRec, vfsErr := disk.close()
 	if vfsErr != nil {
 		t.Errorf("runner: %s: removing the simulated disk: %v", label, vfsErr)
+	}
+	if fs := vfsFaultsOf(sched); len(fs) > 0 && (vfsRec == nil || len(vfsRec.Mounts) == 0) {
+		t.Fatalf("runner: %s: the schedule declares %v, which act only on a mounted disk, "+
+			"but this bench mounted none: call Env.Mount(node) before using files", label, fs)
 	}
 
 	outcome := "ran"

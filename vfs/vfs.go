@@ -48,8 +48,10 @@
 //
 // # Faults
 //
-// [Faults] holds explicit hooks: a lost sync (success returned, nothing committed) and a torn
-// write (only a prefix takes effect, the full count is returned).
+// [Faults] holds explicit hooks: a lost sync (success returned, nothing committed), a torn
+// write (only a prefix takes effect, the full count is returned), and a write refused with
+// ENOSPC. [ScheduleFaults] adapts a fault schedule's vfs.disk site to them, so a bench
+// declares disk faults in the same vocabulary as every other fault.
 //
 // # Digest
 //
@@ -83,9 +85,15 @@ var ErrCrashed = errors.New("vfs: node crashed")
 // Faults are explicit fault hooks for one mount. A nil hook injects nothing. A hook's path is
 // the logical path: the name a file was opened with, or the name passed to Sync or SyncDir.
 type Faults struct {
-	// LoseSync reports whether the sync of path (a file for Sync, a directory for SyncDir) is
-	// lost: the call returns nil and commits nothing.
+	// LoseSync reports whether the sync of path (a file) is lost: the call returns nil and
+	// commits nothing.
 	LoseSync func(path string) bool
+	// LoseDirSync is LoseSync for a directory sync: the call returns nil and commits none of
+	// the directory's entries.
+	LoseDirSync func(path string) bool
+	// NoSpace reports whether a write to path is refused with ENOSPC before any byte reaches
+	// the live image.
+	NoSpace func(path string) bool
 	// Tear returns how many leading bytes of a write of n bytes at off to path take effect; a
 	// value outside [0, n) means all of them. It is consulted for each write on a journaled
 	// handle (the prefix reaches the live file) and for each dirty extent, a run of changed
@@ -538,7 +546,7 @@ func (m *Mount) SyncDir(dir string) error {
 }
 
 func (m *Mount) syncDir(d string) error {
-	if m.faults.LoseSync != nil && m.faults.LoseSync(d) {
+	if m.faults.LoseDirSync != nil && m.faults.LoseDirSync(d) {
 		return nil
 	}
 	e, err := m.lookup(d, false)

@@ -18,6 +18,9 @@ const (
 	ProfileAdversarial      = "adversarial"
 	ProfileSlowDisk         = "slowdisk"
 	ProfileStalledDisk      = "stalleddisk"
+	ProfileLostFsync        = "lostfsync"
+	ProfileTornWrite        = "tornwrite"
+	ProfileENOSPC           = "enospc"
 	ProfileRepeater         = "repeater"
 	ProfileSlowLink         = "slowlink"
 	ProfileTurbulent        = "turbulent"
@@ -114,6 +117,24 @@ func Profile(name string) ([]Fault, bool) {
 		return []Fault{
 			{Site: SiteIO, Kind: Delay, Key: "fsync", Rate: 1000, Offset: 200 * time.Millisecond, Start: 500 * time.Millisecond, End: 2500 * time.Millisecond},
 		}, true
+	case ProfileLostFsync:
+		// The first file fsync returns success and commits nothing. Count 1 makes this a
+		// single-fault probe: the next sync commits the whole backlog, so the run can recover.
+		return []Fault{
+			{Site: SiteDisk, Kind: Drop, Key: "fsync", Rate: 1000, Count: 1},
+		}, true
+	case ProfileTornWrite:
+		// The first write reaches the disk as its prefix only; the caller is told the whole
+		// write succeeded, so only a later fsync and crash reveal the tear.
+		return []Fault{
+			{Site: SiteDisk, Kind: Torn, Key: "write", Rate: 1000, Count: 1},
+		}, true
+	case ProfileENOSPC:
+		// The first write is refused with ENOSPC. Count 1 keeps the disk writable afterwards,
+		// so the cell shows the caller's error path rather than a disk that never works.
+		return []Fault{
+			{Site: SiteDisk, Kind: NoSpace, Key: "write", Rate: 1000, Count: 1},
+		}, true
 	case ProfileSlowLink:
 		return []Fault{
 			{Site: SiteWrite, Kind: Delay, Rate: 200, Offset: 500 * time.Millisecond, Start: 1000 * time.Millisecond, End: 4000 * time.Millisecond},
@@ -203,7 +224,7 @@ func Profile(name string) ([]Fault, bool) {
 
 // Profiles lists the profile names, for an error message that says what exists.
 func Profiles() []string {
-	return []string{ProfileQuiet, ProfileDegraded, ProfileAdversarial, ProfileSlowDisk, ProfileStalledDisk, ProfileRepeater, ProfileLatePartition, ProfileLateLoss, ProfileSlowLink,
+	return []string{ProfileQuiet, ProfileDegraded, ProfileAdversarial, ProfileSlowDisk, ProfileStalledDisk, ProfileLostFsync, ProfileTornWrite, ProfileENOSPC, ProfileRepeater, ProfileLatePartition, ProfileLateLoss, ProfileSlowLink,
 		ProfileTurbulent, ProfileLoadedHost, ProfilePartition, ProfileHostStress, ProfileEarlyLoss,
 		ProfileHerd, ProfileFlakyDisk, ProfilePeerDown, ProfileHiccup, ProfileReplayedTransfer, ProfileSlowTransfer}
 }

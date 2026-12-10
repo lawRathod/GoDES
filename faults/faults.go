@@ -11,15 +11,21 @@ import (
 // failure. What a system calls a fault is a composition of a Kind with a Site and a window.
 type Kind string
 
-// The nine primitives. Nothing else is admitted: a tenth would be a composition or a
-// load shape, and load is not a fault.
+// The primitives. Nothing else is admitted: another would be a composition or a load shape,
+// and load is not a fault. Torn and NoSpace are the two storage shapes a generic Drop or Fail
+// cannot express: a write whose suffix never reaches the disk, and a refusal for lack of space.
 const (
 	// Delay adds or scales latency: a slow dependency, congestion, a GC pause.
 	Delay Kind = "delay"
-	// Drop loses the event: packet loss, a lost wakeup, a dropped request.
+	// Drop loses the event: packet loss, a lost wakeup, a dropped request, a lost fsync.
 	Drop Kind = "drop"
 	// Fail completes the event with an error: a transient failure, a saturation refusal.
 	Fail Kind = "fail"
+	// Torn applies only a prefix of a write and still reports the whole write: the tear a
+	// crash between two sectors leaves.
+	Torn Kind = "torn"
+	// NoSpace refuses a write for lack of space: ENOSPC, the capacity limit of a disk.
+	NoSpace Kind = "enospc"
 	// Duplicate delivers the event twice: at-least-once re-delivery.
 	Duplicate Kind = "duplicate"
 	// Reorder delivers the event out of order: multipath, queue inversion.
@@ -37,10 +43,10 @@ const (
 
 // Kinds returns the primitives in a fixed order — for validation messages, tests and docs.
 func Kinds() []Kind {
-	return []Kind{Delay, Drop, Fail, Duplicate, Reorder, Stall, Skew, Collapse, Overload}
+	return []Kind{Delay, Drop, Fail, Torn, NoSpace, Duplicate, Reorder, Stall, Skew, Collapse, Overload}
 }
 
-// knownKind reports whether k is one of the nine primitives.
+// knownKind reports whether k is one of the primitives.
 func knownKind(k Kind) bool {
 	for _, have := range Kinds() {
 		if have == k {
@@ -68,6 +74,10 @@ const (
 	SiteSched Site = "machine.sched"
 	// SiteIO is storage and syscall I/O: delay, fail, overload.
 	SiteIO Site = "machine.io"
+	// SiteDisk is the simulated disk's durability and space boundary: drop on fsync, torn on
+	// write, enospc on write. It is served by the VFS plane (package vfs), not by the patched
+	// runtime: these faults change what reaches the durable image, not what a syscall returns.
+	SiteDisk Site = "vfs.disk"
 	// SiteRand is entropy: collapse makes independent sources identical.
 	SiteRand Site = "machine.rand"
 
@@ -83,6 +93,9 @@ const (
 
 // IsMachine reports whether this site is served by the MACHINE plane (the patched runtime) rather than by the transport.
 func (s Site) IsMachine() bool { return strings.HasPrefix(string(s), "machine.") }
+
+// IsDisk reports whether this site is served by the VFS plane (the simulated disk).
+func (s Site) IsDisk() bool { return s == SiteDisk }
 
 // DrawMode says how often a fault decides. The two modes are genuinely different dynamics,
 // and the difference is the reason this field exists rather than being assumed.
@@ -311,6 +324,10 @@ func Selftest() error {
 		{Site: SiteWrite, Kind: Drop, Rate: 1000, Draw: DrawQuantum},
 		{Site: SiteWrite, Kind: Drop, Start: 100 * time.Millisecond, End: 200 * time.Millisecond, Anchor: "first-write", Key: "peer"},
 		{Site: SiteIO, Kind: Overload, Rate: 200},
+		// The simulated disk's shapes.
+		{Site: SiteDisk, Kind: Drop, Key: "fsync", Rate: 1000, Count: 1},
+		{Site: SiteDisk, Kind: Torn, Key: "write", Rate: 1000, Count: 1},
+		{Site: SiteDisk, Kind: NoSpace, Key: "write", Rate: 1000, Count: 1},
 		// The count dimension: rafts' DropFirst (the first N) and FailCount (fail N, then let
 		// them through).
 		{Site: SiteWrite, Kind: Drop, Rate: 1000, Count: 3},
@@ -332,6 +349,7 @@ func Selftest() error {
 		{Fault{Site: SiteWrite, Kind: Drop, Count: 3}, ErrBadRate},                        // counted and unable to fire
 		{Fault{Site: SiteTimer, Kind: Delay, Scale: 500}, ErrBadRate},                     // magnitude with no rate injects nothing
 		{Fault{Site: SiteWrite, Kind: Drop, Scale: 500}, ErrBadScale},                     // Scale on an event primitive
+		{Fault{Site: SiteDisk, Kind: Torn, Scale: 500, Rate: 1000}, ErrBadScale},          // a tear is not a magnitude
 		{Fault{Site: SiteClock, Kind: Delay, Scale: 500, Rate: 1000}, ErrBadScale},        // would slow the clock
 		{Fault{Site: SiteWrite, Kind: Drop, Offset: 10 * time.Millisecond}, ErrBadOffset}, // Offset is magnitude-only
 		{Fault{Site: SiteClock, Kind: Skew, Offset: -time.Millisecond, Rate: 1000}, ErrBadOffset},
