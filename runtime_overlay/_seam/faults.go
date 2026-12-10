@@ -889,42 +889,11 @@ func dstPauseTakeAll(node uint32) *g {
 	return gp.ptr()
 }
 
-// dstPauseGate is called at the top of gopark. A goroutine on a paused node
-// waits for the window to close before it performs the park its caller asked
-// for, so a channel send or a sleep inside the window takes effect only after
-// it.
-func dstPauseGate(gp *g) {
-	if gp == nil || gp.dstPausing != 0 || !dstNodeFrozen(gp) {
-		return
-	}
-	for dstNodeFrozen(gp) {
-		gp.dstPausing = 1
-		if !dstPausePush(gp, gp.dstNode) {
-			gp.dstPausing = 0
-			return
-		}
-		gopark(nil, nil, waitReasonNodePaused, traceBlockSynctest, 0)
-		gp.dstPausing = 0
-	}
-}
-
-// dstPauseHoldReady is called from goready. It reports true when the wake was
-// deferred to the pause's thaw, in which case goready must not queue gp.
-func dstPauseHoldReady(gp *g) bool {
-	if gp == nil {
-		return false
-	}
-	if gp.dstPauseHeld != 0 {
-		return true
-	}
-	if !dstNodeFrozen(gp) {
-		return false
-	}
-	return dstPausePush(gp, gp.dstNode)
-}
-
 // dstPauseHoldRunnable is called from schedule before execute. It reports true
-// when gp was moved to the held list, so the scheduler must pick again.
+// when gp was moved to the held list, so the scheduler must pick again. Every
+// way a goroutine can become runnable -- a timer, a channel, netpoll, a
+// goready, or a run queue head -- reaches this point before user code runs, so
+// this one gate is the pause.
 func dstPauseHoldRunnable(gp *g) bool {
 	if gp == nil {
 		return false

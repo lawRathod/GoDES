@@ -186,7 +186,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/runtime/proc.hook:131",
 		Behaviour: "A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts.",
-		Tests:     []string{"TestContractNodeInheritance", "TestContractNodeSiblings", "TestContractNodeUnlabelled"},
+		Tests:     []string{"TestContractNodeInheritance", "TestContractNodeSiblings", "TestContractNodeUnlabelled", "TestContractScheduledNodeCrashProcess", "TestContractScheduledNodeCrashHost", "TestContractNodeFaultDeterminism"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:133",
@@ -284,6 +284,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractFaultStrand"},
 	},
 	{
+		Recipe:    "faulthooks/runtime/proc.hook:19",
+		Behaviour: "Before the scheduler executes a goroutine, one whose node has an open pause window is moved off the run queue to the node's held list with the node-paused wait reason; the thaw makes every held goroutine runnable, so a paused node runs nothing inside its window and resumes exactly at its end.",
+		Tests:     []string{"TestContractNodePause", "TestContractScheduledNodePause", "TestContractNodeFaultDeterminism"},
+	},
+	{
 		Recipe:    "hooks/runtime/rand.hook:28",
 		Behaviour: "runtime.rand draws from the seeded stream; math/rand's global source consumes it.",
 		Tests:     []string{"TestContractMathRandSeed"},
@@ -315,13 +320,23 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/runtime2.hook:14",
-		Behaviour: "Adds the per-g seed, simulated node index, per-site decision counters, identity slot and switch-delay counter to the g struct.",
+		Behaviour: "Adds the per-g seed, simulated node index, per-site decision counters, identity slot, switch-delay counter and the node-pause hold list fields to the g struct.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:49",
-		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock.",
-		Tests:     []string{"TestContractMutexWaitIdle"},
+		Recipe:    "hooks/runtime/runtime2.hook:55",
+		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock; a goroutine held by a node.pause window is idle too, so a bubble whose only work is paused advances to the window's thaw instead of deadlocking.",
+		Tests:     []string{"TestContractMutexWaitIdle", "TestContractNodePause", "TestContractScheduledNodePause", "TestContractNodeFaultDeterminism"},
+	},
+	{
+		Recipe:    "hooks/runtime/runtime2.hook:65",
+		Behaviour: "Declares the node-paused wait reason, the label a frozen goroutine carries in a wedge block and in synctest's idle test.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/runtime/runtime2.hook:71",
+		Behaviour: "Names the node-paused wait reason \"node paused\" for the wedge block.",
+		BuildOnly: true,
 	},
 	{
 		Recipe:    "hooks/runtime/select.hook:19",

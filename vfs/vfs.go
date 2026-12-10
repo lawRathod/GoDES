@@ -229,19 +229,30 @@ func (d *Disk) Rollback(node string) error {
 	return m.crash()
 }
 
-// Freeze captures node's durable image at this instant and makes every later file and
-// directory sync return success without committing anything. A process that is still shutting
-// down can keep writing and syncing, but none of it can change the captured image or reach a
-// durable state. [Disk.Restore] puts the captured image back and leaves the mount down until
-// [Disk.Restart]. This is the crash primitive a real server can be stopped under: it never
-// hands the server an I/O error it would turn into a process exit, while the durability
-// boundary is still the instant of the freeze.
+// Freeze is the crash primitive a running server can be stopped under: its later writes and
+// directory changes still succeed, but no later sync commits anything, so the captured image is
+// the only durable state. [Disk.Restore] puts the captured image back and leaves the mount down
+// until [Disk.Restart]. It never hands the server an I/O error it would turn into a process
+// exit, while the durability boundary is still the instant of the freeze.
 func (d *Disk) Freeze(node string) (*Snapshot, error) {
 	m, err := d.Lookup(node)
 	if err != nil {
 		return nil, err
 	}
 	return m.freeze()
+}
+
+// FreezeLive captures node's LIVE image at this instant and makes every later
+// sync commit nothing. It is the process-crash boundary: the operating system
+// keeps a crashed process's unsynced writes in its page cache, so they are
+// still there when the process starts again, while anything the stop callback
+// writes after the capture is discarded by [Disk.Restore].
+func (d *Disk) FreezeLive(node string) (*Snapshot, error) {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return nil, err
+	}
+	return m.freezeLive()
 }
 
 // Restore replaces node's mount with a frozen durable image and leaves it down. Every handle
@@ -909,6 +920,41 @@ func (m *Mount) freeze() (*Snapshot, error) {
 			return nil, err
 		}
 		s.files[e.id] = fileSnapshot{ino: e.id, perm: n.perm, mtime: n.durMtime, data: img}
+	}
+	m.frozen.Store(true)
+	return s, nil
+}
+
+// freezeLive captures the live namespace and live file bytes, then freezes the mount so a
+// stop callback's later syncs cannot commit. It is freeze for a process crash, where the OS page
+// cache survives and the last writes are the ones that come back.
+func (m *Mount) freezeLive() (*Snapshot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	s := &Snapshot{node: m.node, root: m.root, dirs: map[uint64]dirSnapshot{}, files: map[uint64]fileSnapshot{}}
+	root, ok := m.dirs[m.root]
+	if !ok {
+		return nil, errors.New("vfs: mount has no root directory")
+	}
+	s.dirs[m.root] = dirSnapshot{perm: root.perm, mtime: root.mtime, dur: maps.Clone(root.live)}
+	for _, e := range m.tree(false) {
+		if e.dir {
+			d := m.dirs[e.id]
+			if d == nil {
+				continue
+			}
+			s.dirs[e.id] = dirSnapshot{perm: d.perm, mtime: d.mtime, dur: maps.Clone(d.live)}
+			continue
+		}
+		n := m.inodes[e.id]
+		if n == nil {
+			continue
+		}
+		img, err := n.readAll()
+		if err != nil {
+			return nil, err
+		}
+		s.files[e.id] = fileSnapshot{ino: e.id, perm: n.perm, mtime: n.mtime, data: img}
 	}
 	m.frozen.Store(true)
 	return s, nil

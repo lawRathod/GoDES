@@ -49,11 +49,9 @@
 	// Node pause: a goroutine frozen by a node.pause window is moved off the run
 	// queue onto its node's held list, and wakes when the window closes.
 	// dstPauseNext links the list (guintptr keeps the scheduler path free of
-	// write barriers); dstPauseHeld is 1 while the goroutine is on it;
-	// dstPausing stops the gopark gate from recursing into itself.
+	// write barriers); dstPauseHeld is 1 while the goroutine is on it.
 	dstPauseNext guintptr
 	dstPauseHeld uint32
-	dstPausing   uint32
 @@ after	var isIdleInSynctest = [len(waitReasonStrings)]bool{
 	waitReasonSyncMutexLock:         true,
 	waitReasonSyncRWMutexLock:       true,

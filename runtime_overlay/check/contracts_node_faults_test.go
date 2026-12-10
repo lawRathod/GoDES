@@ -19,11 +19,7 @@ import (
 func TestContractNodePause(t *testing.T) {
 	declareContract(t,
 		"faulthooks/runtime/proc.hook:19",
-		"faulthooks/runtime/proc.hook:25",
-		"faulthooks/runtime/proc.hook:30",
-		"hooks/runtime/runtime2.hook:57",
-		"hooks/runtime/runtime2.hook:67",
-		"hooks/runtime/runtime2.hook:73",
+		"hooks/runtime/runtime2.hook:55",
 	)
 
 	bindClockNodes(t)

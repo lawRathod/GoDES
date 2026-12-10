@@ -77,6 +77,12 @@ type FakeConn struct {
 	reset      bool
 	resetArmed bool
 
+	// silenced is a host crash: the endpoint's peer is gone without a FIN or
+	// RST, so reads wait until their deadline and writes are accepted but
+	// nothing crosses. It is cleared only by close; a restart makes new
+	// connections, never revives an old one.
+	silenced bool
+
 	// serial is this direction's wire. Connections between the same two link
 	// ends share it, so two flows cannot each claim the full rate; serialQueue
 	// guards its clock.
@@ -159,6 +165,23 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 			c.mu.Unlock()
 			return 0, resetError("read")
 		}
+		if c.silenced {
+			// A host crash is silence, not EOF and not a reset: the peer waits
+			// until its own deadline fires. Waking on readCh only re-checks the
+			// deadline, so a wake cannot turn silence into a readable event.
+			if c.closed {
+				c.mu.Unlock()
+				return 0, io.EOF
+			}
+			if err := c.checkReadDeadline(); err != nil {
+				c.mu.Unlock()
+				return 0, err
+			}
+			c.mu.Unlock()
+			<-c.readCh
+			c.mu.Lock()
+			continue
+		}
 		if c.readBuf.Len() > 0 {
 			n, err := c.readBuf.Read(b)
 			arrivals := c.arrivals
@@ -196,6 +219,12 @@ func (c *FakeConn) Write(b []byte) (int, error) {
 	if c.closed {
 		c.mu.Unlock()
 		return 0, io.EOF
+	}
+	if c.silenced {
+		// The bytes are accepted, as a kernel send buffer accepts them when the
+		// peer host is gone, and never arrive.
+		c.mu.Unlock()
+		return len(b), nil
 	}
 	if err := c.checkWriteDeadline(); err != nil {
 		c.mu.Unlock()
@@ -540,13 +569,45 @@ func (c *FakeConn) Close() error {
 	return nil
 }
 
+// markSilenced makes this endpoint behave as though its peer's host vanished:
+// buffered bytes are discarded, reads wait for their deadline or a close, and
+// writes are accepted without crossing. It never reports EOF or ECONNRESET.
+func (c *FakeConn) markSilenced() {
+	c.mu.Lock()
+	if c.silenced {
+		c.mu.Unlock()
+		return
+	}
+	c.silenced = true
+	c.readBuf.Reset()
+	c.arrivals = 0
+	c.signalWakeup()
+	c.mu.Unlock()
+	select {
+	case c.writeCh <- struct{}{}:
+	default:
+	}
+}
+
+// involvesNode reports whether either endpoint of this connection belongs to
+// node.
+func (c *FakeConn) involvesNode(node string) bool {
+	if node == "" {
+		return false
+	}
+	if c.nodeName() == node {
+		return true
+	}
+	return c.peer != nil && c.peer.nodeName() == node
+}
+
 // deliverData is called when a delivery fires. It appends data to
 // the read buffer and signals any blocked reader via readCh.
 func (c *FakeConn) deliverData(data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.reset {
-		return // the stream is gone; a message still in flight cannot un-reset it
+	if c.reset || c.silenced {
+		return // the stream is gone; a message still in flight cannot revive it
 	}
 	c.readBuf.Write(data)
 	c.arrivals++

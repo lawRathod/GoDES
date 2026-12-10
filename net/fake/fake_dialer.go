@@ -351,6 +351,66 @@ func (d *FakeDialer) CloseNode(node string) int {
 	return len(listeners) + len(conns)
 }
 
+// ResetNode cuts one node's established connections with ECONNRESET at both
+// ends: every connection in which either endpoint belongs to node is reset,
+// and the node's listeners are closed so its addresses are released. It is the
+// transport half of crash.process; readers and writers wake with the reset
+// error rather than EOF. The count is the number of listeners and endpoints
+// touched.
+func (d *FakeDialer) ResetNode(node string) int {
+	d.mu.Lock()
+	var listeners []*FakeListener
+	for _, l := range d.listeners {
+		if l.Owner() == node {
+			listeners = append(listeners, l)
+		}
+	}
+	var conns []*FakeConn
+	for _, c := range d.conns {
+		if c.involvesNode(node) && !c.closedState() {
+			conns = append(conns, c)
+		}
+	}
+	d.mu.Unlock()
+	for _, l := range listeners {
+		_ = l.Close()
+	}
+	for _, c := range conns {
+		c.resetPair()
+	}
+	return len(listeners) + len(conns)
+}
+
+// SilenceNode makes one node unreachable the way a dead host is: its listeners
+// are closed, and every connection in which either endpoint belongs to it
+// becomes silent. A peer's reads wait until their own deadline, writes are
+// accepted but never arrive, and no FIN or RST is delivered. A restart makes
+// new connections; old ones stay dead. The count is the number of listeners
+// and endpoints touched.
+func (d *FakeDialer) SilenceNode(node string) int {
+	d.mu.Lock()
+	var listeners []*FakeListener
+	for _, l := range d.listeners {
+		if l.Owner() == node {
+			listeners = append(listeners, l)
+		}
+	}
+	var conns []*FakeConn
+	for _, c := range d.conns {
+		if c.involvesNode(node) && !c.closedState() {
+			conns = append(conns, c)
+		}
+	}
+	d.mu.Unlock()
+	for _, l := range listeners {
+		_ = l.Close()
+	}
+	for _, c := range conns {
+		c.markSilenced()
+	}
+	return len(listeners) + len(conns)
+}
+
 // tracked counts the conns currently remembered (caller holds d.mu).
 func (d *FakeDialer) tracked() int {
 	n := 0

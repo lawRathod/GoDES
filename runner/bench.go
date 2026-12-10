@@ -209,6 +209,14 @@ type Bench[S any] struct {
 	// first runs.
 	NodeFaults []faults.Fault
 	NodeNames  []string
+	// NodeControl returns how the runner stops and starts the nodes a
+	// scheduled crash names, once the world is built. It is called after Build
+	// and before Drive only when the schedule has a node fault; every node a
+	// crash targets must have an entry with both callbacks, and a pause needs
+	// none. The callbacks are the bench's own: Stop abandons the process after
+	// the crash has cut its disk and transport, and Start brings a fresh one up
+	// over the same mount and addresses.
+	NodeControl func(S) map[string]NodeControl
 
 	// Build is the ONE way this system comes up, inside the runner's bubble.
 	Build func(t *testing.T, e Env) (S, error)
@@ -818,12 +826,26 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			}
 		}
 		opts.setPhase("build")
-		s, err := b.Build(bt, Env{Seed: runSeed, Net: reg, Schedule: sched, RunDir: runDir, disk: disk})
+		env := Env{Seed: runSeed, Net: reg, Schedule: sched, RunDir: runDir, disk: disk}
+		s, err := b.Build(bt, env)
 		switch {
 		case err != nil:
 			setupErr = err
 		default:
 			sys, built = s, true
+			var director *nodeDirector
+			if setupErr == nil && hasNodeFaults(sched) {
+				var derr error
+				director, derr = startNodeDirector(env, sched, func() map[string]NodeControl {
+					if b.NodeControl == nil {
+						return nil
+					}
+					return b.NodeControl(sys)
+				}, runStart)
+				if derr != nil {
+					setupErr = derr
+				}
+			}
 			if b.Script != nil && setupErr == nil {
 				steps, serr := b.Script(sys)
 				if serr != nil {
@@ -838,56 +860,67 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			if b.Describe != nil {
 				desc = b.Describe(sys)
 			}
-			opts.setPhase("drive")
-			driveMarkMs = time.Since(runStart).Milliseconds()
-			if sched != nil {
-				sched.Mark("drive", time.Duration(driveMarkMs)*time.Millisecond)
-			}
-			if err := b.Drive(bt, sys); err != nil {
-				runErr = fmt.Errorf("drive: %w", err)
-			}
-			{
-				opts.setPhase("checks")
-				if b.Describe != nil {
-					desc = b.Describe(sys)
+			if setupErr == nil {
+				opts.setPhase("drive")
+				driveMarkMs = time.Since(runStart).Milliseconds()
+				if sched != nil {
+					sched.Mark("drive", time.Duration(driveMarkMs)*time.Millisecond)
 				}
-				if b.Checks != nil {
-					verdicts = b.Checks(sys)
+				if err := b.Drive(bt, sys); err != nil {
+					runErr = fmt.Errorf("drive: %w", err)
 				}
-				if v := doseVerdict(sched, b.RequiresNet, driveMarkMs); v != nil {
-					verdicts = append(verdicts, *v)
+				if derr := director.Err(); derr != nil && runErr == nil {
+					runErr = fmt.Errorf("node fault: %w", derr)
 				}
-				if b.Details != nil {
-					details = b.Details(sys)
-				}
-				if b.Envelope != nil {
-					envelope = b.Envelope(sys)
-				}
-				if b.Deadlines != nil {
-					deadlines = b.Deadlines(sys)
-				}
-				if b.Monitor != nil {
-					monitor = b.Monitor(sys)
-				}
-				if b.Samples != nil {
-					samples = b.Samples(sys)
-					window := episodeWindow(episode, sched)
-					if b.PushWindow != nil {
-						window = b.PushWindow(sys)
+				{
+					opts.setPhase("checks")
+					if b.Describe != nil {
+						desc = b.Describe(sys)
 					}
-					policy := DefaultRegimePolicy()
-					if b.Tolerance != nil {
-						policy.Tolerance = b.Tolerance(sys)
+					if b.Checks != nil {
+						verdicts = b.Checks(sys)
 					}
-					summary := SummarizeRegimeWith(samples, window, policy)
-					regime = &summary
+					if v := doseVerdict(sched, b.RequiresNet, driveMarkMs); v != nil {
+						verdicts = append(verdicts, *v)
+					}
+					if b.Details != nil {
+						details = b.Details(sys)
+					}
+					if b.Envelope != nil {
+						envelope = b.Envelope(sys)
+					}
+					if b.Deadlines != nil {
+						deadlines = b.Deadlines(sys)
+					}
+					if b.Monitor != nil {
+						monitor = b.Monitor(sys)
+					}
+					if b.Samples != nil {
+						samples = b.Samples(sys)
+						window := episodeWindow(episode, sched)
+						if b.PushWindow != nil {
+							window = b.PushWindow(sys)
+						}
+						policy := DefaultRegimePolicy()
+						if b.Tolerance != nil {
+							policy.Tolerance = b.Tolerance(sys)
+						}
+						summary := SummarizeRegimeWith(samples, window, policy)
+						regime = &summary
+					}
 				}
-			}
-			if runErr != nil {
-				emitRunFailure(opts, runErr, desc, verdicts, details, envelope, regime)
+				if runErr != nil {
+					emitRunFailure(opts, runErr, desc, verdicts, details, envelope, regime)
+				}
 			}
 			// Stop runs even when Drive failed: a half-driven world is still a live world.
 			opts.setPhase("stop")
+			if director != nil {
+				if derr := director.Err(); derr != nil && runErr == nil {
+					runErr = fmt.Errorf("node fault: %w", derr)
+				}
+				director.Close()
+			}
 			if b.Stop != nil {
 				b.Stop(bt, sys)
 			}
