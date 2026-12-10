@@ -213,20 +213,26 @@ type Bench[S any] struct {
 	// Checks are this bench's invariants, read while the system is still up.
 	Checks func(s S) []Verdict
 	// Describe names the world this seed drew, for the run's line. Nil prints the seed alone.
-	Describe   func(s S) string
-	World      func(seed int64) any
-	Details    func(s S) any
-	Samples    func(s S) []Sample
-	PushWindow func(s S) RegimeWindow
-	Tolerance  func(s S) RegimeTolerance
-	Units      map[string]string
-	Phases     func(s S) []Phase
-	Monitor    func(s S) string
-	Deadlines  func(s S) map[string]int
-	Envelope   func(s S) string
-	Script     func(s S) ([]Step, error)
-	Horizon    time.Duration
-	Settle     time.Duration
+	Describe func(s S) string
+	World    func(seed int64) any
+	Details  func(s S) any
+	// Samples is the bridge to the row's plot-shaped series. A bench with no time series
+	// states why in SamplesNote instead; record check treats an unstated absence as a
+	// malformed row.
+	Samples func(s S) []Sample
+	// SamplesNote is the row's top-level "samples" field when Samples is nil. It must start
+	// with "n/a" and give the reason the world has no series to plot.
+	SamplesNote string
+	PushWindow  func(s S) RegimeWindow
+	Tolerance   func(s S) RegimeTolerance
+	Units       map[string]string
+	Phases      func(s S) []Phase
+	Monitor     func(s S) string
+	Deadlines   func(s S) map[string]int
+	Envelope    func(s S) string
+	Script      func(s S) ([]Step, error)
+	Horizon     time.Duration
+	Settle      time.Duration
 }
 
 const defaultSettle = 5 * time.Millisecond
@@ -925,6 +931,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	r := recordOf(b, runSeed, arm, profile, outcome, desc, details, deadlines, wedge, envelope, sched,
 		verdicts, regime, time.Since(wallStart))
 	r.Series = seriesOf(samples, b.Units)
+	r.Samples = b.SamplesNote
 	r.CPU = cpuBlock(cpuSpan.Milliseconds())
 	r.VFS = vfsRec
 	// The run's phases: the armed fault windows (the runner's, from the schedule) plus whatever the bench

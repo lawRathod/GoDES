@@ -85,6 +85,7 @@ func TestCrashSingle(t *testing.T) {
 		RequiresNet:         true,
 		OneBubblePerProcess: true,
 		Determinism:         true,
+		SamplesNote:         "n/a: a crash proof reports acknowledged/kept/lost counts in details, not a time series",
 		Build: func(rt *testing.T, e runner.Env) (*crashSystem, error) {
 			members := buildCluster(rt, clusterCfg{
 				N: 1, PortBase: 41000,
@@ -243,6 +244,7 @@ func TestCrashCluster(t *testing.T) {
 		RequiresNet:         true,
 		OneBubblePerProcess: true,
 		Determinism:         true,
+		SamplesNote:         "n/a: a crash proof reports acknowledged/kept/lost counts in details, not a time series",
 		Build: func(rt *testing.T, e runner.Env) (*crashSystem, error) {
 			members := buildCluster(rt, clusterCfg{
 				N: 3, PortBase: 42000,
