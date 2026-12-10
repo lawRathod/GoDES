@@ -161,6 +161,19 @@ func dstIdentBlock(gp *g, pc uintptr) {
 	}
 }
 
+// dstVgetrandomBlocks counts the times runtime.vgetrandom refused the vDSO
+// path inside a bubble. The refusal has no host-visible effect when the host's
+// VDSO lacks __vdso_getrandom in the first place (some sandboxes do), so the
+// contract needs this count to prove the hook is installed at all.
+var dstVgetrandomBlocks uint64
+
+//go:linkname dstVgetrandomBlock
+//go:nosplit
+func dstVgetrandomBlock() { dstVgetrandomBlocks++ }
+
+//go:linkname dstVgetrandomBlocksN
+func dstVgetrandomBlocksN() uint64 { return dstVgetrandomBlocks }
+
 // dstNodeGet is the calling goroutine's simulated node index. 0 means
 // unlabelled: the harness, or a goroutine that was never inside a node.
 //

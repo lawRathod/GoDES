@@ -607,7 +607,7 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
-		Recipe:    "hooks/runtime/vgetrandom_linux.hook:10",
+		Recipe:    "hooks/runtime/vgetrandom_linux.hook:12",
 		Behaviour: "Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed.",
 		Tests:     []string{"TestContractXSysGetrandom"},
 	},
