@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/fake"
 )
 
@@ -20,6 +21,10 @@ type schedulePolicy struct {
 	// nominal is the latency the schedule scales. Nil when the bench declared no base latency,
 	// in which case only Delay's offset contributes.
 	nominal fake.NetworkPolicy
+	// targeted is true when the schedule has a transport fault that names a node.
+	// Only then does the policy read the calling goroutine's node name; an
+	// untargeted profile is unchanged.
+	targeted bool
 }
 
 // transportSite maps a declared fault onto the transport site it belongs to. As with the machine
@@ -57,10 +62,14 @@ func newSchedulePolicy(cfg Config) *schedulePolicy {
 	}
 	var offending []string
 	transportFaults := 0
+	targeted := false
 	for _, f := range sched.Faults() {
 		_, err := transportSite(f)
 		if err == nil {
 			transportFaults++
+			if f.Node != "" || f.Peer != "" {
+				targeted = true
+			}
 		} else if !errors.Is(err, errNotTransportSite) {
 			offending = append(offending, err.Error())
 		}
@@ -77,18 +86,32 @@ func newSchedulePolicy(cfg Config) *schedulePolicy {
 		clock = defaultClock()
 	}
 	return &schedulePolicy{
-		view:    sched.At(faults.SiteWrite),
-		dial:    sched.At(faults.SiteDial),
-		now:     clock,
-		nominal: cfg.Policy,
+		view:     sched.At(faults.SiteWrite),
+		dial:     sched.At(faults.SiteDial),
+		now:      clock,
+		nominal:  cfg.Policy,
+		targeted: targeted,
 	}
+}
+
+// route names the event's ends for a targeted window: the calling goroutine's
+// node is the sender, and the transport's own destination label is the peer. A
+// fake transport whose endpoint labels are node names therefore targets by node
+// directly; a bench that listens on host:port adds the address-to-node mapping
+// with the directed-partition work, where the transport first needs it.
+func (p *schedulePolicy) route(dst string) (from, to string) {
+	if !p.targeted {
+		return "", ""
+	}
+	return rtseam.NodeName(), dst
 }
 
 func (p *schedulePolicy) Latency(src, dst string, payload []byte) time.Duration {
 	if p == nil {
 		return 0
 	}
-	m, ok := p.view.Magnitude(p.now(), key(dst))
+	from, to := p.route(dst)
+	m, ok := p.view.MagnitudeFrom(p.now(), key(dst), from, to)
 	if !ok {
 		return 0
 	}
@@ -105,7 +128,8 @@ func (p *schedulePolicy) ShouldDrop(src, dst string, payload []byte) bool {
 	if p == nil {
 		return false
 	}
-	_, ok := p.view.HitKind(p.now(), key(dst), faults.Drop)
+	from, to := p.route(dst)
+	_, ok := p.view.HitKindFrom(p.now(), key(dst), faults.Drop, from, to)
 	return ok
 }
 
@@ -114,7 +138,8 @@ func (p *schedulePolicy) ShouldFail(src, dst string, payload []byte) bool {
 	if p == nil {
 		return false
 	}
-	_, ok := p.dial.HitKind(p.now(), key(dst), faults.Fail)
+	from, to := p.route(dst)
+	_, ok := p.dial.HitKindFrom(p.now(), key(dst), faults.Fail, from, to)
 	return ok
 }
 
@@ -123,7 +148,8 @@ func (p *schedulePolicy) ShouldDuplicate(src, dst string, payload []byte) bool {
 	if p == nil {
 		return false
 	}
-	_, ok := p.view.HitKind(p.now(), key(dst), faults.Duplicate)
+	from, to := p.route(dst)
+	_, ok := p.view.HitKindFrom(p.now(), key(dst), faults.Duplicate, from, to)
 	return ok
 }
 

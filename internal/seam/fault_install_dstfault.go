@@ -17,10 +17,17 @@ type FaultSlot struct {
 	EndMs    uint64
 	Scale    uint64 // magnitude permille, or the share of decisions for a selective kind
 	NameHash uint64 // faults.CoinName(site, kind, key)
+	NodeHash uint64 // faults.NodeHash(node); 0 is untargeted
 }
 
 //go:linkname dstFaultRegister runtime.dstFaultRegister
 func dstFaultRegister(slots *[MaxFaultSlots]FaultSlot, n uint32, seed, actor uint64, draw func(nameHash, seed, ord uint64) uint64)
+
+//go:linkname dstFaultNodeNameSet runtime.dstFaultNodeNameSet
+func dstFaultNodeNameSet(index uint32, name string)
+
+//go:linkname dstFaultWindowStats runtime.dstFaultWindowStats
+func dstFaultWindowStats(i uint32) (reached uint32, fired uint64)
 
 //go:linkname dstFaultStats runtime.dstFaultStats
 func dstFaultStats() (armed, reached, fired uint64)
@@ -54,6 +61,18 @@ func FaultNowNanos() int64 { return dstFaultNow() }
 
 // FaultBaseNanos is the runtime's clock at the instant it first saw the bubble.
 func FaultBaseNanos() int64 { return dstFaultBaseN() }
+
+// installFaultNodeName binds a node index to its name's hash in the runtime,
+// so a targeted window can compare against the calling goroutine's node without
+// carrying a string into a hook.
+func installFaultNodeName(index uint32, name string) { dstFaultNodeNameSet(index, name) }
+
+// FaultWindowStats is one installed window's own engagement counters. reached is
+// false when the window never observed its target.
+func FaultWindowStats(i uint32) (reached bool, fired uint64) {
+	r, f := dstFaultWindowStats(i)
+	return r != 0, f
+}
 
 // RegisterFaultIO registers (or clears) the I/O fault action.
 func RegisterFaultIO(fn func(op uint32, n int, now int64) error) { dstFaultIORegister(fn) }

@@ -13,6 +13,7 @@ type FaultSlot struct {
 	EndMs    uint64
 	Scale    uint64
 	NameHash uint64
+	NodeHash uint64
 }
 
 // InstallFaults reports false on a stock build: this toolchain's runtime has no
@@ -32,6 +33,13 @@ func FaultStats() (armed, reached, fired uint64) { return 0, 0, 0 }
 // clock to read.
 func FaultNowNanos() int64  { return 0 }
 func FaultBaseNanos() int64 { return 0 }
+
+// installFaultNodeName does nothing: a stock build has no runtime window table
+// that could be targeted.
+func installFaultNodeName(index uint32, name string) {}
+
+// FaultWindowStats reports no engagement: no machine window exists.
+func FaultWindowStats(i uint32) (reached bool, fired uint64) { return false, 0 }
 
 // RegisterFaultIO does nothing: a stock build has no I/O seam to register an
 // action on.

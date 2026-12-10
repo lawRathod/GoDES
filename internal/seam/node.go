@@ -307,6 +307,11 @@ func ResetNodes() {
 	for i := range len(nodeTable.names) + 1 {
 		installNodePriority(uint32(i), 0)
 	}
+	// Clear the runtime's node-name bindings too: an index this run does not
+	// reuse must not answer with the previous run's target hash.
+	for i := 1; i <= len(nodeTable.names); i++ {
+		installFaultNodeName(uint32(i), "")
+	}
 	nodeTable.priority = nil
 	nodeTable.names = nil
 	nodeTable.index = map[string]uint32{}
@@ -347,5 +352,8 @@ func nodeIndexLocked(name string) (index uint32, isNew bool) {
 	i := uint32(len(nodeTable.names))
 	nodeTable.index[name] = i
 	installNodePriority(i, nodeTable.priority[name])
+	// A targeted fault compares this stable hash, so binding it here means a
+	// schedule may be installed before the node's first goroutine starts.
+	installFaultNodeName(i, name)
 	return i, true
 }

@@ -31,6 +31,7 @@ type dstFaultWindow struct {
 	end      int64  // ms, relative to T0; 0 == open-ended
 	scale    uint64 // magnitude permille (clock, deadline), a decision rate, or a SKEW's offset in ms
 	nameHash uint64
+	nodeHash uint64 // 0 == untargeted; else faults.NodeHash(node)
 }
 
 // dstFaultSlot is the layout the GoDES side fills and hands over.
@@ -40,6 +41,7 @@ type dstFaultSlot struct {
 	endMs    uint64
 	scale    uint64
 	nameHash uint64
+	nodeHash uint64
 }
 
 var (
@@ -59,7 +61,68 @@ var (
 	dstFaultRecActor [dstFaultRecCap]uint64
 	dstFaultRecOrd   [dstFaultRecCap]uint64
 	dstFaultRecN     uint64
+	// Per-window engagement. dstFaultReached/dstFaultFired stay the aggregate
+	// counters every plane has always reported; these say WHICH declared window
+	// reached and fired, which a targeted fault needs and an untargeted one can
+	// also use.
+	dstFaultWinReached uint32
+	dstFaultWinFired   [dstFaultWinCap]uint64
+	// dstFaultNodeHashes is the seam's node index -> name hash table. A slot
+	// carries a hash, never a string, because the runtime compares it on every
+	// targeted hook and must not touch the heap there.
+	dstFaultNodeHashes [dstFaultNodeCap]uint64
 )
+
+const dstFaultNodeCap = 1024
+
+// dstFaultNameHash is the runtime's copy of faults.NodeHash: FNV-1a 64. The
+// two must agree, so a contract checks a targeted fault lands on its node.
+func dstFaultNameHash(name string) uint64 {
+	const (
+		offset = uint64(0xcbf29ce484222325)
+		prime  = uint64(0x100000001b3)
+	)
+	h := offset
+	for i := 0; i < len(name); i++ {
+		h = (h ^ uint64(name[i])) * prime
+	}
+	return h
+}
+
+// dstFaultNodeNameSet binds one node index to its name's hash. internal/seam
+// calls it when a node first registers, before any goroutine carries the index.
+//
+//go:linkname dstFaultNodeNameSet
+func dstFaultNodeNameSet(index uint32, name string) {
+	if index >= dstFaultNodeCap {
+		return
+	}
+	if name == "" {
+		dstFaultNodeHashes[index] = 0
+		return
+	}
+	dstFaultNodeHashes[index] = dstFaultNameHash(name)
+}
+
+// dstFaultNodeHash is the calling goroutine's node name hash; 0 is the
+// unlabelled harness (which cannot be targeted) and also "no node".
+//
+//go:nosplit
+func dstFaultNodeHash() uint64 {
+	g := getg()
+	if g == nil {
+		return 0
+	}
+	if g.dstNode < dstFaultNodeCap {
+		if h := dstFaultNodeHashes[g.dstNode]; h != 0 {
+			return h
+		}
+	}
+	if g.bubble == nil && g.m != nil && g.m.curg != nil && g.m.curg.dstNode < dstFaultNodeCap {
+		return dstFaultNodeHashes[g.m.curg.dstNode]
+	}
+	return 0
+}
 
 //go:nosplit
 func dstFaultBubbleNow() int64 {
@@ -89,8 +152,12 @@ func dstFaultRegister(slots *[dstFaultWinCap]dstFaultSlot, n uint32, seed, actor
 	dstFaultMask = 0
 	dstFaultInited = false
 	dstFaultReached, dstFaultFired, dstFaultRecN = 0, 0, 0
+	dstFaultWinReached = 0
 	for i := range dstFaultOrd {
 		dstFaultOrd[i] = 0
+	}
+	for i := range dstFaultWinFired {
+		dstFaultWinFired[i] = 0
 	}
 	dstFaultSeed, dstFaultActor, dstFaultDrawFn = seed, actor, draw
 	if n == 0 {
@@ -107,6 +174,7 @@ func dstFaultRegister(slots *[dstFaultWinCap]dstFaultSlot, n uint32, seed, actor
 			end:      int64(sl.endMs),
 			scale:    sl.scale,
 			nameHash: sl.nameHash,
+			nodeHash: sl.nodeHash,
 		}
 		dstFaultNWins++
 	}
@@ -288,18 +356,58 @@ func dstFaultMaskAt(t int64) uint32 {
 	return m
 }
 
+// dstFaultPick returns the index of the last-declared window of kind that is
+// active and whose target admits nodeHash, or -1. globalOnly admits only
+// untargeted windows: the shared bubble's advance is never one node's clock.
+//
 //go:nosplit
-func dstFaultPick(kind uint32, mask uint32) *dstFaultWindow {
+func dstFaultPick(kind, mask uint32, nodeHash uint64, globalOnly bool) int32 {
 	for i := dstFaultNWins; i > 0; i-- {
-		if mask&(1<<(i-1)) != 0 && dstFaultWins[i-1].kind == kind {
-			return &dstFaultWins[i-1]
+		idx := int32(i - 1)
+		w := &dstFaultWins[idx]
+		if mask&(1<<idx) == 0 || w.kind != kind {
+			continue
 		}
+		if globalOnly {
+			if w.nodeHash != 0 {
+				continue
+			}
+		} else if w.nodeHash != 0 && w.nodeHash != nodeHash {
+			continue
+		}
+		return idx
 	}
-	return nil
+	return -1
+}
+
+// dstFaultReach marks one window reached, once. A targeted window reaches when
+// its own node uses it, not when the shared clock passes its start.
+//
+//go:nosplit
+func dstFaultReach(idx int32) {
+	if idx < 0 || idx >= int32(dstFaultNWins) {
+		return
+	}
+	bit := uint32(1) << uint32(idx)
+	if dstFaultWinReached&bit == 0 {
+		dstFaultWinReached |= bit
+		dstFaultReached++
+	}
+}
+
+// dstFaultFire records that one window changed a decision or a reading.
+//
+//go:nosplit
+func dstFaultFire(idx int32) {
+	if idx < 0 || idx >= int32(dstFaultNWins) {
+		return
+	}
+	dstFaultWinFired[idx]++
+	dstFaultFired++
 }
 
 //go:nosplit
-func dstFaultRecordOne(kind uint32, at int64, actor, ordinal uint64, activation bool) {
+func dstFaultRecordOne(kind uint32, at int64, actor, ordinal uint64, idx int32, reach bool) {
 	n := dstFaultRecN
 	if n < dstFaultRecCap {
 		dstFaultRecKind[n] = kind
@@ -308,18 +416,22 @@ func dstFaultRecordOne(kind uint32, at int64, actor, ordinal uint64, activation 
 		dstFaultRecOrd[n] = ordinal
 	}
 	dstFaultRecN = n + 1
-	if activation {
-		dstFaultReached++
+	if reach {
+		dstFaultReach(idx)
 	}
 }
 
+// dstFaultRecord notes newly active windows. An untargeted window reaches as
+// soon as the shared clock enters it; a targeted one waits for its node's own
+// hook, so "reached" means the target observed it.
+//
 //go:nosplit
 func dstFaultRecord(newMask uint32, at int64) {
 	for i := uint32(0); i < dstFaultNWins; i++ {
 		if newMask&(1<<i) == 0 {
 			continue
 		}
-		dstFaultRecordOne(dstFaultWins[i].kind, at, 0, 0, true)
+		dstFaultRecordOne(dstFaultWins[i].kind, at, 0, 0, int32(i), dstFaultWins[i].nodeHash == 0)
 	}
 }
 
@@ -338,38 +450,214 @@ func dstFaultAdvance(now, next int64) int64 {
 		dstFaultMask = mask
 	}
 	out := next
-	if w := dstFaultPick(dstFaultKindClock, mask); w != nil {
-		dstFaultFired++
-		out = now + (next-now)*int64(w.scale)/1000
+	if idx := dstFaultPick(dstFaultKindClock, mask, 0, true); idx >= 0 {
+		dstFaultFire(idx)
+		out = now + (next-now)*int64(dstFaultWins[idx].scale)/1000
 	}
-	if j := dstFaultPick(dstFaultKindClockSkew, newly); j != nil {
-		if off := int64(j.scale); off > 0 && off <= dstFaultMaxJumpMs {
-			dstFaultFired++
+	if idx := dstFaultPick(dstFaultKindClockSkew, newly, 0, true); idx >= 0 {
+		if off := int64(dstFaultWins[idx].scale); off > 0 && off <= dstFaultMaxJumpMs {
+			dstFaultFire(idx)
 			out += off * dstFaultMs
 		}
 	}
 	return out
 }
 
-// dstFaultDeadline scales a sleep or timer deadline while a deadline window is active, called as `when := now + dstFaultDeadline(ns)`.
+// dstFaultDeadline scales a sleep or timer deadline while a deadline window is
+// active, called as `when := now + dstFaultDeadline(ns)`. A node's own drift
+// also stretches its timers: the same reading that says a second passed on that
+// node is the one its timer was armed against.
 func dstFaultDeadline(ns int64) int64 {
 	dstFaultInit()
 	if dstFaultNWins == 0 || ns <= 0 {
 		return ns
 	}
-	w := dstFaultPick(dstFaultKindDeadline, dstFaultMaskAt(dstFaultNow()))
-	if w == nil {
+	now := dstFaultNow()
+	node := dstFaultNodeHash()
+	deadline := uint64(1000)
+	if idx := dstFaultPick(dstFaultKindDeadline, dstFaultMaskAt(now), node, false); idx >= 0 {
+		deadline = dstFaultWins[idx].scale
+		if deadline == 0 {
+			deadline = 1000
+		}
+		dstFaultFire(idx)
+	}
+	scale := deadline
+	if rate := dstFaultNodeRate(now, node); rate != 1000 {
+		if scale > (1<<62)/1000 {
+			return ns
+		}
+		scale = scale * 1000 / rate
+		if scale == 0 {
+			scale = 1
+		}
+	}
+	if scale == 1000 {
 		return ns
 	}
-	if ns > (1<<62)/int64(w.scale) {
+	if ns > (1<<62)/int64(scale) {
 		return ns
 	}
-	dstFaultFired++
-	scaled := ns * int64(w.scale) / 1000
+	scaled := ns * int64(scale) / 1000
 	if scaled < 1 {
 		scaled = 1
 	}
 	return scaled
+}
+
+// dstFaultNodeRate is a node's drift rate at now, in permille: 1000 when no
+// drift window of that node is open. Applying it marks the window reached and
+// fired, because a stretched timer is the drift acting.
+func dstFaultNodeRate(now int64, node uint64) uint64 {
+	if node == 0 {
+		return 1000
+	}
+	rate := uint64(1000)
+	for i := uint32(0); i < dstFaultNWins; i++ {
+		w := &dstFaultWins[i]
+		if w.kind != dstFaultKindClock || w.nodeHash != node {
+			continue
+		}
+		start, end := dstFaultWindowAt(w)
+		if now < start || (end != 0 && now >= end) {
+			continue
+		}
+		rate = w.scale
+		if rate == 0 {
+			rate = 1000
+		}
+		dstFaultReach(int32(i))
+		dstFaultFire(int32(i))
+	}
+	return rate
+}
+
+// dstFaultTimerWhen adapts a timer's absolute deadline and period to the
+// arming node's drift. The rate in force when the timer is armed is the one
+// applied to its whole interval; a window that opens later does not re-scale a
+// timer already in flight. Outside a bubble the values are unchanged, so an
+// ordinary host timer is stock.
+func dstFaultTimerWhen(when, period int64) (int64, int64) {
+	dstFaultInit()
+	if dstFaultNWins == 0 {
+		return when, period
+	}
+	g := getg()
+	if g == nil || g.bubble == nil {
+		return when, period
+	}
+	now := g.bubble.now
+	rate := dstFaultNodeRate(now, dstFaultNodeHash())
+	if rate == 1000 {
+		return when, period
+	}
+	if when > now {
+		when = now + dstFaultScaleDuration(when-now, rate)
+	}
+	if period > 0 {
+		period = dstFaultScaleDuration(period, rate)
+	}
+	return when, period
+}
+
+//go:nosplit
+func dstFaultScaleDuration(ns int64, rate uint64) int64 {
+	if ns <= 0 || rate == 1000 {
+		return ns
+	}
+	if ns > (1<<62)/1000 {
+		return 1 << 62
+	}
+	// rate is a node's clock rate: a fast clock reaches a declared deadline
+	// sooner in shared time, so the shared duration is divided by it.
+	out := ns * 1000 / int64(rate)
+	if out < 1 {
+		out = 1
+	}
+	return out
+}
+
+// dstFaultClockExtra is the extra wall time a drift of scale permille adds over
+// delta nanoseconds, saturating rather than wrapping. A scale below 1000 is
+// negative: a slow node's reading falls behind the bubble's.
+func dstFaultClockExtra(delta int64, scale uint64) int64 {
+	perm := int64(scale) - 1000
+	if perm == 0 || delta <= 0 {
+		return 0
+	}
+	q, r := delta/1000, delta%1000
+	if perm > 0 {
+		if q > (1<<62)/perm {
+			return 1 << 62
+		}
+		return q*perm + r*perm/1000
+	}
+	p := -perm
+	if q > (1<<62)/p {
+		return -(1 << 62)
+	}
+	return -(q*p + r*p/1000)
+}
+
+// dstFaultNodeClock is the calling node's view of the shared clock: wall
+// includes its steps and its drift, monotonic includes only the drift. ok is
+// false when the node declares no clock, which keeps every untargeted run on
+// the exact stock synctest reading (including no monotonic value inside a
+// bubble). The shared bubble time remains the one source of truth: every
+// reading here is a pure function of it.
+func dstFaultNodeClock(now int64) (wall, mono int64, ok bool) {
+	dstFaultInit()
+	if dstFaultNWins == 0 {
+		return 0, 0, false
+	}
+	node := dstFaultNodeHash()
+	if node == 0 {
+		return 0, 0, false
+	}
+	has := false
+	for i := uint32(0); i < dstFaultNWins; i++ {
+		w := &dstFaultWins[i]
+		if (w.kind == dstFaultKindClock || w.kind == dstFaultKindClockSkew) && w.nodeHash == node {
+			has = true
+			break
+		}
+	}
+	if !has {
+		return 0, 0, false
+	}
+	var extra, steps int64
+	for i := uint32(0); i < dstFaultNWins; i++ {
+		w := &dstFaultWins[i]
+		if w.nodeHash != node {
+			continue
+		}
+		start, end := dstFaultWindowAt(w)
+		switch w.kind {
+		case dstFaultKindClock:
+			if now <= start {
+				continue
+			}
+			stop := now
+			if end != 0 && end < stop {
+				stop = end
+			}
+			extra += dstFaultClockExtra(stop-start, w.scale)
+			if end == 0 || now < end {
+				dstFaultReach(int32(i))
+				dstFaultFire(int32(i))
+			}
+		case dstFaultKindClockSkew:
+			if now < start {
+				continue
+			}
+			if off := int64(w.scale); off > 0 && off <= dstFaultMaxJumpMs {
+				steps += off * dstFaultMs
+				dstFaultReach(int32(i))
+				dstFaultFire(int32(i))
+			}
+		}
+	}
+	return now + extra + steps, now + extra, true
 }
 
 // ---- selective mode ----
@@ -381,8 +669,8 @@ func dstFaultSelect(kind uint32, actor uint64) bool {
 		return false
 	}
 	now := dstFaultNow()
-	w := dstFaultPick(kind, dstFaultMaskAt(now))
-	if w == nil {
+	idx := dstFaultPick(kind, dstFaultMaskAt(now), dstFaultNodeHash(), false)
+	if idx < 0 {
 		return false
 	}
 	if dstFaultActor != 0 && actor != dstFaultActor {
@@ -390,11 +678,11 @@ func dstFaultSelect(kind uint32, actor uint64) bool {
 	}
 	ord := dstFaultOrd[kind]
 	dstFaultOrd[kind] = ord + 1
-	if !dstFaultBit(w, actor, ord) {
+	if !dstFaultBit(&dstFaultWins[idx], actor, ord) {
 		return false
 	}
-	dstFaultFired++
-	dstFaultRecordOne(kind, now, actor, ord, false)
+	dstFaultFire(idx)
+	dstFaultRecordOne(kind, now, actor, ord, idx, true)
 	return true
 }
 
@@ -420,6 +708,9 @@ func dstFaultStats() (armed, reached, fired uint64) {
 //go:linkname dstFaultCfg
 func dstFaultCfg() (nwins uint32, clockPermille, deadlinePermille, lostWakePermille, strandPermille, skewOffsetMs uint64) {
 	for i := uint32(0); i < dstFaultNWins; i++ {
+		if dstFaultWins[i].nodeHash != 0 {
+			continue // a targeted window is not the shared transform this reports
+		}
 		switch dstFaultWins[i].kind {
 		case dstFaultKindClock:
 			clockPermille = dstFaultWins[i].scale
@@ -435,6 +726,17 @@ func dstFaultCfg() (nwins uint32, clockPermille, deadlinePermille, lostWakePermi
 		}
 	}
 	return dstFaultNWins, clockPermille, deadlinePermille, lostWakePermille, strandPermille, skewOffsetMs
+}
+
+// dstFaultWindowStats is one installed window's engagement. Reached is 0 or 1;
+// the linkname carries a uint32 rather than a bool so the layout cannot differ.
+//
+//go:linkname dstFaultWindowStats
+func dstFaultWindowStats(i uint32) (reached uint32, fired uint64) {
+	if i >= dstFaultNWins {
+		return 0, 0
+	}
+	return (dstFaultWinReached >> i) & 1, dstFaultWinFired[i]
 }
 
 //go:linkname dstFaultAt
@@ -459,8 +761,12 @@ func dstFaultReset() {
 	dstFaultMask = 0
 	dstFaultArmed = uint64(dstFaultNWins)
 	dstFaultReached, dstFaultFired, dstFaultRecN = 0, 0, 0
+	dstFaultWinReached = 0
 	for i := range dstFaultOrd {
 		dstFaultOrd[i] = 0
+	}
+	for i := range dstFaultWinFired {
+		dstFaultWinFired[i] = 0
 	}
 }
 

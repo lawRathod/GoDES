@@ -80,7 +80,11 @@ type Record struct {
 	// "no channel" from "an unfed channel". A bench with series leaves it empty.
 	Samples string  `json:"samples,omitempty"`
 	Phases  []Phase `json:"phases,omitempty"`
-	Wedge   string  `json:"wedge,omitempty"`
+	// Clocks is the declared per-node clock: the steps that move only that
+	// node's wall reading and the windows in which it drifts. Omitted when no
+	// clock fault targets a node, so an untargeted row is unchanged.
+	Clocks []ClockRecord `json:"clocks,omitempty"`
+	Wedge  string        `json:"wedge,omitempty"`
 
 	Faults Faults `json:"faults"`
 
@@ -130,12 +134,63 @@ type Faults struct {
 	// record from a run that never armed one is unchanged.
 	VFS   *Plane   `json:"vfs,omitempty"`
 	Armed []string `json:"armed,omitempty"`
+	// Targeted is one row per fault that names a node or a link, because a
+	// targeted declaration is what a reader must be able to check one dose at a
+	// time. Omitted when nothing is targeted.
+	Targeted []TargetRow `json:"targeted,omitempty"`
 	// NoPlane names declared faults whose plane was never installed, and Unreached those the owning
 	// plane never reached. An armed fault that reached nothing makes its cell INCONCLUSIVE, not clean.
 	NoPlane   []string `json:"no_plane,omitempty"`
 	Unreached []string `json:"unreached,omitempty"`
 	Unread    string   `json:"unread,omitempty"`
 }
+
+// TargetRow is one targeted fault's armed/reached/fired account. The plane's
+// aggregate counters stay in Plane/MachinePlane; this row says which target
+// the dose reached.
+type TargetRow struct {
+	Site    string `json:"site"`
+	Kind    string `json:"kind"`
+	Node    string `json:"node,omitempty"`
+	Peer    string `json:"peer,omitempty"`
+	Armed   bool   `json:"armed"`
+	Reached bool   `json:"reached"`
+	Fired   uint64 `json:"fired"`
+}
+
+// ClockRecord is one node's declared clock, in the units a reader compares:
+// milliseconds from the run's origin, and permille for a drift rate.
+type ClockRecord struct {
+	Node string `json:"node"`
+	// OffsetMs is the constant offset the node starts with: every step declared
+	// at instant 0, added together.
+	OffsetMs int64              `json:"offset_ms,omitempty"`
+	Steps    []ClockStepRecord  `json:"steps,omitempty"`
+	Drift    []ClockDriftRecord `json:"drift,omitempty"`
+	// Monotonic states the rule this run followed, so a reader does not have to
+	// infer it from the numbers.
+	Monotonic string `json:"monotonic"`
+}
+
+// ClockStepRecord is one scheduled forward jump of a node's wall clock.
+type ClockStepRecord struct {
+	AtMs     int64 `json:"at_ms"`
+	OffsetMs int64 `json:"offset_ms"`
+}
+
+// ClockDriftRecord is one window in which a node's clock ran at Scale
+// permille. EndMs == 0 is open-ended. The offset the window accumulates stays
+// after it closes: the rate returns to 1000, the reading does not snap back.
+type ClockDriftRecord struct {
+	StartMs int64  `json:"start_ms"`
+	EndMs   int64  `json:"end_ms"`
+	Scale   uint64 `json:"scale"`
+}
+
+// clockMonotonic is the documented rule: a wall step does not move the
+// monotonic reading (real hosts keep measuring through a settimeofday), while
+// drift moves both (a faster crystal makes both readings run fast).
+const clockMonotonic = "step-excluded-drift-included"
 
 // Plane is one plane's engagement.
 type Plane struct {
@@ -633,6 +688,67 @@ func emitAbort(o Options) {
 
 // --- the structured fault account -------------------------------------------------------------------
 
+// targetedRows is one row per fault that names a node or a link. A machine
+// slot's numbers come from the runtime's own per-window counters; every other
+// plane's come from the schedule, which its hooks already update.
+func targetedRows(s *faults.Schedule) []TargetRow {
+	if s == nil {
+		return nil
+	}
+	slots := machine.WindowStats()
+	next := 0
+	var out []TargetRow
+	for _, c := range s.Coverage() {
+		f := c.Fault
+		slot := machine.SlotSite(f.Site)
+		var reached bool
+		var fired uint64
+		if slot {
+			if next < len(slots) && slots[next].Fault == f {
+				reached, fired = slots[next].ReachedFired()
+			}
+			next++
+		}
+		if f.Node == "" && f.Peer == "" {
+			continue
+		}
+		if !slot {
+			reached, fired = c.Reached, c.Fired
+		}
+		out = append(out, TargetRow{
+			Site: string(f.Site), Kind: string(f.Kind), Node: f.Node, Peer: f.Peer,
+			Armed: true, Reached: reached, Fired: fired,
+		})
+	}
+	return out
+}
+
+// clockRecords is the schedule's node clocks as the record states them.
+func clockRecords(s *faults.Schedule) []ClockRecord {
+	clocks := s.NodeClocks()
+	if len(clocks) == 0 {
+		return nil
+	}
+	out := make([]ClockRecord, 0, len(clocks))
+	for _, c := range clocks {
+		rec := ClockRecord{
+			Node:      c.Node,
+			OffsetMs:  c.InitialOffset().Milliseconds(),
+			Monotonic: clockMonotonic,
+		}
+		for _, step := range c.Steps {
+			rec.Steps = append(rec.Steps, ClockStepRecord{AtMs: step.At.Milliseconds(), OffsetMs: step.Offset.Milliseconds()})
+		}
+		for _, drift := range c.Drift {
+			rec.Drift = append(rec.Drift, ClockDriftRecord{
+				StartMs: drift.Start.Milliseconds(), EndMs: drift.End.Milliseconds(), Scale: drift.Scale,
+			})
+		}
+		out = append(out, rec)
+	}
+	return out
+}
+
 // coverageOf is the one place the fault planes' engagement is read.
 func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 	if s == nil {
@@ -684,6 +800,7 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 		Decisions: s.Decisions(),
 		Transport: Plane{Declared: tArmed, Reached: tReached, Fired: tFired},
 		Machine:   MachinePlane{Plane: Plane{Declared: mArmed, Reached: mReached, Fired: mFired}},
+		Targeted:  targetedRows(s),
 		NoPlane:   noPlane,
 		Unreached: unreached,
 	}

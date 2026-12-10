@@ -17,3 +17,17 @@
 	if dstFaultDropTimer() {
 		when = maxWhen
 	}
+@@ after <<<
+func time_runtimeNow() (sec int64, nsec int32, mono int64) {
+	if bubble := getg().bubble; bubble != nil {
+>>>
+		// A node with a declared clock reads the shared bubble instant through
+		// it; a node with none keeps the stock reading below, including no
+		// monotonic value inside a bubble.
+		if wall, mono, ok := dstFaultNodeClock(bubble.now); ok {
+			return wall / (1000 * 1000 * 1000), int32(wall % (1000 * 1000 * 1000)), mono
+		}
+@@ after	func newTimer(when, period int64, f func(arg any, seq uintptr, delay int64), arg any, c *hchan) *timeTimer {
+	when, period = dstFaultTimerWhen(when, period)
+@@ after	func resetTimer(t *timeTimer, when, period int64) bool {
+	when, period = dstFaultTimerWhen(when, period)

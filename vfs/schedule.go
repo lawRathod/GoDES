@@ -7,10 +7,18 @@ import (
 	"github.com/lawRathod/GoDES/faults"
 )
 
-// ScheduleFaults adapts the schedule's vfs.disk site to a mount's hooks. now reports the run's
-// virtual time; nil reads a clock that starts when this call is made, which is the same clock a
-// profile with no window needs. A declared fault the disk cannot realise is an error: a run must
-// never report a dose it cannot inject.
+// ScheduleFaults adapts the schedule's vfs.disk site to a mount's hooks. It is
+// the untargeted form: a disk fault that names a node is left to the mount that
+// node owns, through ScheduleFaultsFor.
+func ScheduleFaults(s *faults.Schedule, now func() time.Duration) (Faults, error) {
+	return ScheduleFaultsFor(s, "", now)
+}
+
+// ScheduleFaultsFor is ScheduleFaults for one node's mount. A fault that names
+// another node is not this mount's, so the same schedule can be installed on
+// every mount and each one sees only its own disk faults. now reports the run's
+// virtual time; nil reads a clock that starts when this call is made, which is
+// the same clock a profile with no window needs.
 //
 // The mechanisms are the three disk shapes the generic fault planes cannot express:
 //
@@ -23,17 +31,17 @@ import (
 //
 // A fault with an empty key matches every operation at the site. Windows and anchors resolve
 // through the same Sampler every other plane uses, so armed/reached/fired are the schedule's.
-func ScheduleFaults(s *faults.Schedule, now func() time.Duration) (Faults, error) {
+func ScheduleFaultsFor(s *faults.Schedule, node string, now func() time.Duration) (Faults, error) {
 	if s == nil {
 		return Faults{}, nil
 	}
+	if err := ValidateFaults(s); err != nil {
+		return Faults{}, err
+	}
 	declared := 0
 	for _, f := range s.Faults() {
-		if f.Site != faults.SiteDisk {
+		if f.Site != faults.SiteDisk || !targets(f, node) {
 			continue
-		}
-		if err := diskMechanism(f); err != nil {
-			return Faults{}, err
 		}
 		declared++
 	}
@@ -47,22 +55,22 @@ func ScheduleFaults(s *faults.Schedule, now func() time.Duration) (Faults, error
 	view := s.At(faults.SiteDisk)
 	return Faults{
 		LoseSync: func(string) bool {
-			_, ok := view.HitKind(now(), "fsync", faults.Drop)
+			_, ok := view.HitKindFrom(now(), "fsync", faults.Drop, node, "")
 			return ok
 		},
 		LoseDirSync: func(string) bool {
-			_, ok := view.HitKind(now(), "syncdir", faults.Drop)
+			_, ok := view.HitKindFrom(now(), "syncdir", faults.Drop, node, "")
 			return ok
 		},
 		NoSpace: func(string) bool {
-			_, ok := view.HitKind(now(), "write", faults.NoSpace)
+			_, ok := view.HitKindFrom(now(), "write", faults.NoSpace, node, "")
 			return ok
 		},
 		Tear: func(_ string, _ int64, n int) int {
 			if n <= 0 {
 				return n
 			}
-			if _, ok := view.HitKind(now(), "write", faults.Torn); !ok {
+			if _, ok := view.HitKindFrom(now(), "write", faults.Torn, node, ""); !ok {
 				return n
 			}
 			// A torn write loses its suffix: the first half takes effect, the rest never
@@ -70,6 +78,27 @@ func ScheduleFaults(s *faults.Schedule, now func() time.Duration) (Faults, error
 			return n / 2
 		},
 	}, nil
+}
+
+// targets reports whether f acts on node: an untargeted fault acts everywhere,
+// a targeted one only on its node.
+func targets(f faults.Fault, node string) bool { return f.Node == "" || f.Node == node }
+
+// ValidateFaults refuses a disk fault the VFS cannot realise, across every
+// target. It needs no mount, so a run fails before its world is built.
+func ValidateFaults(s *faults.Schedule) error {
+	if s == nil {
+		return nil
+	}
+	for _, f := range s.Faults() {
+		if f.Site != faults.SiteDisk {
+			continue
+		}
+		if err := diskMechanism(f); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // diskMechanism reports whether f is one of the disk shapes, with a key the site names.

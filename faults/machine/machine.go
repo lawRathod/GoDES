@@ -26,6 +26,33 @@ const maxSlots = seam.MaxFaultSlots
 
 type slot = seam.FaultSlot
 
+// Window is one machine-slot fault with the slot it occupies. It is what lets
+// the record report armed/reached/fired for a targeted fault from the runtime's
+// own per-window counters rather than a copy.
+type Window struct {
+	Fault faults.Fault
+	Slot  int
+}
+
+var installedWindows []Window
+
+// SlotSite reports whether a site is served by a runtime slot: a machine site
+// other than machine.io, which is an action of its own.
+func SlotSite(site faults.Site) bool { return machineSite(site) && site != faults.SiteIO }
+
+// WindowStats is one slot's engagement as the runtime counted it. The order is
+// declaration order, and only SlotSite faults are present.
+func WindowStats() []Window {
+	out := make([]Window, len(installedWindows))
+	copy(out, installedWindows)
+	return out
+}
+
+// ReachedFired reads one installed window's runtime counters.
+func (w Window) ReachedFired() (reached bool, fired uint64) {
+	return seam.FaultWindowStats(uint32(w.Slot))
+}
+
 // machineSite reports whether a site belongs to this plane at all.
 func machineSite(s faults.Site) bool {
 	switch s {
@@ -103,6 +130,7 @@ func Install(s *faults.Schedule) (bool, error) { return InstallWith(s, Options{}
 // InstallWith is Install with the machine plane's options: today, how a Delay waits.
 func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 	if s == nil {
+		installedWindows = nil
 		return seam.UninstallFaults(), nil
 	}
 	// The run's evidence names the schedule it ran under; a bench that declared its own is not a
@@ -122,13 +150,19 @@ func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 	declared := s.Faults()
 	var slots [maxSlots]slot
 	n := uint32(0)
+	installedWindows = installedWindows[:0]
 	for _, f := range declared {
 		if !machineSite(f.Site) || f.Site == faults.SiteIO {
 			continue // another plane's site, the I/O action's, or one only the bench can honour
 		}
 		kind, err := site(f)
 		if err != nil {
+			installedWindows = nil
 			return false, err
+		}
+		nodeHash := uint64(0)
+		if f.Node != "" {
+			nodeHash = faults.NodeHash(f.Node)
 		}
 		slots[n] = slot{
 			Kind:     kind,
@@ -136,10 +170,14 @@ func InstallWith(s *faults.Schedule, opts Options) (bool, error) {
 			EndMs:    uint64(f.End.Milliseconds()),
 			Scale:    slotMagnitude(f),
 			NameHash: faults.CoinName(f.Site, f.Kind, f.Key),
+			NodeHash: nodeHash,
 		}
+		installedWindows = append(installedWindows, Window{Fault: f, Slot: int(n)})
 		n++
 	}
 	if n == 0 && io == nil {
+		installedWindows = nil
+		seam.UninstallFaults()
 		return true, nil
 	}
 	if !seam.InstallFaults(&slots, n, s.Seed(), s.Actor(), faults.CoinFrom) {

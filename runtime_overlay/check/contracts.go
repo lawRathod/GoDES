@@ -344,6 +344,25 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractFaultTimerDrop"},
 	},
 	{
+		Recipe: "faulthooks/runtime/time.hook:20",
+		Behaviour: "time.Now reads the calling node's declared clock: a step moves only its wall reading, drift moves its " +
+			"wall and monotonic readings, and a node with no clock keeps the stock synctest reading.",
+		Tests: []string{"TestContractNodeClockOffset", "TestContractNodeClockStep", "TestContractNodeClockDriftPersists",
+			"TestContractNodeClockDriftTimers", "TestContractNodeClockWindowStats", "TestContractNodeClockAcrossProcesses"},
+	},
+	{
+		Recipe: "faulthooks/runtime/time.hook:30",
+		Behaviour: "A timer, ticker or sleep armed on a drifting node has its deadline and period stretched by that node's rate, " +
+			"so a 1s timer on a 2000 permille node fires after 500ms of shared time.",
+		Tests: []string{"TestContractNodeClockDriftTimers", "TestContractNodeClockTimerArms", "TestContractNodeClockTicker",
+			"TestContractNodeClockAcrossProcesses"},
+	},
+	{
+		Recipe:    "faulthooks/runtime/time.hook:32",
+		Behaviour: "Reset re-arms a timer by the resetting node's drift, not by the rate in force when the timer was created.",
+		Tests:     []string{"TestContractNodeClockTimerReset"},
+	},
+	{
 		Recipe:    "hooks/runtime/time_nofake.hook:14",
 		Behaviour: "nanotime reads the bubble clock, including runtime work on the system stack on behalf of a bubble goroutine.",
 		Tests:     []string{"TestContractBubbleTime"},

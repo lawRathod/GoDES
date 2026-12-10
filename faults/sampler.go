@@ -65,11 +65,23 @@ func (s *Schedule) observe(i int, active bool, now time.Duration) {
 }
 
 // match reports whether window i belongs to this site and its key selector admits key.
-func match(w *window, site Site, key string) bool {
+// A targeted window also needs the event's route: Node is the sender or the machine
+// goroutine's node, Peer is the link's destination. An empty route is "no node context",
+// so a targeted window never matches a caller that did not supply one.
+func match(w *window, site Site, key, from, to string) bool {
 	if w.fault.Site != site {
 		return false
 	}
-	return w.fault.Key == "" || w.fault.Key == key
+	if w.fault.Key != "" && w.fault.Key != key {
+		return false
+	}
+	if w.fault.Node != "" && w.fault.Node != from {
+		return false
+	}
+	if w.fault.Peer != "" && w.fault.Peer != to {
+		return false
+	}
+	return true
 }
 
 func (s Sampler) Active(now time.Duration) (Fault, bool) {
@@ -96,14 +108,30 @@ func (s Sampler) Active(now time.Duration) (Fault, bool) {
 }
 
 // Hit reports whether this event is taken by an event primitive, and which one.
-func (s Sampler) Hit(now time.Duration, key string) (Fault, bool) { return s.hit(now, key, "") }
+// It carries no route: a targeted window is skipped. The planes that know the
+// event's nodes call HitKindFrom.
+func (s Sampler) Hit(now time.Duration, key string) (Fault, bool) {
+	return s.hit(now, key, "", "", "")
+}
 
 func (s Sampler) HitKind(now time.Duration, key string, kind Kind) (Fault, bool) {
-	return s.hit(now, key, kind)
+	return s.hit(now, key, kind, "", "")
+}
+
+// HitFrom is Hit with the event's route: from is the sender or the calling
+// goroutine's node, to is a link's destination. A window with no target ignores
+// both, so an untargeted fault behaves exactly as before.
+func (s Sampler) HitFrom(now time.Duration, key, from, to string) (Fault, bool) {
+	return s.hit(now, key, "", from, to)
+}
+
+// HitKindFrom is HitKind with the event's route.
+func (s Sampler) HitKindFrom(now time.Duration, key string, kind Kind, from, to string) (Fault, bool) {
+	return s.hit(now, key, kind, from, to)
 }
 
 // hit is the shared body; kind == "" admits every event primitive.
-func (s Sampler) hit(now time.Duration, key string, kind Kind) (Fault, bool) {
+func (s Sampler) hit(now time.Duration, key string, kind Kind, from, to string) (Fault, bool) {
 	if s.sched == nil {
 		return Fault{}, false
 	}
@@ -118,7 +146,7 @@ func (s Sampler) hit(now time.Duration, key string, kind Kind) (Fault, bool) {
 	)
 	for i := range s.sched.wins {
 		w := &s.sched.wins[i]
-		if !match(w, s.site, key) || (kind != "" && w.fault.Kind != kind) {
+		if !match(w, s.site, key, from, to) || (kind != "" && w.fault.Kind != kind) {
 			continue
 		}
 		active := s.sched.decideAt(w, instant(now, w.fault.Draw))
@@ -143,7 +171,19 @@ func (s Sampler) hit(now time.Duration, key string, kind Kind) (Fault, bool) {
 }
 
 // Magnitude reports the magnitude this event carries: Delay scales, Skew offsets.
+// It carries no route, so a targeted window is skipped.
 func (s Sampler) Magnitude(now time.Duration, key string) (Mag, bool) {
+	return s.magnitude(now, key, "", "")
+}
+
+// MagnitudeFrom is Magnitude with the event's route. The disk, I/O and
+// transport planes use it so a fault declared for one node cannot act on
+// another.
+func (s Sampler) MagnitudeFrom(now time.Duration, key, from, to string) (Mag, bool) {
+	return s.magnitude(now, key, from, to)
+}
+
+func (s Sampler) magnitude(now time.Duration, key, from, to string) (Mag, bool) {
 	if s.sched == nil {
 		return Mag{}, false
 	}
@@ -154,7 +194,7 @@ func (s Sampler) Magnitude(now time.Duration, key string) (Mag, bool) {
 	found := false
 	for i := range s.sched.wins {
 		w := &s.sched.wins[i]
-		if !match(w, s.site, key) || !magnitude(w.fault.Kind) {
+		if !match(w, s.site, key, from, to) || !magnitude(w.fault.Kind) {
 			continue
 		}
 		active := s.sched.decideAt(w, instant(now, w.fault.Draw))

@@ -126,6 +126,19 @@ backwards: fix a violation rather than listing it.
   `torn` on `write` (the first half takes effect), and `enospc` on `write`. Profiles `lostfsync`,
   `tornwrite` and `enospc` declare the single-fault versions. They act only on a mounted disk, so a
   bench that declares one and never calls `Env.Mount` is refused.
+- A fault may name `Node` and, at a link site, `Peer`. The machine and disk planes judge the calling
+  goroutine's node, the transport judges the sender's, and an untargeted fault acts on every node.
+  Declare the names with `faults.NewFor(seed, t0, names, fs...)` (or `Bench.NodeNames`); a target the
+  run did not declare, or a `Peer` at a site with no destination, fails at schedule construction.
+  `record.json`'s `faults.targeted` has one armed/reached/fired row per targeted fault.
+- A node-targeted clock (`machine.clock` with `Node`) is a view on the shared bubble time, never a
+  second clock: `Skew` with `Offset` is a forward step at the window's start (a step at 0 is the
+  node's constant offset), and `Delay` with `Scale` is a drift window in permille (2000 is twice the
+  bubble's rate; below 1000 is slower). Drift changes the node's `time.Now` wall and monotonic
+  readings and stretches timers and tickers armed on that node by the rate in force at arming; a
+  step moves wall only, as `settimeofday` does on a real host. A drift window's accumulated offset
+  persists after it closes. `record.json`'s `clocks` states each node's offset, steps and drift (and
+  the monotonic rule) when at least one clock fault targets a node.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).
 

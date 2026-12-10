@@ -97,6 +97,16 @@ func (s Site) IsMachine() bool { return strings.HasPrefix(string(s), "machine.")
 // IsDisk reports whether this site is served by the VFS plane (the simulated disk).
 func (s Site) IsDisk() bool { return s == SiteDisk }
 
+// IsLink reports whether this site has two ends: a sender and a destination. Only a
+// link site may name a Peer.
+func (s Site) IsLink() bool {
+	switch s {
+	case SiteDial, SiteWrite, SiteAccept, SiteMessage:
+		return true
+	}
+	return false
+}
+
 // DrawMode says how often a fault decides. The two modes are genuinely different dynamics,
 // and the difference is the reason this field exists rather than being assumed.
 type DrawMode int
@@ -154,6 +164,18 @@ type Fault struct {
 	Kind Kind
 	Key  string
 
+	// Node names the simulated node this fault targets. Empty means the whole run,
+	// which is the behaviour every fault had before targeting existed. A machine
+	// site judges the calling goroutine's node; a transport site judges the
+	// sender's node and the transport's destination label. A targeted fault whose
+	// site cannot carry the target is refused at schedule construction, and so is
+	// a name the schedule's run did not declare.
+	Node string
+	// Peer names the destination node for a link site (dial, write, accept,
+	// message). Empty means every destination. Peer is refused at a non-link
+	// site, because only a link has two ends.
+	Peer string
+
 	Start  time.Duration
 	End    time.Duration
 	Anchor string
@@ -185,6 +207,60 @@ type Mag struct {
 	Jitter time.Duration
 }
 
+// NodeHash is the stable 64-bit name hash the machine plane hands the runtime.
+// The runtime has only a node index, so the seam binds each index's name hash
+// once, and a window compares that hash instead of a string. FNV-1a is small
+// and needs no table; the arithmetic is pinned by a contract because both sides
+// compute it.
+func NodeHash(name string) uint64 {
+	const (
+		offset = uint64(0xcbf29ce484222325)
+		prime  = uint64(0x100000001b3)
+	)
+	h := offset
+	for i := 0; i < len(name); i++ {
+		h = (h ^ uint64(name[i])) * prime
+	}
+	return h
+}
+
+// ClockStep is one forward jump of a node's wall clock: at At, the reading
+// advances by Offset. A step at 0 is a constant offset for the whole run.
+type ClockStep struct {
+	At     time.Duration
+	Offset time.Duration
+}
+
+// ClockDrift is one window in which a node's clock runs at Scale permille of
+// the bubble's rate. End == 0 is open-ended. A drifting node's wall clock and
+// its monotonic reading both follow the rate; its timers armed in the window
+// are stretched by the same factor.
+type ClockDrift struct {
+	Start time.Duration
+	End   time.Duration
+	Scale uint64
+}
+
+// NodeClock is the declared clock of one node: the steps its wall clock takes
+// and the windows in which it drifts. The zero value is the shared clock.
+type NodeClock struct {
+	Node  string
+	Steps []ClockStep
+	Drift []ClockDrift
+}
+
+// InitialOffset is the constant wall-clock offset the node starts with: every
+// step declared at instant 0, added together.
+func (c NodeClock) InitialOffset() time.Duration {
+	var out time.Duration
+	for _, s := range c.Steps {
+		if s.At == 0 {
+			out += s.Offset
+		}
+	}
+	return out
+}
+
 // Coverage is one declared fault's engagement record — the armed-versus-engaged distinction kept explicit,
 // because a fault that was armed and never reached is not the same as one that bit.
 type Coverage struct {
@@ -211,6 +287,16 @@ var (
 	ErrBadOffset   = errors.New("faults: Offset is Skew only, and forward (>= 0)")
 	ErrBadJitter   = errors.New("faults: Jitter is Delay only, and forward (>= 0)")
 	ErrBadDraw     = errors.New("faults: unknown Draw mode")
+	// ErrUnknownNode is a fault that names a node the run did not declare. The
+	// schedule's caller supplies the declared names, so the refusal happens when
+	// the fault is armed rather than when the targeted goroutine first runs.
+	ErrUnknownNode = errors.New("faults: fault targets a node the run did not declare")
+	// ErrBadPeer is a Peer on a site that has no destination.
+	ErrBadPeer = errors.New("faults: Peer is a link site's destination node")
+	// ErrBadClockTarget is a clock fault whose shape the per-node clock model
+	// cannot express: a drawing or counted clock fault, an anchored one, or a
+	// drift window that overlaps another on the same node.
+	ErrBadClockTarget = errors.New("faults: targeted clock fault is not a well-formed offset, step or drift")
 )
 
 // Validate reports whether f is a well-formed fault. It is the fail-closed rule set, callable
@@ -221,6 +307,9 @@ func (f Fault) Validate() error {
 	}
 	if !knownKind(f.Kind) {
 		return fmt.Errorf("%w: %q (want one of %s)", ErrUnknownKind, f.Kind, Kinds())
+	}
+	if f.Peer != "" && !f.Site.IsLink() {
+		return fmt.Errorf("%w: %s at %s has no destination", ErrBadPeer, f.Kind, f.Site)
 	}
 	if f.Start < 0 || f.End < 0 || (f.End != 0 && f.End <= f.Start) {
 		return fmt.Errorf("%w: got Start=%v End=%v", ErrBadWindow, f.Start, f.End)
@@ -242,8 +331,10 @@ func (f Fault) Validate() error {
 				"use 1000 to apply to every event", ErrBadRate, f.Kind)
 		}
 		// Scale 0 means identity (1000), which is allowed but pointless; a Scale on an
-		// event primitive is a mistake worth refusing.
-		if f.Site == SiteClock && f.Scale != 0 && f.Scale < 1000 {
+		// event primitive is a mistake worth refusing. A node's own clock may run
+		// slow: only the shared bubble clock cannot, because the runner loop spins
+		// without progress when it does.
+		if f.Site == SiteClock && f.Node == "" && f.Scale != 0 && f.Scale < 1000 {
 			return fmt.Errorf("%w: clock Scale %d would slow the clock; only speed-up is "+
 				"expressible because the runner loop spins without progress", ErrBadScale, f.Scale)
 		}
@@ -268,6 +359,45 @@ func (f Fault) Validate() error {
 	if f.Draw != DrawEvent && f.Draw != DrawQuantum {
 		return fmt.Errorf("%w: got %s", ErrBadDraw, f.Draw)
 	}
+	if f.Site == SiteClock && f.Node != "" {
+		if err := validateTargetedClock(f); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateTargetedClock refuses a clock fault whose shape the per-node clock
+// cannot express. A targeted clock is a declarative transform: a Delay is the
+// node's rate over its window, a Skew is one forward jump at the window's
+// start. Neither draws, counts or anchors, because the reading at an instant
+// is a pure function of the declaration and the bubble's time.
+func validateTargetedClock(f Fault) error {
+	if f.Rate != 1000 || f.Count != 0 || f.Draw != DrawEvent || f.Anchor != "" || f.Jitter != 0 {
+		return fmt.Errorf("%w: %s at %s on node %q must be an always-on, unanchored window "+
+			"(Rate 1000, Count 0, DrawEvent, no Jitter): got rate=%d count=%d draw=%v anchor=%q jitter=%v",
+			ErrBadClockTarget, f.Kind, f.Site, f.Node, f.Rate, f.Count, f.Draw, f.Anchor, f.Jitter)
+	}
+	switch f.Kind {
+	case Delay:
+		if f.Scale == 0 || f.Scale == 1000 {
+			return fmt.Errorf("%w: node %q's drift Scale=%d changes no rate; declare a permille "+
+				"other than 0 or 1000", ErrBadClockTarget, f.Node, f.Scale)
+		}
+		if f.Offset != 0 {
+			return fmt.Errorf("%w: node %q's drift carries Offset=%v; an offset is a Skew step",
+				ErrBadClockTarget, f.Node, f.Offset)
+		}
+	case Skew:
+		if f.Offset <= 0 {
+			return fmt.Errorf("%w: node %q's step Offset=%v is no jump; a step is forward only",
+				ErrBadClockTarget, f.Node, f.Offset)
+		}
+		if f.Scale != 0 {
+			return fmt.Errorf("%w: node %q's step carries Scale=%d; a step is an Offset",
+				ErrBadClockTarget, f.Node, f.Scale)
+		}
+	}
 	return nil
 }
 
@@ -279,6 +409,12 @@ func Describe(fs []Fault) []string {
 		fmt.Fprintf(&d, "%s/%s", f.Site, f.Kind)
 		if f.Key != "" {
 			fmt.Fprintf(&d, "(key=%s)", f.Key)
+		}
+		if f.Node != "" {
+			fmt.Fprintf(&d, " node=%s", f.Node)
+		}
+		if f.Peer != "" {
+			fmt.Fprintf(&d, " peer=%s", f.Peer)
 		}
 		if f.Rate != 0 {
 			fmt.Fprintf(&d, " rate=%.1f%%", float64(f.Rate)/10)
@@ -318,6 +454,15 @@ func Selftest() error {
 		{Site: SiteTimer, Kind: Delay, Scale: 500, Rate: 1000},
 		{Site: SiteClock, Kind: Delay, Scale: 2000, Rate: 1000},
 		{Site: SiteClock, Kind: Skew, Offset: 250 * time.Millisecond, Rate: 1000},
+		// Node-targeted forms: a step at 0 is a constant offset, a later step is a
+		// jump, a scale is a drift (slow is allowed on one node), and a link may
+		// name both ends.
+		{Site: SiteClock, Kind: Skew, Node: "n1", Offset: 250 * time.Millisecond, Rate: 1000},
+		{Site: SiteClock, Kind: Skew, Node: "n1", Offset: 250 * time.Millisecond, Rate: 1000, Start: time.Second},
+		{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 2000, Rate: 1000},
+		{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 500, Rate: 1000},
+		{Site: SiteWrite, Kind: Drop, Node: "n1", Peer: "n2", Rate: 1000},
+		{Site: SiteWrite, Kind: Drop, Peer: "n2", Rate: 1000},
 		{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5 * time.Millisecond},  // absolute added latency
 		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond}, // a spread, drawn per event
 		{Site: SiteWrite, Kind: Drop, Rate: 50},
@@ -356,6 +501,12 @@ func Selftest() error {
 		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Jitter: 5 * time.Millisecond}, ErrBadJitter}, // only a Delay spreads
 		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: -time.Millisecond}, ErrBadJitter},   // forward only
 		{Fault{Site: SiteWrite, Kind: Drop, Draw: DrawMode(7)}, ErrBadDraw},
+		{Fault{Site: SiteTimer, Kind: Delay, Peer: "n2", Scale: 500, Rate: 1000}, ErrBadPeer}, // a timer has no destination
+		{Fault{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 2000, Rate: 500}, ErrBadClockTarget},
+		{Fault{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 1000, Rate: 1000}, ErrBadClockTarget},
+		{Fault{Site: SiteClock, Kind: Skew, Node: "n1", Rate: 1000}, ErrBadClockTarget},
+		{Fault{Site: SiteClock, Kind: Skew, Node: "n1", Offset: 5 * time.Millisecond, Scale: 2000, Rate: 1000}, ErrBadClockTarget},
+		{Fault{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 2000, Rate: 1000, Anchor: "x"}, ErrBadClockTarget},
 	}
 	var failures []string
 	for i, f := range valid {

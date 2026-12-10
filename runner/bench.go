@@ -204,6 +204,14 @@ type Bench[S any] struct {
 	OneBubblePerProcess bool
 	Determinism         bool
 
+	// NodeFaults are declared on top of the profile's faults. They may name a
+	// node; NodeNames is the set of names a target may use, because the runner
+	// installs the schedule before the bench's Build declares its nodes. A fault
+	// that names an undeclared node fails here, not when the target goroutine
+	// first runs.
+	NodeFaults []faults.Fault
+	NodeNames  []string
+
 	// Build is the ONE way this system comes up, inside the runner's bubble.
 	Build func(t *testing.T, e Env) (S, error)
 	// Drive is the ONE way the system is asked to do something: the bench's own verbs, called once
@@ -314,7 +322,7 @@ func listArms[S any](t *testing.T, b Bench[S]) {
 	if seeds := seedsOf(b); len(seeds) > 0 {
 		runSeed = seeds[0]
 	}
-	sched, err := scheduleFor(runSeed, profile)
+	sched, err := scheduleFor(runSeed, profile, b.NodeFaults, b.NodeNames)
 	if err != nil {
 		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
 	}
@@ -413,7 +421,7 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 	if err != nil {
 		t.Fatalf("runner: %s: %v", b.Name, err)
 	}
-	sched, err := scheduleFor(runSeed, profile)
+	sched, err := scheduleFor(runSeed, profile, b.NodeFaults, b.NodeNames)
 	if err != nil {
 		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
 	}
@@ -655,7 +663,7 @@ func applyOverrides(fs []faults.Fault) ([]faults.Fault, error) {
 	return fs, nil
 }
 
-func scheduleFor(runSeed int64, name string) (*faults.Schedule, error) {
+func scheduleFor(runSeed int64, name string, extra []faults.Fault, nodes []string) (*faults.Schedule, error) {
 	profile, only, err := splitProfile(name)
 	if err != nil {
 		return nil, err
@@ -671,6 +679,7 @@ func scheduleFor(runSeed int64, name string) (*faults.Schedule, error) {
 		// One fault, armed alone: the narrowing the sweep's firings are for.
 		fs = fs[only : only+1]
 	}
+	fs = append(fs, extra...)
 	fs, err = applyOverrides(fs)
 	if err != nil {
 		return nil, err
@@ -678,7 +687,7 @@ func scheduleFor(runSeed int64, name string) (*faults.Schedule, error) {
 	if len(fs) == 0 {
 		return nil, nil
 	}
-	s, err := faults.New(uint64(runSeed), 0, fs...)
+	s, err := faults.NewFor(uint64(runSeed), 0, nodes, fs...)
 	if err != nil {
 		return nil, err
 	}
@@ -1154,6 +1163,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 
 		Pinned: PinNames(),
 	}
+	r.Clocks = clockRecords(sched)
 	if b.World != nil {
 		w := b.World(seed)
 		r.World = w
