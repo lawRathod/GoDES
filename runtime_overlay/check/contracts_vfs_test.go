@@ -127,6 +127,10 @@ func readMount(t *testing.T, m *vfs.Mount, rel string) []byte {
 func TestContractVFSOpen(t *testing.T) {
 	declareContract(t, "hooks/os/file.hook:13")
 	hostDir := t.TempDir()
+	hostPath := filepath.Join(hostDir, "data")
+	if err := os.WriteFile(hostPath, []byte("host sentinel"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		pa := filepath.Join(w.a.Dir(), "data")
 		mustOK(t, os.WriteFile(pa, []byte("secret-a"), 0o600))
@@ -161,6 +165,9 @@ func TestContractVFSOpen(t *testing.T) {
 		})
 		if len(regular) != 0 {
 			t.Fatalf("regular host files under the disk: %v; a mounted write must not be a host file", regular)
+		}
+		if got, err := os.ReadFile(hostPath); err != nil || string(got) != "host sentinel" {
+			t.Fatalf("host file outside the scratch tree = %q, %v; a mounted write reached it", got, err)
 		}
 
 		before := w.ip.BypassTotal()
