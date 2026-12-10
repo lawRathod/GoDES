@@ -354,7 +354,7 @@ var recipeInventory = []recipeContract{
 		Recipe: "faulthooks/runtime/time.hook:30",
 		Behaviour: "A timer, ticker or sleep armed on a drifting node has its deadline and period stretched by that node's rate, " +
 			"so a 1s timer on a 2000 permille node fires after 500ms of shared time.",
-		Tests: []string{"TestContractNodeClockDriftTimers", "TestContractNodeClockTimerArms",
+		Tests: []string{"TestContractNodeClockDriftTimers", "TestContractNodeClockTimerArms", "TestContractNodeClockTicker",
 			"TestContractNodeClockAcrossProcesses"},
 	},
 	{

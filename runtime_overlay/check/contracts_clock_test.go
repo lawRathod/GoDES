@@ -204,6 +204,42 @@ func TestContractNodeClockTimerArms(t *testing.T) {
 	})
 }
 
+// TestContractNodeClockTicker: a ticker's period follows the node's rate too,
+// so a 1s ticker on a 2000 permille node ticks at 500ms and 1000ms of shared
+// time, not only at its first deadline.
+func TestContractNodeClockTicker(t *testing.T) {
+	declareContract(t, "faulthooks/runtime/time.hook:30")
+	installClockSchedule(t, 0, faults.Fault{
+		Site: faults.SiteClock, Kind: faults.Delay, Node: "n1",
+		Scale: 2000, Rate: 1000,
+	})
+
+	synctest.Test(t, func(t *testing.T) {
+		base := time.Now().UnixNano()
+		var ticker *time.Ticker
+		first, second := make(chan time.Duration, 1), make(chan time.Duration, 1)
+		go func() {
+			prev := dstNodeSet(1)
+			ticker = time.NewTicker(time.Second)
+			dstNodeSet(prev)
+			<-ticker.C
+			first <- time.Duration(time.Now().UnixNano() - base)
+			<-ticker.C
+			second <- time.Duration(time.Now().UnixNano() - base)
+			ticker.Stop()
+		}()
+		// The goroutine records the first tick after it receives it, so wait for
+		// both reports and compare the instants it observed.
+		gotFirst, gotSecond := <-first, <-second
+		if gotFirst != 500*time.Millisecond {
+			t.Fatalf("a drifting node's first 1s tick arrived at %v, want 500ms", gotFirst)
+		}
+		if gotSecond != time.Second {
+			t.Fatalf("a drifting node's second 1s tick arrived at %v, want 1s", gotSecond)
+		}
+	})
+}
+
 // TestContractNodeClockTimerReset: Reset arms by the resetting node's drift, so
 // a timer first made an hour out fires 500ms after Reset(1s) on a 2000 permille
 // node.

@@ -97,6 +97,10 @@ func dstFaultNodeNameSet(index uint32, name string) {
 	if index >= dstFaultNodeCap {
 		return
 	}
+	if name == "" {
+		dstFaultNodeHashes[index] = 0
+		return
+	}
 	dstFaultNodeHashes[index] = dstFaultNameHash(name)
 }
 

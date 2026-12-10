@@ -307,6 +307,11 @@ func ResetNodes() {
 	for i := range len(nodeTable.names) + 1 {
 		installNodePriority(uint32(i), 0)
 	}
+	// Clear the runtime's node-name bindings too: an index this run does not
+	// reuse must not answer with the previous run's target hash.
+	for i := 1; i <= len(nodeTable.names); i++ {
+		installFaultNodeName(uint32(i), "")
+	}
 	nodeTable.priority = nil
 	nodeTable.names = nil
 	nodeTable.index = map[string]uint32{}
