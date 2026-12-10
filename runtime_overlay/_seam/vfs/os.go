@@ -24,6 +24,9 @@ const (
 //go:linkname dstVFSPath runtime.dstVFSPath
 func dstVFSPath(op uint32, name, name2 string, flag int, perm uint32, a int64) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error)
 
+//go:linkname dstVFSProcDirNames runtime.dstVFSProcDirNames
+func dstVFSProcDirNames(fd int) ([]string, bool)
+
 // dstVFSOpenFile is OpenFile's routed branch: the handler opens the file on the node's mount and
 // returns a descriptor on its kernel object, which becomes an ordinary *File named as the caller
 // named it.

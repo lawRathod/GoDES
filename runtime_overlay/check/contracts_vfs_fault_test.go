@@ -57,7 +57,7 @@ func coverageOfOne(t *testing.T, s *faults.Schedule, fired uint64) {
 // a file synced before the fault survives the crash, the faulted file's data does not, and a
 // file synced after the fault (its count spent) survives too.
 func TestContractVFSDroppedFsync(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		control := w.durable(t, "control", "control")
 		s := setDiskFaults(t, w, faults.Fault{Site: faults.SiteDisk, Kind: faults.Drop, Key: "fsync", Rate: 1000, Count: 1})
@@ -88,7 +88,7 @@ func TestContractVFSDroppedFsync(t *testing.T) {
 // TestContractVFSTornWrite proves a torn write reports the full count and leaves exactly the
 // prefix: an fsync after it commits the prefix, and a crash keeps that prefix and only it.
 func TestContractVFSTornWrite(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		s := setDiskFaults(t, w, faults.Fault{Site: faults.SiteDisk, Kind: faults.Torn, Key: "write", Rate: 1000, Count: 1})
 		p := filepath.Join(w.a.Dir(), "torn")
@@ -116,7 +116,7 @@ func TestContractVFSTornWrite(t *testing.T) {
 // TestContractVFSENOSPC proves ENOSPC reaches an ordinary os.File.Write caller, writes nothing,
 // and leaves the disk usable afterwards.
 func TestContractVFSENOSPC(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		s := setDiskFaults(t, w, faults.Fault{Site: faults.SiteDisk, Kind: faults.NoSpace, Key: "write", Rate: 1000, Count: 1})
 		p := filepath.Join(w.a.Dir(), "full")
@@ -153,7 +153,7 @@ func TestContractVFSENOSPC(t *testing.T) {
 // three kinds: each is declared once, each is reached by its own operation, and each fires once.
 // The first write is refused (enospc), the second is torn, and the sync is dropped.
 func TestContractVFSDiskFaultAccount(t *testing.T) {
-	declareContract(t, "hooks/os/file.hook:13", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
+	declareContract(t, "hooks/os/file.hook:16", "hooks/internal/poll/fd_unix.hook:13", "hooks/syscall/zsyscall_linux_amd64.hook:50")
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
 		s, err := faults.New(1, 0,
 			faults.Fault{Site: faults.SiteDisk, Kind: faults.NoSpace, Key: "write", Rate: 1000, Count: 1},

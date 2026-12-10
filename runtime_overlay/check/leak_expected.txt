@@ -8,6 +8,6 @@ num_cpu virtualised
 time_local virtualised
 environ virtualised
 file_mtime virtualised
-proc_self leak owned by Phase 4 (virtual file I/O)
-x_sys_unix_direct leak module code, not GOROOT; owner phase TBD
+proc_self virtualised
+x_sys_unix_direct virtualised
 map_hash_seed virtualised

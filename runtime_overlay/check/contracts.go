@@ -493,17 +493,32 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSyscallEnvClear"},
 	},
 	{
-		Recipe:    "hooks/os/file.hook:13",
+		Recipe:    "hooks/os/file.hook:16",
 		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing"},
 	},
 	{
-		Recipe:    "hooks/os/file.hook:17",
+		Recipe:    "hooks/os/file.hook:20",
 		Behaviour: "Mkdir (and MkdirAll and MkdirTemp through it) creates the directory on the node's mount, durable once its parent is fsynced.",
 		Tests:     []string{"TestContractVFSMkdir", "TestContractVFSDirSync"},
 	},
 	{
-		Recipe:    "hooks/os/file.hook:24",
+		Recipe:    "hooks/os/file.hook:34",
+		Behaviour: "os.ReadDir routes through the interposer's open, so /proc/self/fd is the node's synthetic descriptor listing and a mount directory is read from its mirror.",
+		Tests:     []string{"TestContractProcFDListing"},
+	},
+	{
+		Recipe:    "hooks/os/dir.hook:10",
+		Behaviour: "Readdirnames on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names from memory, without host getdents.",
+		Tests:     []string{"TestContractProcFDListing"},
+	},
+	{
+		Recipe:    "hooks/os/dir.hook:25",
+		Behaviour: "ReadDir on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names as directory entries from memory, without host getdents.",
+		Tests:     []string{"TestContractProcFDListing"},
+	},
+	{
+		Recipe:    "hooks/os/file.hook:27",
 		Behaviour: "Rename moves a file or directory on the node's mount, durable once both parents are fsynced.",
 		Tests:     []string{"TestContractVFSRename"},
 	},
@@ -525,12 +540,12 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/os/stat.hook:5",
 		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode"},
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity"},
 	},
 	{
 		Recipe:    "hooks/os/stat.hook:9",
 		Behaviour: "Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses"},
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractProcSelfIdentity"},
 	},
 	{
 		Recipe:    "hooks/internal/poll/fd_posix.hook:4",
@@ -566,6 +581,71 @@ var recipeInventory = []recipeContract{
 		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:50",
 		Behaviour: "Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced; a lost-fsync fault returns success without committing.",
 		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
+	},
+	{
+		Recipe:    "hooks/runtime/vgetrandom_linux.hook:10",
+		Behaviour: "Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed.",
+		Tests:     []string{"TestContractXSysGetrandom"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10",
+		Behaviour: "unix.Getegid calls package syscall's virtualised Getegid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21",
+		Behaviour: "unix.Geteuid calls package syscall's virtualised Geteuid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32",
+		Behaviour: "unix.Getgid calls package syscall's virtualised Getgid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43",
+		Behaviour: "unix.Getuid calls package syscall's virtualised Getuid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11",
+		Behaviour: "unix.Getpid calls package syscall's virtualised Getpid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22",
+		Behaviour: "unix.Getppid calls package syscall's virtualised Getppid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33",
+		Behaviour: "unix.Gettid calls package syscall's virtualised Gettid instead of x/sys's RawSyscallNoError assembly bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:44",
+		Behaviour: "unix.Getresuid reaches Syscall(SYS_GETRESUID), whose GOROOT funnel writes the node's real/effective/saved user ids, instead of the RawSyscallNoError bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55",
+		Behaviour: "unix.Getresgid reaches Syscall(SYS_GETRESGID), whose GOROOT funnel writes the node's real/effective/saved group ids, instead of the RawSyscallNoError bypass.",
+		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11",
+		Behaviour: "unix.Gettimeofday calls dstGettimeofday, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol.",
+		Tests:     []string{"TestContractXSysClock"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24",
+		Behaviour: "unix.Time calls dstTime, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol.",
+		Tests:     []string{"TestContractXSysClock"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/syscall_linux.hook:8",
+		Behaviour: "Declares dstGettimeofday and dstTime, the funnel-routed helpers the amd64 clock wrappers call; omitting it makes them undefined.",
+		BuildOnly: true,
 	},
 }
 

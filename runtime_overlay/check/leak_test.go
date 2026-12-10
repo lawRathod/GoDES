@@ -82,8 +82,8 @@ var scoreboardSources = []scoreboardSource{
 	{name: "time_local"},
 	{name: "environ"},
 	{name: "file_mtime"},
-	{name: "proc_self", reason: "owned by Phase 4 (virtual file I/O)"},
-	{name: "x_sys_unix_direct", reason: "module code, not GOROOT; owner phase TBD"},
+	{name: "proc_self"},
+	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
 }
 
@@ -91,12 +91,13 @@ var scoreboardSources = []scoreboardSource{
 // node. They are compared across the three child processes for one node.
 var scoreboardPerNodeKeys = []string{
 	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random", "mtime",
+	"procpid", "xpid", "xuid", "xtime", "xrandom",
 }
 
 // scoreboardNodeKeys must differ between the two nodes: the plan declares
 // hostname, pid, uname's nodename, the environment and getrandom per node. Each node writes its
 // file an hour later than the one before, so its mount's mtime differs too.
-var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime"}
+var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime", "procpid", "xpid", "xrandom"}
 
 // scoreboardProcess is one child process's report.
 type scoreboardProcess struct {
@@ -377,22 +378,37 @@ func TestChildLeakScoreboard(t *testing.T) {
 			}
 		}
 
-		// The remaining leak rows are probed once, inside the same bubble. They are
-		// expected to fail today and are fenced with a reason in the table.
-		insidePid, err := procPid()
-		if err != nil {
-			t.Fatalf("/proc/self in bubble: %v", err)
+		// /proc/self and x/sys are probed per node in the same bubble. Their
+		// values join the NODE line, so the cross-process drift and per-node
+		// separation checks cover them like every other virtualised source.
+		procPids := make([]int, 0, len(scoreboardNodes))
+		for _, n := range scoreboardNodes {
+			dstNodeSet(n.index)
+			pid, err := procPid()
+			if err != nil {
+				t.Fatalf("/proc/self on node %s in bubble: %v", n.name, err)
+			}
+			procPids = append(procPids, pid)
 		}
-		procLeaks := insidePid == host.procPid
+		procLeaks := procPids[0] == host.procPid || procPids[1] == host.procPid || procPids[0] == procPids[1]
 
-		xpid, xuid, xpidHost, xtimeDelta, xrandRepeat := xsysProbe(t)
-		xsysLeaks := xpid == host.pid || xuid != scoreboardProbeUID ||
-			xtimeDelta > 30*time.Minute || !xrandRepeat
+		xsys := make([]xsysValues, 0, len(scoreboardNodes))
+		for _, n := range scoreboardNodes {
+			xsys = append(xsys, xsysProbe(t, n))
+		}
+		xsysLeaks := xsys[0].pid == host.pid || xsys[1].pid == host.pid ||
+			xsys[0].pid == xsys[1].pid || bytes.Equal(xsys[0].random, xsys[1].random)
+		for _, x := range xsys {
+			if x.uid != scoreboardProbeUID || x.timeDelta > 30*time.Minute || !x.repeat {
+				xsysLeaks = true
+			}
+		}
 
 		for i, n := range scoreboardNodes {
-			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d\n",
+			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d procpid=%d xpid=%d xuid=%d xtime=%d xrandom=%x\n",
 				n.index, hostnames[i], pids[i], uids[i], gids[i], ncpus[i], zones[i], offsets[i],
-				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i], mtimes[i].UnixNano())
+				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i], mtimes[i].UnixNano(),
+				procPids[i], xsys[i].pid, xsys[i].uid, xsys[i].timeDelta, xsys[i].random)
 		}
 
 		results := map[string]string{
@@ -414,8 +430,10 @@ func TestChildLeakScoreboard(t *testing.T) {
 				fmt.Fprintf(&out, "VERDICT %s %s\n", src.name, v)
 			}
 		}
-		fmt.Fprintf(&out, "XSYS pid=%d host_pid=%d uid=%d want_uid=%d time_delta=%s random_repeat=%v\n",
-			xpid, xpidHost, xuid, scoreboardProbeUID, xtimeDelta, xrandRepeat)
+		for i, x := range xsys {
+			fmt.Fprintf(&out, "XSYS node=%d pid=%d host_pid=%d uid=%d want_uid=%d time_delta=%s random_repeat=%v\n",
+				scoreboardNodes[i].index, x.pid, host.pid, x.uid, scoreboardProbeUID, x.timeDelta, x.repeat)
+		}
 	})
 
 	// Map hash seed: process-wide, so it is compared across children rather
@@ -444,23 +462,33 @@ func mustHostname(t *testing.T) string {
 	return name
 }
 
+// xsysValues is one node's direct x/sys report. The pid, uid, clock and random
+// values are the ones the scoreboard compares across processes and nodes.
+type xsysValues struct {
+	pid       int
+	uid       int
+	timeDelta time.Duration
+	random    []byte
+	repeat    bool
+}
+
 // xsysProbe exercises the golang.org/x/sys/unix entry points that do not go
 // through package syscall: RawSyscallNoError wrappers (Getpid, Getuid), the
 // assembly gettimeofday, and the vDSO getrandom. It reports the raw values and
-// leaves the verdict to the caller.
-func xsysProbe(t *testing.T) (pid, uid, hostPid int, timeDelta time.Duration, randomRepeat bool) {
+// leaves the verdict to the caller. The uid override proves the wrapper reads
+// the node table even on a host whose uid is the default 1000 (as CI's may be).
+func xsysProbe(t *testing.T, n scoreboardNode) xsysValues {
 	t.Helper()
-	dstNodeSet(scoreboardNodeA)
-	dstNodeValues(scoreboardNodeA, 0, 0, 0, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID)
-	defer dstNodeValues(scoreboardNodeA, 0, 0, 0, 0, 0, 0, 0)
-	hostPid = os.Getpid()
-	pid = unix.Getpid()
-	uid = unix.Getuid()
+	prev := dstNodeSet(n.index)
+	defer dstNodeSet(prev)
+	dstNodeValues(n.index, 0, 0, 0, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID, scoreboardProbeUID)
+	defer dstNodeValues(n.index, 0, 0, 0, 0, 0, 0, 0)
+	v := xsysValues{pid: unix.Getpid(), uid: unix.Getuid()}
 	var tv unix.Timeval
 	if err := unix.Gettimeofday(&tv); err != nil {
 		t.Fatalf("unix.Gettimeofday: %v", err)
 	}
-	timeDelta = time.Unix(tv.Sec, int64(tv.Usec)*1000).Sub(time.Now())
+	v.timeDelta = time.Unix(tv.Sec, int64(tv.Usec)*1000).Sub(time.Now())
 	dstSetSeed(42)
 	a := make([]byte, 16)
 	if _, err := unix.Getrandom(a, 0); err != nil {
@@ -471,7 +499,9 @@ func xsysProbe(t *testing.T) (pid, uid, hostPid int, timeDelta time.Duration, ra
 	if _, err := unix.Getrandom(b, 0); err != nil {
 		t.Fatalf("unix.Getrandom: %v", err)
 	}
-	return pid, uid, hostPid, timeDelta, bytes.Equal(a, b)
+	v.random = a
+	v.repeat = bytes.Equal(a, b)
+	return v
 }
 
 // TestLeakScoreboard reports, for each host source, whether the overlay

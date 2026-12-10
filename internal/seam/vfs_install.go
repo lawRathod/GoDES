@@ -13,10 +13,20 @@ func dstVFSRegister(fn VFSHandler)
 //go:linkname dstVFSFdMark runtime.dstVFSFdMark
 func dstVFSFdMark(fd int, on bool) bool
 
+//go:linkname dstVFSProcDirRegister runtime.dstVFSProcDirRegister
+func dstVFSProcDirRegister(fn VFSProcDirHandler)
+
 // RegisterVFS installs fn as the runtime's file-operation handler; nil removes it and forgets
 // every marked descriptor. It reports false in a build with no vfs seam.
 func RegisterVFS(fn VFSHandler) bool {
 	dstVFSRegister(fn)
+	return true
+}
+
+// RegisterVFSProcDir installs fn as the listing reader for a synthetic /proc directory
+// descriptor. It reports false in a build with no vfs seam.
+func RegisterVFSProcDir(fn VFSProcDirHandler) bool {
+	dstVFSProcDirRegister(fn)
 	return true
 }
 

@@ -18,6 +18,7 @@ const dstVFSMaxFD = 1 << 16
 
 var (
 	dstVFSHandler func(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error)
+	dstVFSProcDir func(fd int) ([]string, bool)
 	dstVFSMarks   [dstVFSMaxFD]uint8
 )
 
@@ -28,10 +29,30 @@ var (
 func dstVFSRegister(fn func(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (int, int64, uint32, int64, uint64, bool, error)) {
 	dstVFSHandler = fn
 	if fn == nil {
+		dstVFSProcDir = nil
 		for i := range dstVFSMarks {
 			dstVFSMarks[i] = 0
 		}
 	}
+}
+
+// dstVFSProcDirRegister installs the listing reader for a marked synthetic /proc directory.
+//
+//go:linkname dstVFSProcDirRegister
+func dstVFSProcDirRegister(fn func(fd int) ([]string, bool)) {
+	dstVFSProcDir = fn
+}
+
+// dstVFSProcDirNames returns the entries of a marked synthetic /proc directory. A descriptor
+// that is not one of the handler's directory descriptors reports false and takes the stock path.
+//
+//go:linkname dstVFSProcDirNames
+func dstVFSProcDirNames(fd int) ([]string, bool) {
+	fn := dstVFSProcDir
+	if fn == nil || !dstInBubble() {
+		return nil, false
+	}
+	return fn(fd)
 }
 
 // dstVFSFdMark marks fd as routed, or clears the mark. It reports false for a descriptor past

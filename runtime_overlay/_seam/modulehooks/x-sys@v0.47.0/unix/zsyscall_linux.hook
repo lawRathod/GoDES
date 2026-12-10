@@ -1,0 +1,64 @@
+# x/sys/unix/zsyscall_linux.go
+#
+# The three RawSyscallNoError identity wrappers in the shared linux file. Like
+# the amd64 file, they bypass package syscall's funnel; the package-level
+# wrapper is the virtualised entry point.
+#
+# getresuid and getresgid are the same bypass with pointer results. They call
+# Syscall (x/sys's assembly jumps to package syscall's patched RawSyscall6),
+# and the GOROOT funnel writes the node's real/effective/saved ids.
+
+@@ replace <<<
+func Getpid() (pid int) {
+	r0, _ := RawSyscallNoError(SYS_GETPID, 0, 0, 0)
+	pid = int(r0)
+	return
+}
+>>>
+func Getpid() (pid int) {
+	return syscall.Getpid()
+}
+
+@@ replace <<<
+func Getppid() (ppid int) {
+	r0, _ := RawSyscallNoError(SYS_GETPPID, 0, 0, 0)
+	ppid = int(r0)
+	return
+}
+>>>
+func Getppid() (ppid int) {
+	return syscall.Getppid()
+}
+
+@@ replace <<<
+func Gettid() (tid int) {
+	r0, _ := RawSyscallNoError(SYS_GETTID, 0, 0, 0)
+	tid = int(r0)
+	return
+}
+>>>
+func Gettid() (tid int) {
+	return syscall.Gettid()
+}
+
+@@ replace <<<
+func getresuid(ruid *_C_int, euid *_C_int, suid *_C_int) {
+	RawSyscallNoError(SYS_GETRESUID, uintptr(unsafe.Pointer(ruid)), uintptr(unsafe.Pointer(euid)), uintptr(unsafe.Pointer(suid)))
+	return
+}
+>>>
+func getresuid(ruid *_C_int, euid *_C_int, suid *_C_int) {
+	_, _, _ = Syscall(SYS_GETRESUID, uintptr(unsafe.Pointer(ruid)), uintptr(unsafe.Pointer(euid)), uintptr(unsafe.Pointer(suid)))
+	return
+}
+
+@@ replace <<<
+func getresgid(rgid *_C_int, egid *_C_int, sgid *_C_int) {
+	RawSyscallNoError(SYS_GETRESGID, uintptr(unsafe.Pointer(rgid)), uintptr(unsafe.Pointer(egid)), uintptr(unsafe.Pointer(sgid)))
+	return
+}
+>>>
+func getresgid(rgid *_C_int, egid *_C_int, sgid *_C_int) {
+	_, _, _ = Syscall(SYS_GETRESGID, uintptr(unsafe.Pointer(rgid)), uintptr(unsafe.Pointer(egid)), uintptr(unsafe.Pointer(sgid)))
+	return
+}

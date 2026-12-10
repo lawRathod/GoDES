@@ -74,6 +74,60 @@ var (
 // dstNodeDeclare records a node's name. Index 0 is the unlabelled harness and
 // has no registered name.
 //
+// dstNodeValuesAt is the read side of the identity table, pull-linknamed by
+// internal/seam for the synthetic /proc view. It reports the same defaults the
+// raw-syscall layer uses, so /proc/self/status and getpid(2) agree.
+//
+//go:linkname dstNodeValuesAt
+func dstNodeValuesAt(index uint32) (pid, ppid, tid, uid, euid, gid, egid int, name string, ok bool) {
+	if index >= dstNodeCap {
+		return 0, 0, 0, 0, 0, 0, 0, "", false
+	}
+	dstNodeMu.Lock()
+	defer dstNodeMu.Unlock()
+	id := &dstNodeIDs[index]
+	name = dstNodeNameString(id)
+	pid = dstNodeDefaultPID(index, id)
+	ppid = dstNodeDefaultFixed(id.ppid)
+	tid = dstNodeDefaultFixed(id.tid)
+	uid = dstNodeDefaultFixed(id.uid)
+	euid = dstNodeDefaultFixed(id.euid)
+	if id.euid == 0 {
+		euid = uid
+	}
+	gid = dstNodeDefaultFixed(id.gid)
+	egid = dstNodeDefaultFixed(id.egid)
+	if id.egid == 0 {
+		egid = gid
+	}
+	return pid, ppid, tid, uid, euid, gid, egid, name, true
+}
+
+func dstNodeDefaultPID(index uint32, id *dstNodeIdentity) int {
+	if id.pid != 0 {
+		return int(id.pid)
+	}
+	return 1000 + int(index)
+}
+
+func dstNodeDefaultFixed(v int64) int {
+	if v != 0 {
+		return int(v)
+	}
+	return 1000
+}
+
+func dstNodeNameString(id *dstNodeIdentity) string {
+	b := make([]byte, 0, dstNodeNameLen)
+	for _, c := range id.nodename {
+		if c == 0 {
+			break
+		}
+		b = append(b, byte(c))
+	}
+	return string(b)
+}
+
 //go:linkname dstNodeDeclare
 func dstNodeDeclare(index uint32, name string) {
 	if index >= dstNodeCap {
@@ -382,7 +436,8 @@ const (
 
 // dstSyscallHook is the single virtualisation funnel. It runs before the trap
 // for every raw syscall on linux/amd64: Syscall and Syscall6 delegate to
-// RawSyscall6, and RawSyscall does too.
+// RawSyscall6, and RawSyscall does too. a1..a3 are the first three arguments;
+// getresuid/getresgid need three pointers.
 //
 // It returns handled=false for a syscall it does not virtualise, after
 // counting it by number; the stock trap then runs. It never allocates, parks
@@ -390,7 +445,7 @@ const (
 //
 //go:nosplit
 //go:norace
-func dstSyscallHook(trap, a1, a2 uintptr) (r1, r2, errno uintptr, handled bool) {
+func dstSyscallHook(trap, a1, a2, a3 uintptr) (r1, r2, errno uintptr, handled bool) {
 	if !dstSeamActive() || !dstInBubble() {
 		return 0, 0, 0, false
 	}
@@ -450,6 +505,26 @@ func dstSyscallHook(trap, a1, a2 uintptr) (r1, r2, errno uintptr, handled bool) 
 			dstSyscallVirtual++
 			return v, 0, 0, true
 		}
+	case SYS_GETRESUID:
+		if a1 == 0 || a2 == 0 || a3 == 0 {
+			return 0, 0, dstErrnoFault, true
+		}
+		ruid, euid := dstNodeFixed(index, 3), dstNodeFixed(index, 4)
+		*(*int32)(unsafe.Pointer(a1)) = int32(ruid)
+		*(*int32)(unsafe.Pointer(a2)) = int32(euid)
+		*(*int32)(unsafe.Pointer(a3)) = int32(ruid)
+		dstSyscallVirtual++
+		return 0, 0, 0, true
+	case SYS_GETRESGID:
+		if a1 == 0 || a2 == 0 || a3 == 0 {
+			return 0, 0, dstErrnoFault, true
+		}
+		rgid, egid := dstNodeFixed(index, 5), dstNodeFixed(index, 6)
+		*(*int32)(unsafe.Pointer(a1)) = int32(rgid)
+		*(*int32)(unsafe.Pointer(a2)) = int32(egid)
+		*(*int32)(unsafe.Pointer(a3)) = int32(rgid)
+		dstSyscallVirtual++
+		return 0, 0, 0, true
 	}
 	dstSyscallCount(trap)
 	return 0, 0, 0, false

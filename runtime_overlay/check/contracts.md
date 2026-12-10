@@ -115,14 +115,17 @@ deletion.
 | `hooks/syscall/env_unix.hook:24` | Inside a bubble Unsetenv removes a variable from the calling goroutine's node environment only. | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:29` | Inside a bubble Environ returns the node's declared environment in sorted order, not the host's process environment. | TestContractSyscallEnvIsolation<br>TestContractSyscallIdentityCrossProcess |
 | `hooks/syscall/env_unix.hook:34` | Inside a bubble Clearenv empties only the calling goroutine's node environment; the host environment and other nodes keep their variables. | TestContractSyscallEnvClear |
-| `hooks/os/file.hook:13` | In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass. | TestContractVFSOpen<br>TestContractVFSOtherNode<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSENOSPC<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime |
-| `hooks/os/file.hook:17` | Mkdir (and MkdirAll and MkdirTemp through it) creates the directory on the node's mount, durable once its parent is fsynced. | TestContractVFSMkdir<br>TestContractVFSDirSync |
-| `hooks/os/file.hook:24` | Rename moves a file or directory on the node's mount, durable once both parents are fsynced. | TestContractVFSRename |
+| `hooks/os/file.hook:16` | In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass. | TestContractVFSOpen<br>TestContractVFSOtherNode<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSENOSPC<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime<br>TestContractProcSelfIdentity<br>TestContractProcUnknownCounted<br>TestContractProcFDListing |
+| `hooks/os/file.hook:20` | Mkdir (and MkdirAll and MkdirTemp through it) creates the directory on the node's mount, durable once its parent is fsynced. | TestContractVFSMkdir<br>TestContractVFSDirSync |
+| `hooks/os/file.hook:34` | os.ReadDir routes through the interposer's open, so /proc/self/fd is the node's synthetic descriptor listing and a mount directory is read from its mirror. | TestContractProcFDListing |
+| `hooks/os/dir.hook:10` | Readdirnames on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names from memory, without host getdents. | TestContractProcFDListing |
+| `hooks/os/dir.hook:25` | ReadDir on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names as directory entries from memory, without host getdents. | TestContractProcFDListing |
+| `hooks/os/file.hook:27` | Rename moves a file or directory on the node's mount, durable once both parents are fsynced. | TestContractVFSRename |
 | `hooks/os/file_posix.hook:5` | Chtimes sets the modification time the node's mount reports. | TestContractVFSStatAcrossProcesses |
 | `hooks/os/file_unix.hook:5` | Remove unlinks a file or empty directory on the node's mount. | TestContractVFSRemove |
 | `hooks/os/path.hook:5` | RemoveAll removes a tree on the node's mount. | TestContractVFSRemoveAll |
-| `hooks/os/stat.hook:5` | Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused. | TestContractVFSStatAcrossProcesses<br>TestContractVFSOtherNode |
-| `hooks/os/stat.hook:9` | Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime. | TestContractVFSStatAcrossProcesses |
+| `hooks/os/stat.hook:5` | Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused. | TestContractVFSStatAcrossProcesses<br>TestContractVFSOtherNode<br>TestContractProcSelfIdentity |
+| `hooks/os/stat.hook:9` | Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime. | TestContractVFSStatAcrossProcesses<br>TestContractProcSelfIdentity |
 | `hooks/internal/poll/fd_posix.hook:4` | Ftruncate on a mounted descriptor journals the removed tail, so a crash before the next sync restores it. | TestContractVFSTruncateJournal |
 | `hooks/internal/poll/fd_unix.hook:13` | Write on a mounted descriptor journals the bytes it overwrites, applies a torn-write or ENOSPC fault, so a crash before the next sync restores them. | TestContractVFSWriteJournal<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSENOSPC<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime |
 | `hooks/internal/poll/fd_unix.hook:17` | Pwrite on a mounted descriptor journals the bytes it overwrites, so a crash before the next sync restores them. | TestContractVFSPwriteJournal |
@@ -130,6 +133,19 @@ deletion.
 | `hooks/internal/poll/fd_unix.hook:25` | Closing a mounted descriptor forgets it before its number can be reused, so a later host file on that number is not routed. | TestContractVFSClose |
 | `hooks/syscall/zsyscall_linux_amd64.hook:43` | Fdatasync on a mounted descriptor commits the file's data in the mount, so a crash keeps it. | TestContractVFSFdatasync |
 | `hooks/syscall/zsyscall_linux_amd64.hook:50` | Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced; a lost-fsync fault returns success without committing. | TestContractVFSFsync<br>TestContractVFSDirSync<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime |
+| `hooks/runtime/vgetrandom_linux.hook:10` | Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed. | TestContractXSysGetrandom |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10` | unix.Getegid calls package syscall's virtualised Getegid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21` | unix.Geteuid calls package syscall's virtualised Geteuid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32` | unix.Getgid calls package syscall's virtualised Getgid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43` | unix.Getuid calls package syscall's virtualised Getuid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11` | unix.Getpid calls package syscall's virtualised Getpid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22` | unix.Getppid calls package syscall's virtualised Getppid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33` | unix.Gettid calls package syscall's virtualised Gettid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:44` | unix.Getresuid reaches Syscall(SYS_GETRESUID), whose GOROOT funnel writes the node's real/effective/saved user ids, instead of the RawSyscallNoError bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55` | unix.Getresgid reaches Syscall(SYS_GETRESGID), whose GOROOT funnel writes the node's real/effective/saved group ids, instead of the RawSyscallNoError bypass. | TestContractXSysIdentity |
+| `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11` | unix.Gettimeofday calls dstGettimeofday, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol. | TestContractXSysClock |
+| `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24` | unix.Time calls dstTime, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol. | TestContractXSysClock |
+| `modulehooks/x-sys@v0.47.0/unix/syscall_linux.hook:8` | Declares dstGettimeofday and dstTime, the funnel-routed helpers the amd64 clock wrappers call; omitting it makes them undefined. | build-only |
 
 ## Contracts
 
@@ -164,8 +180,8 @@ deletion.
 | `TestContractFaultTrapSyscall` | `faulthooks/syscall/syscall_linux.hook:12` |
 | `TestContractFaultTrapSyscall6` | `faulthooks/syscall/syscall_linux.hook:15` |
 | `TestContractFeatureGates` | `hooks/runtime/proc.hook:18` |
-| `TestContractFileCostFsyncChargesVirtualTime` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractFileCostKeysMountedPathsLogically` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractFileCostFsyncChargesVirtualTime` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractFileCostKeysMountedPathsLogically` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
 | `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
 | `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:43`<br>`hooks/runtime/proc.hook:47` |
 | `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
@@ -186,6 +202,9 @@ deletion.
 | `TestContractNodeTimeLocal` | `hooks/time/zoneinfo.hook:7` |
 | `TestContractNodeUnlabelled` | `hooks/runtime/proc.hook:131` |
 | `TestContractNodeUser` | `hooks/os/user/lookup.hook:7` |
+| `TestContractProcFDListing` | `hooks/os/dir.hook:10`<br>`hooks/os/dir.hook:25`<br>`hooks/os/file.hook:16`<br>`hooks/os/file.hook:34` |
+| `TestContractProcSelfIdentity` | `hooks/os/file.hook:16`<br>`hooks/os/stat.hook:5`<br>`hooks/os/stat.hook:9` |
+| `TestContractProcUnknownCounted` | `hooks/os/file.hook:16` |
 | `TestContractRunQueueShuffle` | `hooks/runtime/proc.hook:104`<br>`hooks/runtime/proc.hook:110`<br>`hooks/runtime/proc.hook:116`<br>`hooks/runtime/proc.hook:98` |
 | `TestContractSchedForcedOneP` | `hooks/runtime/proc.hook:133` |
 | `TestContractSchedLIFO` | `hooks/runtime/proc.hook:70` |
@@ -219,20 +238,23 @@ deletion.
 | `TestContractTimerOrder` | `hooks/runtime/time.hook:14` |
 | `TestContractTraceEvents` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:35`<br>`hooks/runtime/proc.hook:53` |
 | `TestContractVFSClose` | `hooks/internal/poll/fd_unix.hook:25` |
-| `TestContractVFSDirSync` | `hooks/os/file.hook:17`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractVFSDiskFaultAccount` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractVFSDroppedFsync` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractVFSENOSPC` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13` |
+| `TestContractVFSDirSync` | `hooks/os/file.hook:20`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractVFSDiskFaultAccount` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractVFSDroppedFsync` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractVFSENOSPC` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16` |
 | `TestContractVFSFdatasync` | `hooks/syscall/zsyscall_linux_amd64.hook:43` |
 | `TestContractVFSFsync` | `hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractVFSMkdir` | `hooks/os/file.hook:17` |
-| `TestContractVFSOpen` | `hooks/os/file.hook:13` |
-| `TestContractVFSOtherNode` | `hooks/os/file.hook:13`<br>`hooks/os/stat.hook:5` |
+| `TestContractVFSMkdir` | `hooks/os/file.hook:20` |
+| `TestContractVFSOpen` | `hooks/os/file.hook:16` |
+| `TestContractVFSOtherNode` | `hooks/os/file.hook:16`<br>`hooks/os/stat.hook:5` |
 | `TestContractVFSPwriteJournal` | `hooks/internal/poll/fd_unix.hook:17` |
 | `TestContractVFSRemove` | `hooks/os/file_unix.hook:5` |
 | `TestContractVFSRemoveAll` | `hooks/os/path.hook:5` |
-| `TestContractVFSRename` | `hooks/os/file.hook:24` |
+| `TestContractVFSRename` | `hooks/os/file.hook:27` |
 | `TestContractVFSStatAcrossProcesses` | `hooks/internal/poll/fd_unix.hook:21`<br>`hooks/os/file_posix.hook:5`<br>`hooks/os/stat.hook:5`<br>`hooks/os/stat.hook:9` |
-| `TestContractVFSTornWrite` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:13`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
+| `TestContractVFSTornWrite` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
 | `TestContractVFSTruncateJournal` | `hooks/internal/poll/fd_posix.hook:4` |
 | `TestContractVFSWriteJournal` | `hooks/internal/poll/fd_unix.hook:13` |
+| `TestContractXSysClock` | `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24` |
+| `TestContractXSysGetrandom` | `hooks/runtime/vgetrandom_linux.hook:10` |
+| `TestContractXSysIdentity` | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:44`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43` |

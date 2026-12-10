@@ -1,0 +1,13 @@
+# runtime/vgetrandom_linux.go
+#
+# golang.org/x/sys/unix and internal/syscall/unix reach runtime.vgetrandom by
+# linkname. Its vDSO path executes the kernel's __vdso_getrandom directly, so
+# neither package syscall's RawSyscall6 funnel nor x/sys's wrappers see it.
+# Report the vDSO unsupported inside a bubble: both callers then fall back to
+# Syscall(SYS_GETRANDOM), which the funnel fills from the calling node's seeded
+# stream. Outside a bubble the stock vDSO path runs unchanged.
+
+@@ after[goos=linux,goarch=amd64]	func vgetrandom(p []byte, flags uint32) (ret int, supported bool) {
+	if dstActive() && dstInBubble() {
+		return -1, false
+	}

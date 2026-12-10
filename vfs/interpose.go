@@ -72,8 +72,9 @@ func (e *NodeError) Unwrap() error { return ErrOtherNode }
 // Interposer routes the os calls a bubble's goroutines make on paths under a node's scratch
 // directory ([Mount.Dir]) to that node's mount. The calling goroutine's node, which the runtime
 // stamps on every goroutine a node started, must own the mount: a path under another node's
-// mount fails with a [NodeError]. A path under no mount reaches the host unchanged and is
-// counted as a bypass.
+// mount fails with a [NodeError]. `/proc/self/*` and `/proc/<the node's simulated pid>/*` answer
+// from the synthetic view (see proc.go), even when the node mounted nothing; a path under no
+// mount reaches the host unchanged and is counted as a bypass.
 //
 // Routed: os.OpenFile (and Open, Create, ReadFile, WriteFile, CreateTemp), os.Stat and Lstat,
 // (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename and
@@ -91,9 +92,10 @@ type Interposer struct {
 	d        *Disk
 	nodeName func(uint32) string
 
-	mu     sync.Mutex
-	fds    map[int]*hookFD
-	bypass map[string]uint64
+	mu         sync.Mutex
+	fds        map[int]*hookFD
+	bypass     map[string]uint64
+	procDenied map[string]uint64
 }
 
 // hookFD is a descriptor the interposer opened.
@@ -104,6 +106,7 @@ type hookFD struct {
 	path   string // logical path at open: the Faults hooks' path
 	gen    uint64
 	append bool
+	proc   *procFD // a synthetic /proc descriptor; m and n are nil
 }
 
 var active atomic.Pointer[Interposer]
@@ -116,7 +119,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 	if nodeName == nil {
 		nodeName = seam.NodeNameAt
 	}
-	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}}
+	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}, procDenied: map[string]uint64{}}
 	if !active.CompareAndSwap(nil, ip) {
 		return nil, errors.New("vfs: an interposer is already installed")
 	}
@@ -124,6 +127,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 		active.Store(nil)
 		return nil, ErrNoSeam
 	}
+	seam.RegisterVFSProcDir(ip.procDirNames)
 	return ip, nil
 }
 
@@ -134,6 +138,7 @@ func (ip *Interposer) Uninstall() {
 		return
 	}
 	seam.RegisterVFS(nil)
+	seam.RegisterVFSProcDir(nil)
 	ip.mu.Lock()
 	ip.fds = map[int]*hookFD{}
 	ip.mu.Unlock()
@@ -183,6 +188,21 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 	r = -1
 	if op >= opWrite {
 		return ip.fdOp(op, fd, a, p)
+	}
+	if op == opOpen || op == opStat || op == opLstat {
+		if abs, ok := ip.abs(name); ok {
+			if suffix, own, handled := ip.procPath(node, abs); handled {
+				if !own {
+					key := "pid"
+					if suffix != "" {
+						key += "/" + suffix
+					}
+					ip.countProcDenied(key)
+					return -1, 0, 0, 0, 0, true, syscall.ENOENT
+				}
+				return ip.procOp(node, op, suffix, flag, perm)
+			}
+		}
 	}
 	m, lp, err := ip.resolve(node, name)
 	if err != nil {
@@ -260,18 +280,25 @@ func bare(err error) error {
 	return err
 }
 
+// abs makes name absolute without consulting a mount.
+func (ip *Interposer) abs(name string) (string, bool) {
+	if filepath.IsAbs(name) {
+		return filepath.Clean(name), true
+	}
+	wd, err := syscall.Getwd()
+	if err != nil {
+		return "", false
+	}
+	return filepath.Clean(filepath.Join(wd, name)), true
+}
+
 // resolve maps name to a mount and a logical path. A nil mount with a nil error is a path under
 // no mount.
 func (ip *Interposer) resolve(node uint32, name string) (*Mount, string, error) {
-	abs := name
-	if !filepath.IsAbs(abs) {
-		wd, err := syscall.Getwd()
-		if err != nil {
-			return nil, "", nil
-		}
-		abs = filepath.Join(wd, abs)
+	abs, ok := ip.abs(name)
+	if !ok {
+		return nil, "", nil
 	}
-	abs = filepath.Clean(abs)
 	for _, m := range ip.d.list() {
 		var rel string
 		switch {
@@ -344,6 +371,15 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 	}
 	ip.mu.Unlock()
 	if h == nil || op == opClose {
+		return r, 0, 0, 0, 0, false, nil
+	}
+	if h.proc != nil {
+		switch op {
+		case opFstat:
+			return r, h.proc.size, uint32(h.proc.mode), h.proc.mtime, h.proc.ino, true, nil
+		case opWrite, opPwrite, opTruncate, opSync:
+			return r, 0, 0, 0, 0, true, syscall.EBADF
+		}
 		return r, 0, 0, 0, 0, false, nil
 	}
 	m := h.m

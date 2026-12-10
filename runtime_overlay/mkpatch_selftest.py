@@ -93,7 +93,7 @@ def run(root: pathlib.Path, goroot: pathlib.Path, out: str, *args: str,
         env: dict[str, str] | None = None):
     proc = subprocess.run(
         [sys.executable, str(root / "mkpatch.py"), "--goroot", str(goroot),
-         "-o", str(root / out), *args],
+         "-o", str(root / out), "--no-modules", *args],
         cwd=root, text=True, capture_output=True,
         env={**os.environ, **(env or {})},
     )
@@ -105,7 +105,7 @@ def run_with_targets(root: pathlib.Path, goroot: pathlib.Path, out: str,
                      env: dict[str, str] | None = None):
     """Run main() with SUPPORTED_TARGETS replaced, to exercise a future matrix."""
     argv = [str(root / "mkpatch.py"), "--goroot", str(goroot),
-            "-o", str(root / out), *args]
+            "-o", str(root / out), "--no-modules", *args]
     script = (
         "import sys\n"
         f"sys.path.insert(0, {str(root)!r})\n"
@@ -171,9 +171,13 @@ def foreign_overlay(overlay: pathlib.Path, root: pathlib.Path) -> pathlib.Path:
     prefix = str(goroot)
     foreign_prefix = str(root / "foreign-goroot")
     replace = {}
+    module_prefix = str(REPO / "third_party")
     for key, value in data["Replace"].items():
+        if key.startswith(module_prefix):
+            replace[key] = value
+            continue
         need(key.startswith(prefix),
-             f"overlay key {key!r} does not start with {prefix!r}")
+             f"overlay key {key!r} does not start with {prefix!r} or {module_prefix!r}")
         replace[foreign_prefix + key[len(prefix):]] = value
     path = root / "foreign-overlay.json"
     path.write_text(json.dumps({"Replace": replace}, indent=2, sort_keys=True) + "\n")

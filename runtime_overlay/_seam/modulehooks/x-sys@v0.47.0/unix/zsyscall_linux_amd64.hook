@@ -1,0 +1,52 @@
+# x/sys/unix/zsyscall_linux_amd64.go
+#
+# x/sys's RawSyscallNoError is its own assembly entry point
+# (asm_linux_amd64.s): it executes SYSCALL directly and never reaches package
+# syscall's RawSyscall6, which the GOROOT recipe hooks. Route the identity
+# wrappers through package syscall's wrappers, which ask the node table first.
+# The bodies are replaced, not guarded: leaving the RawSyscallNoError call
+# below a guard would still make one host syscall.
+
+@@ replace <<<
+func Getegid() (egid int) {
+	r0, _ := RawSyscallNoError(SYS_GETEGID, 0, 0, 0)
+	egid = int(r0)
+	return
+}
+>>>
+func Getegid() (egid int) {
+	return syscall.Getegid()
+}
+
+@@ replace <<<
+func Geteuid() (euid int) {
+	r0, _ := RawSyscallNoError(SYS_GETEUID, 0, 0, 0)
+	euid = int(r0)
+	return
+}
+>>>
+func Geteuid() (euid int) {
+	return syscall.Geteuid()
+}
+
+@@ replace <<<
+func Getgid() (gid int) {
+	r0, _ := RawSyscallNoError(SYS_GETGID, 0, 0, 0)
+	gid = int(r0)
+	return
+}
+>>>
+func Getgid() (gid int) {
+	return syscall.Getgid()
+}
+
+@@ replace <<<
+func Getuid() (uid int) {
+	r0, _ := RawSyscallNoError(SYS_GETUID, 0, 0, 0)
+	uid = int(r0)
+	return
+}
+>>>
+func Getuid() (uid int) {
+	return syscall.Getuid()
+}

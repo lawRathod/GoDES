@@ -114,6 +114,28 @@ SUPPORTED_TARGETS = (
 # matrix and .agents/setup keep reading SUPPORTED_GO unchanged.
 SUPPORTED_GO = tuple(dict.fromkeys(version for version, _, _ in SUPPORTED_TARGETS))
 
+# Third-party modules the overlay patches. Go 1.27 refuses -overlay entries
+# whose key is beneath GOMODCACHE, so each module is built from a tracked,
+# pruned copy in the repository and the bench modules replace the upstream
+# module with it. The copy is proved pristine (apart from pruning) by
+# cmd/godes/xsys_test.go; recipes here modify only the overlay's backing copy.
+REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+
+@dataclasses.dataclass(frozen=True)
+class ModuleSpec:
+    module: str
+    version: str
+    root: str          # repository-relative replacement module
+    hooks: str         # directory under _seam/modulehooks
+    packages: tuple[str, ...]
+
+
+MODULE_SPECS = (
+    ModuleSpec("golang.org/x/sys", "v0.47.0", "third_party/x-sys",
+               "x-sys@v0.47.0", ("unix", "cpu")),
+)
+
 MODULES = [
     ("base.go", "runtime/zz_seam_base.go"),
     ("trace.go", "runtime/zz_seam_trace.go"),
@@ -328,6 +350,12 @@ def supported_release(version: str) -> str | None:
 def patch_name(version: str) -> str:
     """Tracked patch filename for one release, safe for a path component."""
     return "goroot-" + re.sub(r"[^A-Za-z0-9._-]+", "_", version) + ".patch"
+
+
+def module_patch_name(module: str, version: str) -> str:
+    """Tracked patch filename for one module version."""
+    return ("modules-" + re.sub(r"[^A-Za-z0-9._-]+", "_", module)
+            + "-" + re.sub(r"[^A-Za-z0-9._-]+", "_", version) + ".patch")
 
 
 # ------------------------------------------------------- supported targets ---
@@ -560,13 +588,16 @@ func init() {{
 """
 
 
-def overlay_meta(version: str, goos: str, goarch: str) -> dict:
+def overlay_meta(version: str, goos: str, goarch: str,
+                 specs=MODULE_SPECS) -> dict:
     """The provenance `go tool godes overlay verify` compares to the toolchain."""
     return {
         "go": version,
         "goos": goos,
         "goarch": goarch,
         "supported_targets": [target_label(t) for t in SUPPORTED_TARGETS],
+        "modules": {spec.module: [spec.version] for spec in specs},
+        "module_roots": {spec.module: spec.root for spec in specs},
     }
 
 
@@ -641,6 +672,96 @@ def check_repo(repo: pathlib.Path) -> int:
             f"runtime_overlay/patch/{patch_name(version)} names an "
             f"unsupported toolchain; delete it or add {version} to SUPPORTED_GO")
 
+    # Third-party module copies. Go refuses overlays beneath GOMODCACHE, so
+    # every consumer must build the tracked copy; a plain go build/go vet has
+    # to work without the overlay or godes. The copy's own files are proved
+    # pristine by cmd/godes/xsys_test.go, not here (that check needs the
+    # official module, which the test fetches and verifies against go.sum).
+    consumers = ("bench/etcd", "bench/temporal", "runtime_overlay/check")
+    for spec in MODULE_SPECS:
+        copy_dir = repo / spec.root
+        prov_path = copy_dir / "PROVENANCE.json"
+        try:
+            prov = json.loads(prov_path.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            errors.append(
+                f"{spec.root}/PROVENANCE.json is missing or malformed: {exc}; "
+                f"run `go tool godes xsys copy -version {spec.version}`")
+            prov = {}
+        if prov.get("module") != spec.module or prov.get("version") != spec.version:
+            errors.append(
+                f"{spec.root}/PROVENANCE.json names {prov.get('module')} "
+                f"{prov.get('version')}, but mkpatch.py supports {spec.module} "
+                f"{spec.version}; run `go tool godes xsys copy -version {spec.version}`")
+        for name in ("LICENSE", "PATENTS", "go.mod"):
+            if not (copy_dir / name).is_file():
+                errors.append(f"{spec.root}/{name} is missing")
+        try:
+            copy_mod = (copy_dir / "go.mod").read_text()
+        except OSError:
+            copy_mod = ""
+        if f"module {spec.module}" not in copy_mod.splitlines():
+            errors.append(
+                f"{spec.root}/go.mod does not declare module {spec.module}")
+        for consumer in consumers:
+            consumer_dir = repo / consumer
+            try:
+                proc = subprocess.run(
+                    ["go", "mod", "edit", "-json"], cwd=consumer_dir,
+                    capture_output=True, text=True,
+                    env={**os.environ, "GOTOOLCHAIN": "local"})
+            except OSError as exc:
+                errors.append(f"{consumer}: go mod edit -json: {exc}")
+                continue
+            if proc.returncode != 0:
+                errors.append(
+                    f"{consumer}: go mod edit -json failed: {proc.stderr.strip()}")
+                continue
+            try:
+                mod = json.loads(proc.stdout)
+            except json.JSONDecodeError as exc:
+                errors.append(f"{consumer}: go mod edit -json printed no JSON: {exc}")
+                continue
+            require = next((r for r in mod.get("Require", [])
+                            if r.get("Path") == spec.module), None)
+            replace = next((r for r in mod.get("Replace", [])
+                            if r.get("Old", {}).get("Path") == spec.module), None)
+            if require is None:
+                errors.append(
+                    f"{consumer}/go.mod does not require {spec.module} {spec.version}")
+            elif require.get("Version") != spec.version:
+                errors.append(
+                    f"{consumer}/go.mod requires {spec.module} "
+                    f"{require.get('Version')}, but this overlay supports "
+                    f"{spec.version}; add the supported version to "
+                    f"MODULE_SPECS and its recipes, or pin the bench back")
+            want_root = copy_dir.resolve()
+            if replace is None or replace.get("New", {}).get("Version"):
+                errors.append(
+                    f"{consumer}/go.mod has no directory replace for "
+                    f"{spec.module}; add `replace {spec.module} => "
+                    f"{os.path.relpath(want_root, consumer_dir)}`")
+            else:
+                got = replace.get("New", {}).get("Path", "")
+                if not os.path.isabs(got):
+                    got = os.path.join(consumer_dir, got)
+                if pathlib.Path(got).resolve() != want_root:
+                    errors.append(
+                        f"{consumer}/go.mod replaces {spec.module} with {got}, "
+                        f"not the tracked copy {want_root}")
+        patch = patch_dir / module_patch_name(spec.module, spec.version)
+        if not patch.is_file():
+            errors.append(
+                f"runtime_overlay/patch/{module_patch_name(spec.module, spec.version)} "
+                f"is missing; run `go tool godes overlay gen` and commit it")
+        else:
+            header = patch.read_text().splitlines()[0]
+            want = f"# generated by mkpatch.py for {spec.module} {spec.version}"
+            if header != want:
+                errors.append(
+                    f"{module_patch_name(spec.module, spec.version)}: header is "
+                    f"{header!r}, want {want!r}")
+
     for error in errors:
         print(f"TOOLCHAIN POLICY FAIL {error}")
     if errors:
@@ -663,6 +784,7 @@ class Recipe:
     group: str | None
     anchor: str
     block: str
+    module: str = ""   # module path for a module recipe; "" is GOROOT
 
     @property
     def id(self) -> str:
@@ -741,6 +863,109 @@ def load_recipes(include_faults: bool) -> dict[str, list[Recipe]]:
     return recipes
 
 
+MODULE_HOOKS_DIR = SEAM_DIR / "modulehooks"
+
+
+def load_module_recipes() -> dict[str, dict[str, list[Recipe]]]:
+    """{module: {rel: [Recipe]}} from _seam/modulehooks/<spec.hooks>.
+
+    Module recipes use the same parser, anchors and --omit IDs as GOROOT
+    recipes. The target is the tracked replacement module's file, never the
+    module cache: Go refuses overlays beneath GOMODCACHE.
+    """
+    out: dict[str, dict[str, list[Recipe]]] = {}
+    for spec in MODULE_SPECS:
+        root = MODULE_HOOKS_DIR / spec.hooks
+        if not root.is_dir():
+            die(f"{root} is missing for {spec.module} {spec.version}")
+        recipes: dict[str, list[Recipe]] = {}
+        for path in sorted(root.rglob("*.hook")):
+            rel = str(path.relative_to(root))[: -len(".hook")] + ".go"
+            hook = str(path.relative_to(SEAM_DIR))
+            parsed = parse_recipe(path, hook, rel)
+            recipes.setdefault(rel, []).extend(
+                dataclasses.replace(recipe, module=spec.module)
+                for recipe in parsed)
+        out[spec.module] = recipes
+    return out
+
+
+def apply_recipe_set(
+        edits_by_rel: dict[str, list[Recipe]], source_root: pathlib.Path,
+        version: str, omit: set[str], source_label: str,
+        banner_for, format_text=None) -> tuple[dict[str, str], list[str], tuple[int, int, int]]:
+    """Apply one target tree's recipes with the one fail-closed rule.
+
+    Returns the patched files by relative path, their unified diffs, and the
+    applied/skipped/omitted counts. Every recipe is verified immediately, so a
+    mid-line anchor, a duplicate or a no-op recipe is fatal before anything is
+    written.
+    """
+    applied = skipped = omitted = 0
+    files: dict[str, str] = {}
+    diffs: list[str] = []
+    for rel, edits in edits_by_rel.items():
+        src_path = source_root / rel
+        if not src_path.is_file():
+            die(f"{source_label}/{rel} is missing from {source_root}; the recipe target does not exist")
+        original = src_path.read_text()
+        patched = original
+        for recipe in edits:
+            if recipe.guards and not guard_ok(recipe.guards, version):
+                skipped += 1
+                print(f"  recipe skipped  {recipe.id} -> {source_label}/{rel} "
+                      f"(guard {recipe.guards})")
+                continue
+            if recipe.id in omit:
+                omitted += 1
+                print(f"  recipe omitted  {recipe.id} -> {source_label}/{rel} (--omit)")
+                continue
+            spans = line_start_spans(patched, recipe.anchor)
+            if len(spans) != recipe.want:
+                anywhere = patched.count(recipe.anchor)
+                if len(spans) == 0 and anywhere:
+                    die(f"{recipe.id}: {recipe.mode} anchor matches only mid-line "
+                        f"in {source_label}/{rel} ({anywhere} occurrence(s), none at a line "
+                        f"start).\n"
+                        f"       Add the missing leading indentation to the anchor, "
+                        f"or use a <<< block anchor.")
+                hint = (f" ({anywhere} anywhere; some match only mid-line)"
+                        if anywhere > len(spans) else "")
+                die(f"{recipe.id}: expected {recipe.want} whole-line occurrence(s) "
+                    f"of {recipe.anchor!r} in {source_label}/{rel} for {version}, found "
+                    f"{len(spans)}{hint}.\n       The patch no longer applies. Edit "
+                    f"{recipe.hook}.")
+            before = patched
+            patched = replace_spans(patched, spans, recipe.anchor, recipe.replacement)
+            verify_applied(recipe, before, patched)
+            applied += 1
+            print(f"  recipe applied  {recipe.id} -> {source_label}/{rel} ({recipe.mode})")
+        m = re.search(r"\npackage [A-Za-z_][A-Za-z0-9_]*\n", patched)
+        if not m:
+            die(f"{source_label}/{rel}: no package clause to anchor the banner")
+        patched = (patched[: m.start()] + "\n"
+                   + banner_for(rel)
+                   + patched[m.start() + 1 :])
+        if format_text is not None:
+            patched = format_text(patched, f"{source_label}/{rel}")
+        files[rel] = patched
+        diffs.append("".join(difflib.unified_diff(
+            original.splitlines(keepends=True),
+            patched.splitlines(keepends=True),
+            fromfile=f"a/{source_label}/{rel}", tofile=f"b/{source_label}/{rel}")))
+    return files, diffs, (applied, skipped, omitted)
+
+
+def gofmt_text(text: str, label: str) -> str:
+    """gofmt a patched third-party file, so the copy's generated source is
+    gofmt-clean like the official module. GOROOT recipes are not formatted:
+    their tracked patches are the exact hook output."""
+    proc = subprocess.run(["gofmt"], input=text, capture_output=True, text=True)
+    if proc.returncode != 0:
+        die(f"gofmt {label}: {proc.stderr.strip()}")
+    return proc.stdout
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("-o", "--out", default=str(pathlib.Path(__file__).parent / "patch"))
@@ -751,6 +976,8 @@ def main() -> int:
                     help="print the supported releases (primary first) and exit")
     ap.add_argument("--supported-targets", action="store_true",
                     help="print the supported go1.x/goos/goarch targets and exit")
+    ap.add_argument("--supported-modules", action="store_true",
+                    help="print the supported third-party module versions and exit")
     ap.add_argument("--check-repo", action="store_true",
                     help="check go.mod toolchain policy and tracked patches, then exit")
     ap.add_argument("--list-recipes", action="store_true",
@@ -759,6 +986,8 @@ def main() -> int:
                     help="generate without one recipe; repeatable (see --list-recipes)")
     ap.add_argument("--no-faults", action="store_true",
                     help="omit fault-injection modules and their hooks")
+    ap.add_argument("--no-modules", action="store_true",
+                    help="omit third-party module recipes (GOROOT-only generation)")
     args = ap.parse_args()
     if args.selftest:
         return guard_selftest()
@@ -770,11 +999,18 @@ def main() -> int:
         for target in SUPPORTED_TARGETS:
             print(target_label(target))
         return 0
+    if args.supported_modules:
+        for spec in MODULE_SPECS:
+            print(f"{spec.module} {spec.version}")
+        return 0
     if args.check_repo:
         return check_repo(pathlib.Path(__file__).resolve().parent.parent)
 
     edits_by_rel = load_recipes(not args.no_faults)
+    module_recipes = {} if args.no_modules else load_module_recipes()
     total = sum(len(edits) for edits in edits_by_rel.values())
+    total += sum(len(edits) for recipes in module_recipes.values()
+                 for edits in recipes.values())
 
     goroot = resolve_goroot(args.goroot)
 
@@ -785,10 +1021,18 @@ def main() -> int:
                 guard = f"[{recipe.guards}]" if recipe.guards else ""
                 print(f"{recipe.id}\t{rel}\t{recipe.mode}{guard}\t"
                       f"{recipe_report(recipe, compiled[rel])}")
+        for spec in MODULE_SPECS:
+            for rel, edits in module_recipes.get(spec.module, {}).items():
+                for recipe in edits:
+                    guard = f"[{recipe.guards}]" if recipe.guards else ""
+                    print(f"{recipe.id}\t{spec.root}/{rel}\t{recipe.mode}{guard}\t"
+                          f"module={spec.module}@{spec.version}")
         return 0
 
     omit = set(args.omit)
     known = {recipe.id for edits in edits_by_rel.values() for recipe in edits}
+    known |= {recipe.id for recipes in module_recipes.values()
+              for edits in recipes.values() for recipe in edits}
     unknown = sorted(omit - known)
     if unknown:
         die("--omit names unknown recipe(s): " + ", ".join(unknown)
@@ -847,61 +1091,47 @@ def main() -> int:
     )
 
     replace = {}
-    diffs = []
-    applied = skipped = omitted = 0
-    for rel, edits in edits_by_rel.items():
-        src_path = goroot / "src" / rel
-        if not src_path.is_file():
-            die(f"{rel} is missing from {goroot}; the recipe target does not exist")
-        original = src_path.read_text()
-        patched = original
-        for recipe in edits:
-            if recipe.guards and not guard_ok(recipe.guards, version):
-                skipped += 1
-                print(f"  recipe skipped  {recipe.id} -> src/{rel} "
-                      f"(guard {recipe.guards})")
-                continue
-            if recipe.id in omit:
-                omitted += 1
-                print(f"  recipe omitted  {recipe.id} -> src/{rel} (--omit)")
-                continue
-            spans = line_start_spans(patched, recipe.anchor)
-            if len(spans) != recipe.want:
-                anywhere = patched.count(recipe.anchor)
-                if len(spans) == 0 and anywhere:
-                    die(f"{recipe.id}: {recipe.mode} anchor matches only mid-line "
-                        f"in src/{rel} ({anywhere} occurrence(s), none at a line "
-                        f"start).\n"
-                        f"       Add the missing leading indentation to the anchor, "
-                        f"or use a <<< block anchor.")
-                hint = (f" ({anywhere} anywhere; some match only mid-line)"
-                        if anywhere > len(spans) else "")
-                die(f"{recipe.id}: expected {recipe.want} whole-line occurrence(s) "
-                    f"of {recipe.anchor!r} in src/{rel} for {version}, found "
-                    f"{len(spans)}{hint}.\n       The patch no longer applies. Edit "
-                    f"{recipe.hook}.")
-            before = patched
-            patched = replace_spans(patched, spans, recipe.anchor, recipe.replacement)
-            verify_applied(recipe, before, patched)
-            applied += 1
-            print(f"  recipe applied  {recipe.id} -> src/{rel} ({recipe.mode})")
-        m = re.search(r"\npackage [A-Za-z_][A-Za-z0-9_]*\n", patched)
-        if not m:
-            print(f"FATAL: {rel}: no package clause to anchor the banner", file=sys.stderr)
-            return 1
-        patched = (patched[: m.start()] + "\n"
-                   + banner.format(rel=rel, version=version)
-                   + patched[m.start() + 1 :])
-
+    goroot_files, goroot_diffs, goroot_counts = apply_recipe_set(
+        edits_by_rel, goroot / "src", version, omit, "src",
+        lambda rel: banner.format(rel=rel, version=version))
+    # The GOROOT patch also records the generated modules and guards below.
+    # Module recipes have their own patch: they replace files in the tracked
+    # copy, not in GOROOT.
+    diffs = list(goroot_diffs)
+    applied, skipped, omitted = goroot_counts
+    for rel, patched in goroot_files.items():
         dst_path = out / rel
         dst_path.parent.mkdir(parents=True, exist_ok=True)
         dst_path.write_text(patched)
+        replace[str(goroot / "src" / rel)] = str(dst_path)
 
-        diffs.append("".join(difflib.unified_diff(
-            original.splitlines(keepends=True),
-            patched.splitlines(keepends=True),
-            fromfile=f"a/src/{rel}", tofile=f"b/src/{rel}")))
-        replace[str(src_path)] = str(dst_path)
+    module_patches: dict[tuple[str, str], pathlib.Path] = {}
+    for spec in (() if args.no_modules else MODULE_SPECS):
+        src_root = REPO_ROOT / spec.root
+        module_files, module_diffs, counts = apply_recipe_set(
+            module_recipes[spec.module], src_root, version, omit, spec.root,
+            lambda rel, spec=spec: (
+                "// Code generated by runtime_overlay/mkpatch.py from "
+                f"{spec.root}/{{rel}} ({spec.module} {spec.version}). DO NOT EDIT.\n"
+                "// Edit runtime_overlay/_seam/modulehooks/"
+                f"{spec.hooks}/{{hook}} and re-run it instead; edits made\n"
+                "// here are discarded on the next run.\n").format(
+                    rel=rel, hook=rel[:-3] + ".hook"),
+            gofmt_text)
+        a, s_, o = counts
+        applied += a
+        skipped += s_
+        omitted += o
+        for rel, patched in module_files.items():
+            dst_path = out / "modules" / spec.hooks / rel
+            dst_path.parent.mkdir(parents=True, exist_ok=True)
+            dst_path.write_text(patched)
+            replace[str(src_root / rel)] = str(dst_path)
+        patch_path = out / module_patch_name(spec.module, spec.version)
+        patch_path.write_text(
+            f"# generated by mkpatch.py for {spec.module} {spec.version}\n"
+            + "".join(module_diffs))
+        module_patches[(spec.module, spec.version)] = patch_path
 
     # Which modules this run emits. --no-faults drops the fault-only ones --
     # and their hooks, which the merge above already excluded.
@@ -920,11 +1150,15 @@ def main() -> int:
     written = {str(out / rel) for rel in edits_by_rel}
     written |= {str(out / dest) for _, dest in emitted}
     written |= {str(out / rel) for rel, _ in generated}
+    for spec in MODULE_SPECS:
+        written |= {str(out / "modules" / spec.hooks / rel)
+                    for rel in module_recipes.get(spec.module, {})}
     for stray in sorted(out.rglob("*")):
         if stray.is_file() and str(stray) not in written \
                 and stray.name not in ("overlay.json", "overlay.meta.json",
                                        "go.mod") \
-                and not (stray.name.startswith("goroot-")
+                and not ((stray.name.startswith("goroot-")
+                          or stray.name.startswith("modules-"))
                          and stray.name.endswith(".patch")):
             stray.unlink()
             print(f"  removed stale {stray.relative_to(out)}")
@@ -957,11 +1191,16 @@ def main() -> int:
     (out / "overlay.json").write_text(
         json.dumps({"Replace": replace}, indent=2, sort_keys=True) + "\n")
     (out / "overlay.meta.json").write_text(
-        json.dumps(overlay_meta(version, goos, goarch), indent=2,
-                   sort_keys=True) + "\n")
+        json.dumps(overlay_meta(version, goos, goarch,
+                                [] if args.no_modules else MODULE_SPECS),
+                   indent=2, sort_keys=True) + "\n")
 
     print(f"\nrecipes: {applied} applied, {skipped} skipped by guard, "
           f"{omitted} omitted ({total} total)")
+    for spec in MODULE_SPECS:
+        if (spec.module, spec.version) in module_patches:
+            patch_path = module_patches[(spec.module, spec.version)]
+            print(f"module:  {spec.module} {spec.version} -> {patch_path}")
     print(f"goroot:  {goroot}\nversion: {version}\ntarget:  {goos}/{goarch}")
     print(f"overlay: {out / 'overlay.json'}\ndiff:    {patch_path}")
     return 0
