@@ -348,6 +348,23 @@ func TestCrashedMountAndStaleHandles(t *testing.T) {
 	}
 }
 
+// MarkCrashed freezes the mount at the instant a fault hook sees the lost sync; the uncommitted
+// write that was in flight when the mark landed is discarded by the later Rollback, and a sync
+// attempted between the two cannot make it durable.
+func TestMarkCrashedThenRollbackDropsTheInFlightWrite(t *testing.T) {
+	d, m := newMount(t, "n1")
+	f := durableFile(t, m, "f", "durable")
+	writeAt(t, f, "inflight", 0)
+	must(t, d.MarkCrashed("n1"))
+	if err := f.Sync(); !errors.Is(err, ErrCrashed) {
+		t.Fatalf("Sync after MarkCrashed = %v, want ErrCrashed", err)
+	}
+	must(t, d.Rollback("n1"))
+	must(t, d.Restart("n1"))
+	got := content(t, m, "f")
+	expect(t, got, "durable")
+}
+
 func TestOpenFlags(t *testing.T) {
 	_, m := newMount(t, "n1")
 	if _, err := m.Open("f", os.O_RDWR); !errors.Is(err, fs.ErrNotExist) {

@@ -76,6 +76,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 )
@@ -197,6 +198,34 @@ func (d *Disk) Crash(node string) error {
 	if err != nil {
 		return err
 	}
+	m.MarkCrashed()
+	return m.crash()
+}
+
+// MarkCrashed freezes node's live image at this instant without rolling it back. It is
+// lock-free and may be called from inside a [Faults] hook, which already holds the mount:
+// after it returns every operation on the mount fails with ErrCrashed, so no later write or
+// sync can become durable. The durable image is restored by [Disk.Rollback]; [Disk.Crash] is
+// the two together.
+func (d *Disk) MarkCrashed(node string) error {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return err
+	}
+	m.MarkCrashed()
+	return nil
+}
+
+// Rollback rolls node's live namespace and file images back to their durable image. It waits
+// for any operation already inside the mount to finish, then discards everything that operation
+// wrote, so a crash taken while a write was in flight cannot leak that write into the durable
+// state. [Disk.Crash] marks and rolls back in one call; the split exists for a crash that must
+// happen at a fault hook's exact instant and only then be unwound.
+func (d *Disk) Rollback(node string) error {
+	m, err := d.Lookup(node)
+	if err != nil {
+		return err
+	}
 	return m.crash()
 }
 
@@ -209,6 +238,7 @@ func (d *Disk) Restart(node string) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(false)
 	m.down = false
 	return nil
 }
@@ -247,6 +277,10 @@ type Mount struct {
 	node    string
 	scratch string
 	faults  Faults
+	// crashed is the instant a crash was marked. It is atomic because a [Faults] hook may
+	// mark the mount while it already holds mu. down is the same fact after Rollback, when
+	// the durable image has been restored and the mount is still refusing operations.
+	crashed atomic.Bool
 	down    bool
 	gen     uint64 // bumped by every crash; handles from an older gen are stale
 	nextID  uint64 // inode and directory numbers share one counter
@@ -329,11 +363,16 @@ func split(p string) []string {
 func (m *Mount) host(p string) string { return filepath.Join(m.scratch, filepath.FromSlash(p)) }
 
 func (m *Mount) up() error {
-	if m.down {
+	if m.crashed.Load() || m.down {
 		return ErrCrashed
 	}
 	return nil
 }
+
+// MarkCrashed freezes this mount at the current instant. It takes no lock, so a fault hook
+// that already holds the mount may call it; after it returns every operation reports
+// [ErrCrashed] until a later [Disk.Rollback] and [Disk.Restart].
+func (m *Mount) MarkCrashed() { m.crashed.Store(true) }
 
 // lookup resolves logical path p ("." is the root) in the live or the durable namespace.
 func (m *Mount) lookup(p string, durable bool) (dirent, error) {
@@ -785,6 +824,7 @@ func (m *Mount) tree(durable bool) map[string]dirent {
 func (m *Mount) crash() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(true)
 	m.gen++
 	m.down = true
 	keepDirs := map[uint64]bool{m.root: true}
@@ -836,6 +876,7 @@ func (m *Mount) crash() error {
 func (m *Mount) close() error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.crashed.Store(true)
 	var errs []error
 	for _, n := range m.inodes {
 		errs = append(errs, n.f.Close())

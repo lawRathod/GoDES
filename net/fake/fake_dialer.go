@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"syscall"
 	"time"
+
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 )
 
 func serverLabel(addr string) string { return "server-" + addr }
@@ -41,6 +43,9 @@ type FakeDialer struct {
 	registry  map[string]*FakeConn     // addr → server-side FakeConn
 	listeners map[string]*FakeListener // addr → registered listener
 	clients   map[string][]*FakeConn
+	// conns is every endpoint created by DialContext, both sides, so CloseNode can cut one
+	// node's connections. Closed endpoints are pruned on each dial.
+	conns     []*FakeConn
 	dialCount atomic.Int64
 }
 
@@ -137,12 +142,17 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 			client.observer = obs
 			server.observer = obs
 		}
+		// The client belongs to the goroutine that dialled; the server belongs to the node
+		// that registered the listener. A node crash closes either endpoint and the pair
+		// with it.
+		client.node, server.node = rtseam.NodeName(), listener.Owner()
 		if !listener.sendConn(server) {
 			_ = client.Close()
 			return nil, fmt.Errorf("fake: listener for %q is closed", addr)
 		}
 		d.mu.Lock()
 		d.trackLocked(clientLabel, client)
+		d.trackPairLocked(client, server)
 		d.mu.Unlock()
 		return client, nil
 	}
@@ -172,8 +182,10 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	if d.streamDrop {
 		client.streamDrop, server.streamDrop = true, true
 	}
+	client.node, server.node = rtseam.NodeName(), ""
 	d.registry[addr] = server
 	d.trackLocked(clientLabel, client)
+	d.trackPairLocked(client, server)
 	d.mu.Unlock()
 	return client, nil
 }
@@ -213,6 +225,46 @@ func (d *FakeDialer) trackLocked(label string, c *FakeConn) {
 		return
 	}
 	d.clients[label] = append(d.clients[label], c)
+}
+
+// trackPairLocked remembers both endpoints of a dial so CloseNode can cut them. It prunes
+// endpoints that are already closed, keeping the list proportional to live connections.
+func (d *FakeDialer) trackPairLocked(cs ...*FakeConn) {
+	live := d.conns[:0]
+	for _, c := range d.conns {
+		if !c.closedState() {
+			live = append(live, c)
+		}
+	}
+	d.conns = append(live, cs...)
+}
+
+// CloseNode closes every endpoint owned by node: its listeners and both sides of every
+// connection in which either endpoint belongs to it. It is how a simulated crash makes a
+// node unreachable without a graceful shutdown. The count is the number of listeners and
+// endpoints closed.
+func (d *FakeDialer) CloseNode(node string) int {
+	d.mu.Lock()
+	var listeners []*FakeListener
+	for _, l := range d.listeners {
+		if l.Owner() == node {
+			listeners = append(listeners, l)
+		}
+	}
+	var conns []*FakeConn
+	for _, c := range d.conns {
+		if c.node == node && !c.closedState() {
+			conns = append(conns, c)
+		}
+	}
+	d.mu.Unlock()
+	for _, l := range listeners {
+		_ = l.Close()
+	}
+	for _, c := range conns {
+		_ = c.Close()
+	}
+	return len(listeners) + len(conns)
 }
 
 // tracked counts the conns currently remembered (caller holds d.mu).
