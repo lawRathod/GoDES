@@ -36,6 +36,8 @@ bench run flags:
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
   -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K; default fifo)
   -pin K=V             force one world knob; repeatable (runner-pin benches)
+                       cpu.dispatch_ps, cpu.syscall_ps, cpu.byte_ps and cpu.message_ps
+                       set the CPU ledger's rates for the run instead
   -pinfile FILE        a named world; repeatable, -pin wins
   -pins                ask the bench to list its pinnable knobs (DSTPINS=1)
   -arms                ask the bench to list the arms it would run (DSTARMS=1)

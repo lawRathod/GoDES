@@ -73,8 +73,10 @@ type dstIdentEntry struct {
 	parent  uint64
 	spawnPC uintptr
 	blockPC uintptr
-	live    uint32
-	_       uint32
+	// busy is this goroutine's CPU ledger row in picoseconds (cpu.go).
+	busy uint64
+	live uint32
+	_    uint32
 }
 
 var (

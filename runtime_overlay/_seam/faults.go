@@ -225,6 +225,9 @@ func dstIOBegin(op uint32, fd int32, n int, raw bool) error {
 			break
 		}
 	}
+	if op >= 1 && op <= 4 && n > 0 { // read, pread, write, pwrite: the bytes this call moves
+		dstCPUCharge(getg(), dstCPUByte, uint64(n))
+	}
 	if dstFileCost != nil {
 		dstFileCost(op, uint32(fd), uint32(n), dstFileDraw(), raw)
 	}

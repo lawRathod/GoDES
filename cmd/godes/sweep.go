@@ -93,6 +93,9 @@ type sweepRow struct {
 	Outcome string
 	Exp     string
 	World   map[string]any
+	// CPUModel is the row's cpu.model block: the rates a cpu.* pin is
+	// matched against, since those pins are the runner's, not the world's.
+	CPUModel map[string]any
 }
 
 // armsProbe is the cached result of asking one bench for its expected arm set
@@ -941,6 +944,9 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 				Policy string `json:"policy"`
 				K      uint32 `json:"k"`
 			} `json:"sched"`
+			CPU *struct {
+				Model map[string]any `json:"model"`
+			} `json:"cpu"`
 		}
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.UseNumber()
@@ -956,8 +962,12 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 				policy = fmt.Sprintf("%s:%d", policy, doc.Sched.K)
 			}
 		}
+		var model map[string]any
+		if doc.CPU != nil {
+			model = doc.CPU.Model
+		}
 		out = append(out, sweepRow{Path: path, Bench: doc.Bench, Seed: doc.Seed, Profile: doc.Profile,
-			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world})
+			Policy: policy, Arm: doc.Arm, Outcome: doc.Outcome, Exp: doc.Exp, World: world, CPUModel: model})
 	}
 	return out, nil
 }
@@ -980,7 +990,7 @@ func matchingSweepRows(rows []sweepRow, cell sweepCell, pins map[string]string) 
 		if policy != cellPolicy(cell) {
 			continue
 		}
-		if len(pins) > 0 && !worldMatchesPins(row.World, pins) {
+		if !rowMatchesPins(row, pins) {
 			continue
 		}
 		out = append(out, row)
@@ -999,6 +1009,24 @@ func freshSweepRows(rows []sweepRow, seen map[string]bool) []sweepRow {
 		}
 	}
 	return out
+}
+
+// rowMatchesPins splits a cell's pins: a cpu.* pin is a rate in the row's
+// cpu.model block, every other pin is a knob of the row's world.
+func rowMatchesPins(row sweepRow, pins map[string]string) bool {
+	world := map[string]string{}
+	for name, want := range pins {
+		rate, isCPU := strings.CutPrefix(name, "cpu.")
+		if !isCPU {
+			world[name] = want
+			continue
+		}
+		v, ok := row.CPUModel[rate]
+		if !ok || valueString(v) != want {
+			return false
+		}
+	}
+	return len(world) == 0 || worldMatchesPins(row.World, world)
 }
 
 func worldMatchesPins(world map[string]any, pins map[string]string) bool {
