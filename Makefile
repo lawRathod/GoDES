@@ -97,6 +97,20 @@ goldens: overlay
 check-record-goldens: overlay
 	cd runner && $(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
 
+# Crash and restart proofs on real embedded etcd over per-node simulated disks:
+# one member with a lost fsync, and three members with a follower and then a
+# leader crash. Each proof runs in 3 separate processes for each of 3 seeds;
+# every record and SEAMTRACE event stream must agree, so the per-seed VFS digest
+# is compared across processes too.
+.PHONY: check-crash-proofs
+check-crash-proofs: overlay
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
+		-run '^TestCrashSingle$$' -budget 15m -record out/determinism/crash-single
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
+		-run '^TestCrashCluster$$' -budget 20m -record out/determinism/crash-cluster
+
 # Temporal's cold build takes 14 to 26 minutes, so its digest is a local
 # reference file, not a CI gate.
 temporal-golden: overlay

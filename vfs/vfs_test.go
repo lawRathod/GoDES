@@ -365,6 +365,24 @@ func TestMarkCrashedThenRollbackDropsTheInFlightWrite(t *testing.T) {
 	expect(t, got, "durable")
 }
 
+// Freeze is the crash primitive a running server can be stopped under: its later writes and
+// syncs report success but cannot change the captured image, so a graceful shutdown cannot make
+// a post-crash write durable. Restore brings back exactly the frozen bytes.
+func TestFreezeThenRestoreDropsPostCrashSyncs(t *testing.T) {
+	d, m := newMount(t, "n1")
+	f := durableFile(t, m, "f", "durable")
+	writeAt(t, f, "live", 0)
+	snap, err := d.Freeze("n1")
+	must(t, err)
+	writeAt(t, f, "after", 0)
+	must(t, f.Sync()) // success, no commit: the crash is already frozen
+	writeAt(t, f, "more", 0)
+	must(t, d.Restore("n1", snap))
+	must(t, d.Restart("n1"))
+	got := content(t, m, "f")
+	expect(t, got, "durable")
+}
+
 func TestOpenFlags(t *testing.T) {
 	_, m := newMount(t, "n1")
 	if _, err := m.Open("f", os.O_RDWR); !errors.Is(err, fs.ErrNotExist) {

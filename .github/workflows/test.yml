@@ -113,3 +113,33 @@ jobs:
           GOMAXPROCS: 1
         working-directory: bench/temporal
         run: go test -tags=integration -count=1 -timeout 600s ./...
+
+  # The tagged bench tests above are only compiled by the main job. These are
+  # the crash and restart proofs: embedded etcd on per-node simulated disks,
+  # run for real across 3 processes and 3 seeds with record and trace equality.
+  crash-proofs:
+    name: Crash and restart proofs (etcd)
+    needs: primary
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.primary.outputs.version }}
+          cache: true
+
+      - name: Toolchain policy
+        run: make check-toolchains
+
+      - name: Overlay
+        run: make overlay
+
+      - name: Crash and restart proofs
+        run: make check-crash-proofs

@@ -206,6 +206,7 @@ func TestMetastableCluster(t *testing.T) {
 			members := buildCluster(rt, clusterCfg{
 				N: 3, QuotaBytes: int64(w.QuotaBytes), AutoCompact: w.AutoCompact,
 				TickMs: w.TickMs, ElectionMs: w.ElectionMs, SnapshotCount: w.SnapshotCount,
+				Dirs: func(name string) (string, error) { return e.Mount(name) },
 			})
 			st := &clusterState{world: w, jobs: make(chan int, w.QueueCap), runDir: e.RunDir}
 			s := &clusterSystem{members: members, cfg: w, st: st, runStart: time.Now()}
