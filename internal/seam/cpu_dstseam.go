@@ -34,12 +34,29 @@ func dstCPUGoroutineAt(i uint32) (actor, busy uint64, live uint32)
 //go:linkname dstCPUIdentCap runtime.dstIdentCapN
 func dstCPUIdentCap() uint32
 
+//go:linkname dstCPUClockSet runtime.dstCPUClockSet
+func dstCPUClockSet(on uint32)
+
+//go:linkname dstCPUClockMode runtime.dstCPUClockMode
+func dstCPUClockMode() uint32
+
 func setCPUModel(m CPUModel) bool {
 	dstCPUSetRates(m.DispatchPs, m.SyscallPs, m.BytePs, m.MessagePs)
 	return true
 }
 
 func resetCPU() { dstCPUReset() }
+
+func setCPUClock(on bool) bool {
+	var v uint32
+	if on {
+		v = 1
+	}
+	dstCPUClockSet(v)
+	return true
+}
+
+func cpuClock() bool { return dstCPUClockMode() != 0 }
 
 func chargeCPU(class CPUClass, units uint64) { dstCPUChargeSelf(uint32(class), units) }
 

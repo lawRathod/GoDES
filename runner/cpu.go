@@ -9,10 +9,15 @@ import (
 )
 
 // cpuPinPrefix names the runner-owned pins that set the CPU model's rates for
-// one run: cpu.dispatch_ps, cpu.syscall_ps, cpu.byte_ps and cpu.message_ps.
+// one run: cpu.dispatch_ps, cpu.syscall_ps, cpu.byte_ps and cpu.message_ps,
+// and cpu.clock, the opt-in mode where charged CPU also advances virtual time.
 // They are not world knobs, so Pins leaves them out and a bench never sees
 // them.
 const cpuPinPrefix = "cpu."
+
+// cpuClockPin is the runner pin for the CPU clock: 1 on, 0 off. Without it the
+// runtime keeps its startup mode (DSTCPUCLOCK, off by default).
+const cpuClockPin = "cpu.clock"
 
 func isRunnerPin(name string) bool { return strings.HasPrefix(name, cpuPinPrefix) }
 
@@ -49,6 +54,10 @@ type CPU struct {
 	// UnattributedMs must add up to it.
 	TotalMs float64   `json:"total_ms"`
 	Series  CPUSeries `json:"series"`
+	// ChargedToClock says the run's charges also advanced the bubble's
+	// virtual time (DSTCPUCLOCK=1 or the cpu.clock pin). Omitted when false,
+	// the default, so a ledger-only record is unchanged.
+	ChargedToClock bool `json:"charged_to_clock,omitempty"`
 }
 
 // CPUNodeRow is one declared node's share.
@@ -108,7 +117,7 @@ func cpuModel() (CPUModelBlock, error) {
 		return block, err
 	}
 	for _, p := range ps {
-		if !isRunnerPin(p.Name) {
+		if !isRunnerPin(p.Name) || p.Name == cpuClockPin {
 			continue
 		}
 		found := false
@@ -125,25 +134,57 @@ func cpuModel() (CPUModelBlock, error) {
 			found = true
 		}
 		if !found {
-			names := make([]string, len(cpuRatePins))
-			for i, r := range cpuRatePins {
-				names[i] = r.name
+			names := make([]string, 0, len(cpuRatePins)+1)
+			for _, r := range cpuRatePins {
+				names = append(names, r.name)
 			}
+			names = append(names, cpuClockPin)
 			return block, fmt.Errorf("runner: unknown CPU pin %q (have %s)", p.Name, strings.Join(names, ", "))
 		}
 	}
 	return block, nil
 }
 
-// applyCPUModel installs this run's rates. A stock build has no ledger, so a
-// pinned rate there is refused rather than recorded as if it applied.
+// cpuClock reads the cpu.clock pin: whether it was given, and its value. Any
+// value other than 0 or 1 is an error.
+func cpuClock() (set, on bool, err error) {
+	ps, err := allPins()
+	if err != nil {
+		return false, false, err
+	}
+	for _, p := range ps {
+		if p.Name != cpuClockPin {
+			continue
+		}
+		switch p.Value {
+		case "0":
+			set, on = true, false
+		case "1":
+			set, on = true, true
+		default:
+			return false, false, fmt.Errorf("runner: pin %s=%q must be 0 or 1", p.Name, p.Value)
+		}
+	}
+	return set, on, nil
+}
+
+// applyCPUModel installs this run's rates and, when pinned, the CPU clock
+// mode. A stock build has no ledger, so a pinned rate or clock there is
+// refused rather than recorded as if it applied.
 func applyCPUModel() error {
 	block, err := cpuModel()
 	if err != nil {
 		return err
 	}
-	if !rtseam.SetCPUModel(block.CPUModel) && block.Source == "pinned" {
+	set, on, err := cpuClock()
+	if err != nil {
+		return err
+	}
+	if !rtseam.SetCPUModel(block.CPUModel) && (block.Source == "pinned" || set) {
 		return fmt.Errorf("runner: a cpu.* pin needs the runtime seam: run with -tags dstseam and the overlay")
+	}
+	if set {
+		rtseam.SetCPUClock(on)
 	}
 	return nil
 }
@@ -170,6 +211,8 @@ func cpuBlock(horizonMs int64) *CPU {
 		HorizonMs: horizonMs,
 		Nodes:     []CPUNodeRow{},
 		Series:    CPUSeries{BucketMs: l.BucketNs / 1e6, Nodes: []CPUSeriesRow{}},
+		// The runtime's mode is the record's fact, wherever it was set.
+		ChargedToClock: rtseam.CPUClock(),
 	}
 	buckets := 0
 	if l.BucketNs > 0 {
