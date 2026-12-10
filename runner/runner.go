@@ -37,9 +37,14 @@ type Options struct {
 	Budget    time.Duration
 	// OnStall is called when the budget fires or a deadlock is recovered, before
 	// the run is abandoned. May be nil.
-	OnStall  func()
-	Schedule *faults.Schedule
-	Episode  RegimeWindow
+	OnStall func()
+	// ExpectsStall says the bench's world is meant to stop making progress.
+	// A detected wedge then records a no_wedge verdict of NA instead of FAIL,
+	// and a deadlock before the checks is not a test failure. The process
+	// still exits when the wall budget, not the simulation, is what ended it.
+	ExpectsStall bool
+	Schedule     *faults.Schedule
+	Episode      RegimeWindow
 	// Pinned is the pin names read before the bubble. A failure row is written
 	// from inside the bubble, where the per-node environment cannot see DSTPIN.
 	Pinned []string
@@ -132,6 +137,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		rtseam.SeamTraceReset()
 		rtseam.SeamTraceEnable()
 	}
+	// A wedge block belongs to the arm that captured it. Reset before the
+	// bubble so a deadlock in an earlier arm cannot be read as this one's.
+	rtseam.WedgeReset()
 
 	machineOpts := machine.Options{
 		Sleep: func(d time.Duration) {

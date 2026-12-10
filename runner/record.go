@@ -84,7 +84,9 @@ type Record struct {
 	// node's wall reading and the windows in which it drifts. Omitted when no
 	// clock fault targets a node, so an untargeted row is unchanged.
 	Clocks []ClockRecord `json:"clocks,omitempty"`
-	Wedge  string        `json:"wedge,omitempty"`
+	// Wedge is present only when the run stopped making progress: the
+	// goroutines stuck on each node and why. A healthy run omits it.
+	Wedge *Wedge `json:"wedge,omitempty"`
 
 	Faults Faults `json:"faults"`
 
@@ -658,7 +660,7 @@ func rowKey(r Record) string {
 
 // emitAbort is the budget path's writer.
 func emitAbort(o Options) {
-	if err := emitRow(Record{
+	row := Record{
 		Bench:      o.BenchName,
 		Seed:       o.BenchSeed,
 		Arm:        o.BenchArm,
@@ -681,7 +683,17 @@ func emitAbort(o Options) {
 			Unread: fmt.Sprintf("budget %s exhausted: the planes were never read", o.Budget),
 		},
 		WallMs: o.elapsedMs(),
-	}); err != nil {
+	}
+	// The budget is one of the two ways a run wedges. Capture what is still
+	// live from outside the bubble and judge it like any other wedge, so the
+	// row says which goroutines were stuck instead of only that time ran out.
+	if w := WedgeLive(); w != nil {
+		row.Wedge = w
+		v := wedgeVerdict(w, o.ExpectsStall)
+		row.Checks = append(row.Checks, CheckRecord{Name: v.Name, State: v.State.String(), Detail: v.Detail})
+		row.Fingerprint = fingerprintOf(row)
+	}
+	if err := emitRow(row); err != nil {
 		fmt.Fprintf(os.Stderr, "runner: %v\n", err)
 	}
 }

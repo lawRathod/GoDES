@@ -129,7 +129,7 @@ func TestSeriesIsOutsideTheFingerprint(t *testing.T) {
 
 func TestRecordOfStampsTheSchemaVersion(t *testing.T) {
 	r := recordOf(Bench[struct{}]{Name: "b"}, 1, "quiet", "quiet", "ran", "", nil,
-		nil, "", "", nil, nil, nil, time.Millisecond)
+		nil, nil, "", nil, nil, nil, time.Millisecond)
 	if r.SchemaVersion != 1 {
 		t.Fatalf("schema_version = %d, want 1: a reader cannot stay compatible with rows whose shape it "+
 			"must infer from which keys happen to be present", r.SchemaVersion)

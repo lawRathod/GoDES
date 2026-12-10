@@ -210,6 +210,7 @@ func dstCPUStatus(gp *g, oldval, newval uint32) {
 	if dstSeedState == 0 || gp.bubble == nil {
 		return
 	}
+	dstWedgeStatus(gp, newval)
 	n, _ := dstCPUSlot(gp)
 	if newval == _Grunnable {
 		dstCPURunnable[n]++

@@ -121,6 +121,13 @@ backwards: fix a violation rather than listing it.
   then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
   `"charged_to_clock": true`, a field omitted when the mode is off.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
+- `record.json`'s `wedge` block is present only when a run stopped making progress: `reason` is
+  `deadlock` (synctest found every goroutine in the bubble durably blocked with no timer) or `budget`
+  (the wall budget expired while the bubble was still live). Each node lists its stuck goroutines with
+  `state` (waiting/runnable/running), the runtime `wait` reason, `on` (channel, mutex, select, net, ...),
+  the park function in `in`, `blocked_ms` and `blocked_at_ms` in virtual time, and the `spawn` go
+  statement. A detected wedge fails the run through the `no_wedge` check; a bench that declares
+  `Bench.ExpectsStall` records the same evidence as NA instead. The block is absent on a healthy run.
 - `record.json`'s `faults` block carries a row per plane: `transport`, `machine`, and `vfs` when a
   disk fault was declared. Disk faults are the `vfs.disk` site: `drop` on `fsync` or `syncdir`,
   `torn` on `write` (the first half takes effect), and `enospc` on `write`. Profiles `lostfsync`,

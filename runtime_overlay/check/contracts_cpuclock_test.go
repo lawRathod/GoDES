@@ -15,7 +15,7 @@ import (
 	"github.com/lawRathod/GoDES/runner"
 )
 
-const recipeCPUClock = "hooks/runtime/synctest.hook:19"
+const recipeCPUClock = "hooks/runtime/synctest.hook:23"
 
 // The clock contracts price only messages and bytes, so every charge is one
 // the probe makes by hand: a message is 1ms of CPU, a byte 1ps, and the parks

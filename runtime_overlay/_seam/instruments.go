@@ -95,6 +95,7 @@ func dstIdentReset() {
 		dstIdentTable[i] = dstIdentEntry{}
 	}
 	dstIdentLive, dstIdentOver = 0, 0
+	dstWedgeReset()
 }
 
 //go:linkname dstIdentCapN
@@ -129,6 +130,7 @@ func dstIdentAdd(gp *g, parent uint64) {
 			}
 			gp.dstSlot = slot + 1 // 1-based: 0 means "not registered"
 			dstIdentLive++
+			dstWedgeSpawn(gp)
 			return
 		}
 	}
@@ -140,6 +142,7 @@ func dstIdentDel(gp *g) {
 	if gp.dstSlot == 0 {
 		return
 	}
+	dstWedgeDeath(gp)
 	if slot := gp.dstSlot - 1; slot < dstIdentCap && dstIdentTable[slot].live != 0 {
 		dstIdentTable[slot] = dstIdentEntry{}
 		dstIdentLive--
@@ -154,6 +157,7 @@ func dstIdentBlock(gp *g, pc uintptr) {
 	}
 	if slot := gp.dstSlot - 1; slot < dstIdentCap {
 		dstIdentTable[slot].blockPC = pc
+		dstWedgeBlock(gp, pc)
 	}
 }
 

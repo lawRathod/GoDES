@@ -99,7 +99,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/runtime/runtime2.hook:49` | `runtime/runtime2.go` | after | killed-by-test | crash while running TestContractMutexWaitIdle |
 | `hooks/runtime/select.hook:19` | `runtime/select.go` | replace | killed-by-test | TestContractSelectSeed |
 | `hooks/runtime/select.hook:21` | `runtime/select.go` | before | killed-by-test | crash while running TestContractSelectAdoption |
-| `hooks/runtime/synctest.hook:19` | `runtime/synctest.go` | after | killed-by-test | TestContractCPUClockAcrossProcesses, TestContractCPUClockFaultClock, TestContractCPUClockRecord, TestContractCPUClockWake |
+| `hooks/runtime/synctest.hook:23` | `runtime/synctest.go` | after | killed-by-test | TestContractCPUClockAcrossProcesses, TestContractCPUClockFaultClock, TestContractCPUClockRecord, TestContractCPUClockWake |
 | `hooks/runtime/time.hook:14` | `runtime/time.go` | replace | killed-by-test | TestContractTimerOrder |
 | `hooks/runtime/time_nofake.hook:14` | `runtime/time_nofake.go` | after | killed-by-test | TestContractBubbleTime |
 | `hooks/runtime/vgetrandom_linux.hook:10` | `runtime/vgetrandom_linux.go` | after | killed-by-test | TestContractXSysGetrandom |
