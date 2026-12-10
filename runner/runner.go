@@ -216,7 +216,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 			}
 		}
 		// A bench runs in a synctest bubble, always: the bubble is the requirement, not a mode.
+		cal := cpuCalStart()
 		synctest.Test(t, body)
+		cpuCalReport(o.BenchArm, cal)
 	}()
 	if rtseam.SeamPresent() {
 		// What the run carried, first: a reader otherwise has to assume the defaults held, and

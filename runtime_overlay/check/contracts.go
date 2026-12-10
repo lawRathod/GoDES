@@ -194,6 +194,16 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSchedForcedOneP"},
 	},
 	{
+		Recipe:    "hooks/runtime/proc.hook:149",
+		Behaviour: "gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves.",
+		Tests:     []string{"TestContractCPUCountsTimesRates", "TestContractCPUZeroRatesNeutral", "TestContractCPURecord"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:151",
+		Behaviour: "casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once.",
+		Tests:     []string{"TestContractCPUMaxRunnable"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:53",
 		Behaviour: "newproc emits a trace spawn event carrying the child seed and goid.",
 		Tests:     []string{"TestContractTraceEvents"},

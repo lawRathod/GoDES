@@ -8,6 +8,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 )
 
 type deadlineError struct{}
@@ -55,6 +57,11 @@ type FakeConn struct {
 	pending  []*streamSlot
 
 	streamDrop bool
+
+	// arrivals counts the messages delivered into readBuf that no Read has
+	// charged yet. The CPU ledger charges a delivery to the node that reads
+	// it, so the receiver pays for its own deliveries.
+	arrivals uint64
 }
 
 // streamSlot is one write waiting for its turn in the stream: its delivery closure, and whether its
@@ -116,7 +123,11 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 	for {
 		if c.readBuf.Len() > 0 {
 			n, err := c.readBuf.Read(b)
+			arrivals := c.arrivals
+			c.arrivals = 0
 			c.mu.Unlock()
+			rtseam.ChargeCPU(rtseam.CPUMessage, arrivals)
+			rtseam.ChargeCPU(rtseam.CPUByte, uint64(n))
 			// We consumed bytes the peer had accepted: let its writer proceed (backpressure release).
 			c.signalPeerWritable()
 			return n, err
@@ -151,6 +162,8 @@ func (c *FakeConn) Write(b []byte) (int, error) {
 	data := make([]byte, len(b))
 	n := copy(data, b)
 	c.mu.Unlock()
+	// The sender pays for the bytes it hands the transport.
+	rtseam.ChargeCPU(rtseam.CPUByte, uint64(n))
 
 	off, queued := 0, 0
 	for off < len(data) {
@@ -421,6 +434,7 @@ func (c *FakeConn) deliverData(data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.readBuf.Write(data)
+	c.arrivals++
 	c.signalWakeup()
 }
 

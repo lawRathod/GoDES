@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults and network. The only exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir (host path), and commit, toolchain, tags, overlay (build identity). Regenerate on purpose with `make goldens` and review the diff.",
+  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults, network and the cpu ledger. The only exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir (host path), and commit, toolchain, tags, overlay (build identity). Regenerate on purpose with `make goldens` and review the diff.",
   "regen": "make goldens",
   "cells": [
     {
@@ -53,25 +53,25 @@
     }
   ],
   "records": {
-    "etcd/1/partition/armed": "fd314c68b0fa674e",
-    "etcd/1/partition/control": "d8f56fee999ff341",
-    "etcd/1/partition/control-again": "a471dd256758d358",
-    "etcd/1/quiet/quiet": "37bb5d61c979b2ba",
-    "etcd/1/quiet/quiet-again": "19b61f116a1402f3",
-    "etcd/2/partition/armed": "7cbd1c669734cd11",
-    "etcd/2/partition/control": "a40d65fe1d4c1fa2",
-    "etcd/2/partition/control-again": "61f55e4d844e23f4",
-    "etcd/2/quiet/quiet": "214671dbe6eff397",
-    "etcd/2/quiet/quiet-again": "f475ba74810fb9f4",
-    "workerpool/1/adversarial/armed": "84b95e8ad64d0f31",
-    "workerpool/1/adversarial/control": "3819305af731da5d",
-    "workerpool/1/adversarial/control-again": "29ead006a35df256",
-    "workerpool/1/quiet/quiet": "3fb141a54576d948",
-    "workerpool/1/quiet/quiet-again": "c44fa7c7e1388b84",
-    "workerpool/2/adversarial/armed": "6b76600c27458d0a",
-    "workerpool/2/adversarial/control": "c4ced96a5a77655e",
-    "workerpool/2/adversarial/control-again": "bd83877690ed2a06",
-    "workerpool/2/quiet/quiet": "506e9c086b74aea9",
-    "workerpool/2/quiet/quiet-again": "798177403527f2bc"
+    "etcd/1/partition/armed": "1c2fccdf36da5b2c",
+    "etcd/1/partition/control": "d8eb26c37f3ebd3d",
+    "etcd/1/partition/control-again": "6360c887e1612ed8",
+    "etcd/1/quiet/quiet": "e9642f953eae27f0",
+    "etcd/1/quiet/quiet-again": "947d7de2d67194dd",
+    "etcd/2/partition/armed": "f65cdfe92a530a0a",
+    "etcd/2/partition/control": "20de529b3d340629",
+    "etcd/2/partition/control-again": "6b97018f9ff05f11",
+    "etcd/2/quiet/quiet": "aadfae0de3ecdd67",
+    "etcd/2/quiet/quiet-again": "3e71f338210b0668",
+    "workerpool/1/adversarial/armed": "8bcbac76e9a98086",
+    "workerpool/1/adversarial/control": "11601aacfa1698d7",
+    "workerpool/1/adversarial/control-again": "715ec5a45bd899b8",
+    "workerpool/1/quiet/quiet": "ffb96d0aa2be77ff",
+    "workerpool/1/quiet/quiet-again": "37acded6622529c8",
+    "workerpool/2/adversarial/armed": "3e4e1021b0e644ec",
+    "workerpool/2/adversarial/control": "b0a0a6dcac16ae5f",
+    "workerpool/2/adversarial/control-again": "747c93a4cf43f3c6",
+    "workerpool/2/quiet/quiet": "02c5e58f4b608df9",
+    "workerpool/2/quiet/quiet-again": "4e789c6f1b20af30"
   }
 }

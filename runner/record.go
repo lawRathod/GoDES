@@ -61,6 +61,10 @@ type Record struct {
 	// Sched is the scheduler the run actually used. It is absent in a stock
 	// build, which has no seam to force or report one.
 	Sched *Sched `json:"sched,omitempty"`
+	// CPU is the modelled CPU ledger: the rates, and each node's busy time
+	// over the run's virtual span. It is absent in a stock build, which has no
+	// ledger, and on a row written before the run finished.
+	CPU *CPU `json:"cpu,omitempty"`
 	// HorizonMs is the VIRTUAL length the bench's plan asked for, when it declares one. It is recorded so a
 	// cell can be read as "10 s of virtual time" -- the wall budget is the harness's cost, not the world's.
 	HorizonMs int64          `json:"horizon_ms,omitempty"`

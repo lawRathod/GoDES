@@ -37,6 +37,15 @@ func dstNodeGet() uint32
 //go:nosplit
 func dstFillRandNode(b []byte) bool
 
+// dstCPUSyscall charges one syscall to the calling goroutine's node in the
+// runtime's CPU ledger. Every in-bubble call that reaches the funnel or a
+// wrapper branch is charged, virtualised or not: the model prices the call,
+// not whether the kernel was entered.
+//
+//go:linkname dstCPUSyscall runtime.dstCPUSyscallCharge
+//go:nosplit
+func dstCPUSyscall()
+
 // ---- per-node identity ----------------------------------------------------
 
 const (
@@ -358,6 +367,7 @@ func dstVirtualID(trap uintptr) (uintptr, bool) {
 	}
 	v, ok := dstNodeValue(trap, dstNodeGet())
 	if ok {
+		dstCPUSyscall()
 		dstSyscallVirtual++
 	}
 	return v, ok
@@ -384,6 +394,7 @@ func dstSyscallHook(trap, a1, a2 uintptr) (r1, r2, errno uintptr, handled bool) 
 	if !dstSeamActive() || !dstInBubble() {
 		return 0, 0, 0, false
 	}
+	dstCPUSyscall()
 	index := dstNodeGet()
 	switch trap {
 	case SYS_CLOCK_GETTIME:
@@ -457,6 +468,7 @@ func dstVirtualGettimeofday(tv *Timeval) bool {
 	}
 	tv.Sec = now / 1e9
 	tv.Usec = (now % 1e9) / 1e3
+	dstCPUSyscall()
 	dstSyscallVirtual++
 	return true
 }
@@ -474,6 +486,7 @@ func dstVirtualTime(t *Time_t) (Time_t, bool) {
 	if t != nil {
 		*t = sec
 	}
+	dstCPUSyscall()
 	dstSyscallVirtual++
 	return sec, true
 }

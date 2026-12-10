@@ -51,8 +51,24 @@ func ParsePins(spec string) ([]Pin, error) {
 	return out, nil
 }
 
-// Pins is the pins declared for this run: the files named by DSTPINFILE first, then DSTPIN on top of them.
+// Pins is the world pins declared for this run: the files named by DSTPINFILE first, then DSTPIN on top of
+// them. A runner-owned pin (the cpu.* rates) is not a world knob, so it is left out; cpuModel reads it.
 func Pins() ([]Pin, error) {
+	all, err := allPins()
+	if err != nil {
+		return nil, err
+	}
+	out := all[:0:0]
+	for _, p := range all {
+		if !isRunnerPin(p.Name) {
+			out = append(out, p)
+		}
+	}
+	return out, nil
+}
+
+// allPins is every declared pin, world and runner-owned alike.
+func allPins() ([]Pin, error) {
 	fromFiles, err := filePins()
 	if err != nil {
 		return nil, err

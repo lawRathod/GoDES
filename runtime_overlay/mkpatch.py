@@ -119,6 +119,7 @@ MODULES = [
     ("trace.go", "runtime/zz_seam_trace.go"),
     ("instruments.go", "runtime/zz_seam_instruments.go"),
     ("identity.go", "runtime/zz_seam_identity.go"),
+    ("cpu.go", "runtime/zz_seam_cpu.go"),
     ("faults.go", "runtime/zz_seam_faults.go"),
     ("net/net.go", "net/zz_seam_net.go"),
     ("adopt.go", "runtime/zz_seam_adopt.go"),

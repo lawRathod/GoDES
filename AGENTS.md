@@ -75,6 +75,11 @@ backwards: fix a violation rather than listing it.
 - `go tool godes record check <root> [--strict]` validates the rows under a record root: checks,
   fingerprint, series or a stated `"samples": "n/a: <reason>"`, and a unit per series measure.
   Budget-aborted, transcript and sweep-driver rows are counted as their own classes.
+- `go tool godes calibrate` measures the CPU ledger's rates on this machine (syscall, byte and message
+  timed outside a bubble; dispatch fitted to an etcd seed-1 run's real bubble CPU) and prints the
+  four constants to commit in `internal/seam/cpu.go`. A run overrides them with the runner-owned
+  pins `-pin cpu.dispatch_ps=N` (also `cpu.syscall_ps`, `cpu.byte_ps`, `cpu.message_ps`), which a
+  bench's world never sees.
 
 ## Reading output
 
@@ -87,6 +92,10 @@ backwards: fix a violation rather than listing it.
 - `priority` runs the goroutines of the highest-class node first (`runner.Bench.NodePriority`, node
   name -> class); `pct:K` is PCT-style: a seeded class over K levels per goroutine plus one
   promotion/demotion draw with probability 1/K. `pct` without K, or K outside 1..254, is refused.
+- `record.json`'s `cpu` block is a deterministic cost model, not a measurement: per node, busy =
+  dispatches, syscalls, bytes and messages times `cpu.model`'s rates; `util_pct` is busy / (the
+  node's declared NumCPU x `horizon_ms`), a negative `idle_ms` means the model over-subscribed the
+  node, and `series` is busy per 100 ms of virtual time. It is not part of `fingerprint`.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).

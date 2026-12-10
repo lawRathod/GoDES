@@ -411,6 +411,9 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 	if err := applySchedPolicy(b); err != nil {
 		t.Fatalf("runner: %s: %v", b.Name, err)
 	}
+	if err := applyCPUModel(); err != nil {
+		t.Fatalf("runner: %s: %v", b.Name, err)
+	}
 
 	if sched == nil {
 		first := runArm(t, b, runSeed, profile, "quiet", nil, RegimeWindow{})
@@ -683,8 +686,13 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	if len(b.NodePriority) > 0 {
 		rtseam.SetNodePriorities(b.NodePriority)
 	}
+	// The CPU ledger is per arm too: busy is what THIS arm's nodes were charged.
+	rtseam.ResetCPU()
 
 	var runStart time.Time
+	// cpuSpan is the virtual span the CPU ledger covers: the bubble's start to
+	// the end of this arm's teardown.
+	var cpuSpan time.Duration
 	var (
 		reg    *seam.Registry
 		ok     bool
@@ -865,6 +873,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			reg.Uninstall()
 			_ = reg.Close()
 		}
+		cpuSpan = time.Since(runStart)
 		return runErr
 	})
 
@@ -897,6 +906,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	r := recordOf(b, runSeed, arm, profile, outcome, desc, details, deadlines, wedge, envelope, sched,
 		verdicts, regime, time.Since(wallStart))
 	r.Series = seriesOf(samples, b.Units)
+	r.CPU = cpuBlock(cpuSpan.Milliseconds())
 	// The run's phases: the armed fault windows (the runner's, from the schedule) plus whatever the bench
 	// marked. Read only when the system came up -- a bench's phases are a function of its build.
 	var declared []Phase

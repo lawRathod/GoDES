@@ -146,3 +146,7 @@
 			return gp, false
 		}
 	}
+@@ after		mp.waitTraceSkip = traceskip
+	dstCPUPark(gp)
+@@ before		// See https://golang.org/cl/21503 for justification of the yield delay.
+	dstCPUStatus(gp, oldval, newval)

@@ -513,3 +513,22 @@ func TestWorldMatchesPins(t *testing.T) {
 		}
 	}
 }
+
+// TestRowMatchesCPUPins pins the resume key for the runner's own rate pins:
+// a cpu.* pin is matched against the row's cpu.model, never its world, so a
+// rate-pinned cell resumes and a cell at other rates does not.
+func TestRowMatchesCPUPins(t *testing.T) {
+	row := sweepRow{
+		World:    map[string]any{"Puts": json.Number("5")},
+		CPUModel: map[string]any{"dispatch_ps": json.Number("1000"), "source": "pinned"},
+	}
+	if !rowMatchesPins(row, map[string]string{"puts": "5", "cpu.dispatch_ps": "1000"}) {
+		t.Error("a row at the pinned rate and world did not match")
+	}
+	if rowMatchesPins(row, map[string]string{"cpu.dispatch_ps": "2000"}) {
+		t.Error("a row at another rate matched")
+	}
+	if rowMatchesPins(sweepRow{World: row.World}, map[string]string{"cpu.dispatch_ps": "1000"}) {
+		t.Error("a row with no cpu block matched a rate pin")
+	}
+}

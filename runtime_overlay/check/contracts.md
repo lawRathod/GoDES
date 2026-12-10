@@ -57,6 +57,8 @@ deletion.
 | `hooks/runtime/proc.hook:47` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:131` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
 | `hooks/runtime/proc.hook:133` | When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it. | TestContractSchedForcedOneP |
+| `hooks/runtime/proc.hook:149` | gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves. | TestContractCPUCountsTimesRates<br>TestContractCPUZeroRatesNeutral<br>TestContractCPURecord |
+| `hooks/runtime/proc.hook:151` | casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once. | TestContractCPUMaxRunnable |
 | `hooks/runtime/proc.hook:53` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
 | `hooks/os/sys.hook:6` | os.Hostname returns the calling goroutine's declared node hostname instead of the host's /proc/sys/kernel/hostname (or the platform's uname fallback). | TestContractNodeHostname<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/os/user/lookup.hook:7` | os/user.Current, and LookupId of the current uid, return the node's fixed user; the common wrapper sits above both the cgo and pure-Go lookups. | TestContractNodeUser<br>TestContractNodeIdentityAcrossProcesses |
@@ -118,6 +120,10 @@ deletion.
 | Contract | Recipes |
 | --- | --- |
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
+| `TestContractCPUCountsTimesRates` | `hooks/runtime/proc.hook:149` |
+| `TestContractCPUMaxRunnable` | `hooks/runtime/proc.hook:151` |
+| `TestContractCPURecord` | `hooks/runtime/proc.hook:149` |
+| `TestContractCPUZeroRatesNeutral` | `hooks/runtime/proc.hook:149` |
 | `TestContractChanAdoption` | `hooks/runtime/chan.hook:20` |
 | `TestContractCheapRandSeed` | `hooks/runtime/rand.hook:36`<br>`hooks/runtime/rand.hook:40` |
 | `TestContractClockEscapes` | `hooks/runtime/proc.hook:45` |
