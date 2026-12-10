@@ -160,9 +160,9 @@ func (ip *Interposer) BypassTotal() uint64 {
 	return n
 }
 
-// HookedPath is the host path, under its mount's scratch directory, of the file an installed
-// interposer opened as fd, as named at open. A file-cost model keys on it: /proc/self/fd names
-// the kernel object, not the file.
+// HookedPath names the file an installed interposer opened as fd: "vfs:<node>/<logical path>",
+// as named at open. A file-cost model keys on it, since /proc/self/fd names the kernel object,
+// not the file; the name carries no host path, so it is the same in every process.
 func HookedPath(fd int) (string, bool) {
 	ip := active.Load()
 	if ip == nil {
@@ -174,7 +174,7 @@ func HookedPath(fd int) (string, bool) {
 	if h == nil {
 		return "", false
 	}
-	return h.m.host(h.path), true
+	return "vfs:" + h.m.node + "/" + h.path, true
 }
 
 // call is the handler the runtime overlay invokes. handled=false sends the call down its stock
@@ -378,7 +378,7 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 			if h.append {
 				off, err = n.size()
 			} else {
-				off, err = syscall.Seek(fd, 0, io.SeekCurrent)
+				off, err = fdSeek(fd, 0, io.SeekCurrent)
 			}
 			if err != nil {
 				return r, 0, 0, 0, 0, true, err
@@ -397,11 +397,11 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 		if keep == len(p) {
 			return r, 0, 0, 0, 0, false, nil // the stock write runs, now journaled
 		}
-		if _, err := syscall.Pwrite(fd, p[:keep], off); err != nil {
+		if err := fdWriteAt(fd, p[:keep], off); err != nil {
 			return r, 0, 0, 0, 0, true, err
 		}
 		if op == opWrite && !h.append {
-			if _, err := syscall.Seek(fd, off+int64(len(p)), io.SeekStart); err != nil {
+			if _, err := fdSeek(fd, off+int64(len(p)), io.SeekStart); err != nil {
 				return r, 0, 0, 0, 0, true, err
 			}
 		}

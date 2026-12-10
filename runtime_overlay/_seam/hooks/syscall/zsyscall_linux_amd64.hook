@@ -39,3 +39,17 @@
 	if egid, ok := dstVirtualID(SYS_GETEGID); ok {
 		return int(egid)
 	}
+
+@@ after[goos=linux,goarch=amd64]	func Fdatasync(fd int) (err error) {
+	// The simulated disk's durability barrier: etcd's WAL and bbolt call Fdatasync directly, so
+	// a sync on a mounted descriptor commits in the mount here (runtime_overlay/_seam/vfs).
+	if ok, err := dstVFSSync(fd); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Fsync(fd int) (err error) {
+	// os.File.Sync reaches here: a file descriptor commits its data, a directory descriptor
+	// commits the directory's entries.
+	if ok, err := dstVFSSync(fd); ok {
+		return err
+	}

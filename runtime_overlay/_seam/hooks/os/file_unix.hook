@@ -1,0 +1,11 @@
+# os/file_unix.go
+#
+# Remove unlinks a file or an empty directory on the mount; the unlink is durable only once the
+# parent directory is fsynced.
+@@ after	func Remove(name string) error {
+	if ok, err := dstVFSOp(dstVFSOpRemove, name, "", 0); ok {
+		if err != nil {
+			return &PathError{Op: "remove", Path: name, Err: err}
+		}
+		return nil
+	}

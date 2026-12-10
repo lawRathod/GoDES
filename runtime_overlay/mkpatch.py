@@ -129,6 +129,10 @@ MODULES = [
     ("os/user/identity.go", "os/user/zz_seam_identity.go"),
     ("time/identity.go", "time/zz_seam_identity.go"),
     ("syscallvirt/syscall.go", "syscall/zz_seam_syscall.go"),
+    ("vfs/runtime.go", "runtime/zz_seam_vfs.go"),
+    ("vfs/os.go", "os/zz_seam_vfs.go"),
+    ("vfs/poll.go", "internal/poll/zz_seam_vfs.go"),
+    ("vfs/syscall.go", "syscall/zz_seam_vfs.go"),
 ]
 
 # Modules that exist only to inject faults. --no-faults omits them (and their

@@ -1,0 +1,11 @@
+# os/path.go
+#
+# RemoveAll walks the tree through unlinkat on directory descriptors, which no other hook sees,
+# so the whole call is routed at its entry.
+@@ after	func RemoveAll(path string) error {
+	if ok, err := dstVFSOp(dstVFSOpRemoveAll, path, "", 0); ok {
+		if err != nil {
+			return &PathError{Op: "RemoveAll", Path: path, Err: err}
+		}
+		return nil
+	}

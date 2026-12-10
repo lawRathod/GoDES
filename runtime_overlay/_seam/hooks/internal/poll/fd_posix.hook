@@ -1,0 +1,7 @@
+# internal/poll/fd_posix.go
+#
+# Ftruncate (os.File.Truncate) journals the tail a shrink removes, so a crash restores it.
+@@ after	func (fd *FD) Ftruncate(size int64) error {
+	if ok, err := dstVFSTruncate(fd.Sysfd, size); ok {
+		return err
+	}

@@ -1,0 +1,30 @@
+# os/file.go
+#
+# The simulated disk (runtime_overlay/_seam/vfs). Inside a bubble with a vfs.Interposer
+# registered, a path under a node's mount is opened, made or renamed on that node's mount; any
+# other path, and every call outside a bubble or with no interposer, takes the stock path.
+#
+# OpenFile is the one open every os entry point reaches (Open, Create, ReadFile, WriteFile,
+# CreateTemp), so hooking it is hooking open. The routed descriptor is a reopen of the file's
+# kernel object, wrapped as an ordinary *File under the caller's own name.
+#
+# Mkdir: MkdirAll and MkdirTemp both reach it, so etcd's directory layout lands on the mount.
+# Rename: the atomic-replace pattern (write tmp, fsync, rename, fsync dir) is what a crash tests.
+@@ after	func OpenFile(name string, flag int, perm FileMode) (*File, error) {
+	if f, ok, err := dstVFSOpenFile(name, flag, perm); ok {
+		return f, err
+	}
+@@ after	func Mkdir(name string, perm FileMode) error {
+	if ok, err := dstVFSOp(dstVFSOpMkdir, name, "", perm); ok {
+		if err != nil {
+			return &PathError{Op: "mkdir", Path: name, Err: err}
+		}
+		return nil
+	}
+@@ after	func Rename(oldpath, newpath string) error {
+	if ok, err := dstVFSOp(dstVFSOpRename, oldpath, newpath, 0); ok {
+		if err != nil {
+			return &LinkError{Op: "rename", Old: oldpath, New: newpath, Err: err}
+		}
+		return nil
+	}

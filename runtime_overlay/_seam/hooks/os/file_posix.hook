@@ -1,0 +1,11 @@
+# os/file_posix.go
+#
+# Chtimes sets the mount's modification time; it is the only way to move an mtime other than
+# writing, and a host utimensat on the mirror would change only the symlink's target.
+@@ after	func Chtimes(name string, atime time.Time, mtime time.Time) error {
+	if ok, err := dstVFSChtimes(name, mtime); ok {
+		if err != nil {
+			return &PathError{Op: "chtimes", Path: name, Err: err}
+		}
+		return nil
+	}
