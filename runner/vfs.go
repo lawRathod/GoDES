@@ -252,7 +252,7 @@ func (a *armDisk) armFaults(node string, sched *faults.Schedule, onLostSync func
 	if err != nil {
 		return err
 	}
-	fa, err := vfs.ScheduleFaults(sched, a.clock)
+	fa, err := vfs.ScheduleFaultsFor(sched, node, a.clock)
 	if err != nil {
 		return err
 	}
