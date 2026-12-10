@@ -10,8 +10,6 @@ import (
 	"github.com/lawRathod/GoDES/seed"
 	"math"
 	"os"
-	"runtime"
-	"sort"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -241,6 +239,11 @@ type Bench[S any] struct {
 	Script      func(s S) ([]Step, error)
 	Horizon     time.Duration
 	Settle      time.Duration
+	// ExpectsStall says the world is meant to stop making progress (a
+	// deliberate deadlock probe, for example). A detected wedge then records
+	// a no_wedge verdict of NA instead of FAIL, and a deadlock before the
+	// checks does not fail the test.
+	ExpectsStall bool
 }
 
 const defaultSettle = 5 * time.Millisecond
@@ -757,7 +760,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		verdicts    []Verdict
 		details     any
 		deadlines   map[string]int
-		wedge       string
+		wedge       *Wedge
 		envelope    string
 		desc        string
 		setupErr    error
@@ -792,6 +795,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		Schedule:     sched,
 		Episode:      episode,
 		Pinned:       PinNames(),
+		ExpectsStall: b.ExpectsStall,
 		// A nil schedule here is the runner's own decision that this arm is fault-free (the control, or a
 		// quiet cell), so Drive must not go behind it and read DSTFAULTS. See Options.Unfaulted.
 		Unfaulted: sched == nil,
@@ -920,20 +924,28 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	outcome := "ran"
 	switch {
 	case wedged:
-		if len(verdicts) > 0 {
-			wedge = "checks completed; the world did not quiesce before the bubble closed"
-			if parked := parkedIn(); parked != "" {
-				wedge += "; parked in: " + parked
-			}
+		checksRan := len(verdicts) > 0
+		if w := WedgeAtDeadlock(); w != nil {
+			wedge = w
+		} else {
+			wedge = wedgeFallback("deadlock")
+		}
+		verdicts = append(verdicts, wedgeVerdict(wedge, b.ExpectsStall))
+		if checksRan {
+			summary := wedgeSummary(wedge)
 			if netObs != nil {
 				if worst := netObs.MaxLatencyMs(); worst > 0 {
-					wedge += fmt.Sprintf(" (worst applied delivery latency %dms)", worst)
+					summary += fmt.Sprintf(" (worst applied delivery latency %dms)", worst)
 				}
 			}
-			t.Logf("runner: %s: %s", label, wedge)
+			t.Logf("runner: %s: checks completed, but the world did not quiesce: %s", label, summary)
 		} else {
 			outcome = "wedged"
-			t.Errorf("runner: %s: the bubble deadlocked before any check could run", label)
+			if b.ExpectsStall {
+				t.Logf("runner: %s: the bubble deadlocked as declared: %s", label, wedgeSummary(wedge))
+			} else {
+				t.Errorf("runner: %s: the bubble deadlocked before any check could run: %s", label, wedgeSummary(wedge))
+			}
 		}
 	case setupErr != nil:
 		outcome = "setup-failed"
@@ -1045,93 +1057,6 @@ func tally(vs []Verdict) (pass, fail, na int) {
 	return pass, fail, na
 }
 
-// recordOf assembles the row for one run.
-func trimFrameArgs(line string) string {
-	line = strings.TrimSpace(line)
-	if !strings.HasSuffix(line, ")") {
-		return ""
-	}
-	if i := strings.LastIndex(line, "("); i > 0 {
-		return strings.TrimRight(line[:i], " ")
-	}
-	return ""
-}
-
-func frameNoise(fn string) bool {
-	// The library's own internal/seam frames are application-adjacent: they
-	// were export/seam, net/seam and faults/machine before the layout move and
-	// were never runtime noise. Only the standard library's internal/ packages
-	// are.
-	if strings.Contains(fn, "GoDES/internal/") {
-		return false
-	}
-	for _, nz := range []string{"runtime.", "sync.", "testing.", "GoDES/runner.", "internal/", "os/signal", ".TestBench", "main.main"} {
-		if strings.Contains(fn, nz) {
-			return true
-		}
-	}
-	return false
-}
-
-// nextFrames returns up to `want` non-noise frames after `after` in a goroutine's stack block: the callers of
-// the frame that is parked, in order.
-func nextFrames(block, after string, want int) []string {
-	var out []string
-	passed := false
-	for _, raw := range strings.Split(block, "\n") {
-		fn := trimFrameArgs(raw)
-		if fn == "" {
-			continue
-		}
-		if !passed {
-			if fn == after {
-				passed = true
-			}
-			continue
-		}
-		if !frameNoise(fn) {
-			out = append(out, fn)
-			if len(out) == want {
-				break
-			}
-		}
-	}
-	return out
-}
-
-// parkedIn names the goroutines that kept the bubble from closing, instead of leaving a reader -- or the author -- to guess.
-func parkedIn() string {
-	buf := make([]byte, 1<<20)
-	n := runtime.Stack(buf, true)
-	var names []string
-	seen := map[string]bool{}
-	for _, block := range strings.Split(string(buf[:n]), "\n\ngoroutine ") {
-		for _, raw := range strings.Split(block, "\n") {
-			fn := trimFrameArgs(raw)
-			if fn == "" || frameNoise(fn) || !strings.Contains(fn, ".") {
-				continue
-			}
-			label := fn
-			for _, next := range nextFrames(block, fn, 3) {
-				label += " <- " + next
-			}
-			if !seen[label] {
-				seen[label] = true
-				names = append(names, label)
-			}
-			break
-		}
-	}
-	sort.Strings(names)
-	if len(names) > 5 {
-		names = append(names[:5], "...")
-	}
-	if len(names) == 0 {
-		return "only the harness itself (no target or seam frame was parked)"
-	}
-	return strings.Join(names, ", ")
-}
-
 func expOf[S any](b Bench[S], profile string) string {
 	if b.Exp != "" {
 		return b.Exp
@@ -1140,7 +1065,7 @@ func expOf[S any](b Bench[S], profile string) string {
 }
 
 func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string, details any,
-	deadlines map[string]int, wedge, envelope string, sched *faults.Schedule, verdicts []Verdict,
+	deadlines map[string]int, wedge *Wedge, envelope string, sched *faults.Schedule, verdicts []Verdict,
 	regime *Regime, wall time.Duration) Record {
 	r := Record{
 		Bench: b.Name,

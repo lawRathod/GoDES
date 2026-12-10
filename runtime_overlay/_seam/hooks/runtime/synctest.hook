@@ -15,6 +15,13 @@
 # faulthooks/, and this recipe keeps its anchor line, so the fault hook still
 # replaces that line with dstFaultAdvance: the fault clock picks the advance,
 # then the charged CPU may only delay it.
+#
+# The wedge detector captures the bubble at the edge of synctest's deadlock
+# decision, after the loop has ended and before the panic. Every goroutine in
+# the bubble is parked at this point, so the per-goroutine table is stable.
 
 @@ after			bubble.now = next
 		bubble.now = dstCPUClockAdvance(bubble.id, bubble.now)
+
+@@ before		if total != 1 {
+	dstWedgeCapture(bubble)

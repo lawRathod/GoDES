@@ -53,7 +53,7 @@ check-scripts:
 check-overlay: overlay
 	cd runtime_overlay/check && \
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 OVERLAY_CONTRACT_SUITE=1 \
-		$(GO) test -tags dstseed,faultcheck,dstfault \
+		$(GO) test -tags dstseed,faultcheck,dstfault,dstseam \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
 			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestProbeGoldenComparisonRejectsBothDirections|TestLeakScoreboard.*|TestOverlayContractInventory)$$' \
 			-count=1 -timeout 600s .
@@ -66,7 +66,7 @@ check-overlay: overlay
 check-overlay-race: overlay
 	cd runtime_overlay/check && \
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
-		$(GO) test -race -tags dstseed,faultcheck,dstfault \
+		$(GO) test -race -tags dstseed,faultcheck,dstfault,dstseam \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
 			-run '^(TestContractNode(Hostname|User|NumCPU|TimeLocal|IdentityAcrossProcesses)|TestContractNetDialConcurrent|TestContractNetDialRoutes|TestContractNetListenRoutes)$$' \
 			-count=1 -timeout 300s .
@@ -85,7 +85,7 @@ mutation-gate: overlay
 goldens: overlay
 	cd runtime_overlay/check && \
 		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 DSTGOLDEN_UPDATE=1 \
-		$(GO) test -tags dstseed,faultcheck,dstfault \
+		$(GO) test -tags dstseed,faultcheck,dstfault,dstseam \
 			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
 			-run '^TestCrossProcessDeterminism$$' -count=1 -timeout 600s .
 	cd runner && DSTGOLDEN_UPDATE=1 \

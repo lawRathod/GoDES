@@ -145,8 +145,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:14",
-		Behaviour: "gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay.",
-		Tests:     []string{"TestContractTraceEvents", "TestContractIdentityLeak", "TestContractSwitchDelay"},
+		Behaviour: "gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution (and the wedge block's blocked_in site), and applies the DSSWEEP switch delay.",
+		Tests:     []string{"TestContractTraceEvents", "TestContractIdentityLeak", "TestContractSwitchDelay", "TestContractWedgeLockCycle", "TestContractWedgeChannel"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:18",
@@ -180,8 +180,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:47",
-		Behaviour: "A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC.",
-		Tests:     []string{"TestContractIdentityLeak"},
+		Behaviour: "A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC; the wedge table starts a row for it in the same slot.",
+		Tests:     []string{"TestContractIdentityLeak", "TestContractWedgeLockCycle", "TestContractWedgeChannel", "TestContractWedgeBudget"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:131",
@@ -194,9 +194,14 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSchedForcedOneP"},
 	},
 	{
-		Recipe:    "hooks/runtime/synctest.hook:19",
+		Recipe:    "hooks/runtime/synctest.hook:23",
 		Behaviour: "With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged.",
 		Tests:     []string{"TestContractCPUClockWake", "TestContractCPUClockAcrossProcesses", "TestContractCPUClockOffNeutral", "TestContractCPUClockRecord", "TestContractCPUClockFaultClock"},
+	},
+	{
+		Recipe:    "hooks/runtime/synctest.hook:26",
+		Behaviour: "When synctest decides a bubble is deadlocked, the runtime captures every live goroutine in it before the panic: node, status, wait reason, spawn and park sites, and virtual time blocked, so the runner can write a wedge block instead of only an outcome.",
+		Tests:     []string{"TestContractWedgeLockCycle", "TestContractWedgeChannel", "TestContractWedgeHealthy"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:149",
@@ -205,8 +210,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:151",
-		Behaviour: "casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once.",
-		Tests:     []string{"TestContractCPUMaxRunnable"},
+		Behaviour: "casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once; it also keeps the wedge row's status, wait reason and virtual wait start current.",
+		Tests:     []string{"TestContractCPUMaxRunnable", "TestContractWedgeBudget"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:53",
@@ -602,7 +607,7 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
-		Recipe:    "hooks/runtime/vgetrandom_linux.hook:10",
+		Recipe:    "hooks/runtime/vgetrandom_linux.hook:12",
 		Behaviour: "Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed.",
 		Tests:     []string{"TestContractXSysGetrandom"},
 	},

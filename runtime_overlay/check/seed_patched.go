@@ -80,6 +80,13 @@ func dstIdentLiveN() uint64
 //go:linkname dstIdentOverflow runtime.dstIdentOverflow
 func dstIdentOverflow() uint64
 
+// The vDSO getrandom refusal count: the hook that keeps unix.Getrandom on the
+// seeded syscall funnel is unobservable on a host whose VDSO already lacks
+// __vdso_getrandom, so the contract counts the refusal itself.
+//
+//go:linkname dstVgetrandomBlocks runtime.dstVgetrandomBlocksN
+func dstVgetrandomBlocks() uint64
+
 // Feature B: real syscalls made while a bubble is in scope.
 
 //go:linkname dstEscEnable runtime.dstEscEnable

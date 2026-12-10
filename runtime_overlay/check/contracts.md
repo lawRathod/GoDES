@@ -47,19 +47,20 @@ deletion.
 | `hooks/runtime/mgcscavenge.hook:14` | scavengerState.ready does not arm sysmon's scavenger wake while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
-| `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution, and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay |
+| `hooks/runtime/proc.hook:14` | gopark records a trace park event, stamps the goroutine's blocking PC for leak attribution (and the wedge block's blocked_in site), and applies the DSSWEEP switch delay. | TestContractTraceEvents<br>TestContractIdentityLeak<br>TestContractSwitchDelay<br>TestContractWedgeLockCycle<br>TestContractWedgeChannel |
 | `hooks/runtime/proc.hook:18` | schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo|priority|pct:K, unknown or pct without K in 1..254 fatal), the feature gates, and DSSWEEP, failing closed on malformed values. | TestContractSeedEnv<br>TestContractFeatureGates<br>TestContractSchedPolicies<br>TestContractSchedPCTInvalid<br>TestContractSwitchDelay |
 | `hooks/runtime/proc.hook:122` | schedinit reads DSTSEED from the raw environment before maps.AlgInit, so the process-wide map hash key is seeded before the first map exists. | TestContractMapHashCrossProcess |
 | `hooks/runtime/proc.hook:127` | The bootstrapRand draws made by maps.AlgInit are bracketed as map hash key draws, so hashkey and aeskeysched are seeded while every other bootstrap draw stays stock. | TestContractMapHashCrossProcess |
 | `hooks/runtime/proc.hook:35` | goready records a trace ready event whose parent is the waking goroutine. | TestContractTraceEvents |
 | `hooks/runtime/proc.hook:43` | A goroutine's identity-table entry is freed when it exits. | TestContractIdentityLeak |
 | `hooks/runtime/proc.hook:45` | entersyscall counts a real syscall made while a bubble is in scope. | TestContractClockEscapes |
-| `hooks/runtime/proc.hook:47` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC. | TestContractIdentityLeak |
+| `hooks/runtime/proc.hook:47` | A new goroutine inherits a seed from its parent's stream and is registered in the identity table with its spawn PC; the wedge table starts a row for it in the same slot. | TestContractIdentityLeak<br>TestContractWedgeLockCycle<br>TestContractWedgeChannel<br>TestContractWedgeBudget |
 | `hooks/runtime/proc.hook:131` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled |
 | `hooks/runtime/proc.hook:133` | When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it. | TestContractSchedForcedOneP |
-| `hooks/runtime/synctest.hook:19` | With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged. | TestContractCPUClockWake<br>TestContractCPUClockAcrossProcesses<br>TestContractCPUClockOffNeutral<br>TestContractCPUClockRecord<br>TestContractCPUClockFaultClock |
+| `hooks/runtime/synctest.hook:23` | With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged. | TestContractCPUClockWake<br>TestContractCPUClockAcrossProcesses<br>TestContractCPUClockOffNeutral<br>TestContractCPUClockRecord<br>TestContractCPUClockFaultClock |
+| `hooks/runtime/synctest.hook:26` | When synctest decides a bubble is deadlocked, the runtime captures every live goroutine in it before the panic: node, status, wait reason, spawn and park sites, and virtual time blocked, so the runner can write a wedge block instead of only an outcome. | TestContractWedgeLockCycle<br>TestContractWedgeChannel<br>TestContractWedgeHealthy |
 | `hooks/runtime/proc.hook:149` | gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves. | TestContractCPUCountsTimesRates<br>TestContractCPUZeroRatesNeutral<br>TestContractCPURecord |
-| `hooks/runtime/proc.hook:151` | casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once. | TestContractCPUMaxRunnable |
+| `hooks/runtime/proc.hook:151` | casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once; it also keeps the wedge row's status, wait reason and virtual wait start current. | TestContractCPUMaxRunnable<br>TestContractWedgeBudget |
 | `hooks/runtime/proc.hook:53` | newproc emits a trace spawn event carrying the child seed and goid. | TestContractTraceEvents |
 | `hooks/os/sys.hook:6` | os.Hostname returns the calling goroutine's declared node hostname instead of the host's /proc/sys/kernel/hostname (or the platform's uname fallback). | TestContractNodeHostname<br>TestContractNodeIdentityAcrossProcesses |
 | `hooks/os/user/lookup.hook:7` | os/user.Current, and LookupId of the current uid, return the node's fixed user; the common wrapper sits above both the cgo and pure-Go lookups. | TestContractNodeUser<br>TestContractNodeIdentityAcrossProcesses |
@@ -136,7 +137,7 @@ deletion.
 | `hooks/internal/poll/fd_unix.hook:25` | Closing a mounted descriptor forgets it before its number can be reused, so a later host file on that number is not routed. | TestContractVFSClose |
 | `hooks/syscall/zsyscall_linux_amd64.hook:43` | Fdatasync on a mounted descriptor commits the file's data in the mount, so a crash keeps it. | TestContractVFSFdatasync |
 | `hooks/syscall/zsyscall_linux_amd64.hook:50` | Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced; a lost-fsync fault returns success without committing. | TestContractVFSFsync<br>TestContractVFSDirSync<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime |
-| `hooks/runtime/vgetrandom_linux.hook:10` | Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed. | TestContractXSysGetrandom |
+| `hooks/runtime/vgetrandom_linux.hook:12` | Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed. | TestContractXSysGetrandom |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10` | unix.Getegid calls package syscall's virtualised Getegid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21` | unix.Geteuid calls package syscall's virtualised Geteuid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32` | unix.Getgid calls package syscall's virtualised Getgid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
@@ -155,11 +156,11 @@ deletion.
 | Contract | Recipes |
 | --- | --- |
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
-| `TestContractCPUClockAcrossProcesses` | `hooks/runtime/synctest.hook:19` |
-| `TestContractCPUClockFaultClock` | `faulthooks/runtime/synctest.hook:16`<br>`hooks/runtime/synctest.hook:19` |
-| `TestContractCPUClockOffNeutral` | `hooks/runtime/synctest.hook:19` |
-| `TestContractCPUClockRecord` | `hooks/runtime/synctest.hook:19` |
-| `TestContractCPUClockWake` | `hooks/runtime/synctest.hook:19` |
+| `TestContractCPUClockAcrossProcesses` | `hooks/runtime/synctest.hook:23` |
+| `TestContractCPUClockFaultClock` | `faulthooks/runtime/synctest.hook:16`<br>`hooks/runtime/synctest.hook:23` |
+| `TestContractCPUClockOffNeutral` | `hooks/runtime/synctest.hook:23` |
+| `TestContractCPUClockRecord` | `hooks/runtime/synctest.hook:23` |
+| `TestContractCPUClockWake` | `hooks/runtime/synctest.hook:23` |
 | `TestContractCPUCountsTimesRates` | `hooks/runtime/proc.hook:149` |
 | `TestContractCPUMaxRunnable` | `hooks/runtime/proc.hook:151` |
 | `TestContractCPURecord` | `hooks/runtime/proc.hook:149` |
@@ -267,6 +268,10 @@ deletion.
 | `TestContractVFSTornWrite` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
 | `TestContractVFSTruncateJournal` | `hooks/internal/poll/fd_posix.hook:4` |
 | `TestContractVFSWriteJournal` | `hooks/internal/poll/fd_unix.hook:13` |
+| `TestContractWedgeBudget` | `hooks/runtime/proc.hook:151`<br>`hooks/runtime/proc.hook:47` |
+| `TestContractWedgeChannel` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:26` |
+| `TestContractWedgeHealthy` | `hooks/runtime/synctest.hook:26` |
+| `TestContractWedgeLockCycle` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:26` |
 | `TestContractXSysClock` | `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24` |
-| `TestContractXSysGetrandom` | `hooks/runtime/vgetrandom_linux.hook:10` |
+| `TestContractXSysGetrandom` | `hooks/runtime/vgetrandom_linux.hook:12` |
 | `TestContractXSysIdentity` | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:44`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43` |

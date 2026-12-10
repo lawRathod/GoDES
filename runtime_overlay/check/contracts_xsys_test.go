@@ -31,7 +31,7 @@ const (
 	recipeXSysGetresgid     = "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55"
 	recipeXSysGettimeofday  = "modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11"
 	recipeXSysTime          = "modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24"
-	recipeRuntimeVgetrandom = "hooks/runtime/vgetrandom_linux.hook:10"
+	recipeRuntimeVgetrandom = "hooks/runtime/vgetrandom_linux.hook:12"
 )
 
 // TestContractXSysIdentity proves the RawSyscallNoError wrappers answer with
@@ -135,6 +135,7 @@ func TestContractXSysGetrandom(t *testing.T) {
 	setupSyscallNodes(t)
 
 	synctest.Test(t, func(t *testing.T) {
+		before := dstVgetrandomBlocks()
 		draw := func(node uint32) []byte {
 			dstNodeSet(node)
 			dstSetSeed(42)
@@ -147,6 +148,13 @@ func TestContractXSysGetrandom(t *testing.T) {
 		a1 := draw(1)
 		a2 := draw(1)
 		b1 := draw(2)
+		// The seeded bytes above prove the fallback worked on a host whose
+		// VDSO supports getrandom. On a host whose VDSO does not, the stock
+		// path is already unsupported, so only the refusal count shows the
+		// hook is present.
+		if got := dstVgetrandomBlocks() - before; got != 3 {
+			t.Fatalf("runtime.vgetrandom refused the vDSO path %d time(s) for 3 unix.Getrandom calls: the bubble hook is missing", got)
+		}
 		if !bytes.Equal(a1, a2) {
 			t.Fatalf("two node-1 unix.Getrandom calls with seed 42 differ: %x vs %x", a1, a2)
 		}
