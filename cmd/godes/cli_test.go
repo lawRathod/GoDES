@@ -347,6 +347,18 @@ func TestSweepPolicies(t *testing.T) {
 	if _, err := sweepPolicies([]string{"bogus"}); err == nil {
 		t.Fatal("sweepPolicies accepted an unknown policy")
 	}
+	got, err = sweepPolicies([]string{"pct:5", "priority", "pct:2", "pct:5"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(got, ",") != "pct:5,priority,pct:2" {
+		t.Fatalf("policies = %v, want pct:5,priority,pct:2", got)
+	}
+	for _, bad := range []string{"pct", "pct:0", "pct:x"} {
+		if _, err := sweepPolicies([]string{bad}); err == nil {
+			t.Fatalf("sweepPolicies accepted %q", bad)
+		}
+	}
 }
 
 // TestSweepPolicyAxisRunsAndResumes drives one cell through the policy axis:

@@ -5,6 +5,8 @@ import (
 	"io"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 )
 
 // seamTraceBuf is the runtime buffer's event capacity (mkpatch.py dstTraceBuf).
@@ -20,7 +22,17 @@ const (
 	SchedSeeded
 	// SchedLIFO always uses the runnext slot, so the newest-ready goroutine runs next.
 	SchedLIFO
+	// SchedPriority runs the goroutines of the highest-class node first; a
+	// node's class comes from SetNodePriorities. Within a class, ready order.
+	SchedPriority
+	// SchedPCT is PCT-style: each goroutine's class is a seeded draw over K
+	// levels at spawn, and it may be promoted or demoted once, with
+	// probability 1/K per ready. Within a class, ready order.
+	SchedPCT
 )
+
+// MaxPCTLevels is the largest K the runtime accepts for pct.
+const MaxPCTLevels = 254
 
 func (p SchedPolicy) String() string {
 	switch p {
@@ -30,29 +42,64 @@ func (p SchedPolicy) String() string {
 		return "seeded"
 	case SchedLIFO:
 		return "lifo"
+	case SchedPriority:
+		return "priority"
+	case SchedPCT:
+		return "pct"
 	default:
 		return "unknown"
 	}
 }
 
-// ParseSchedPolicy accepts exactly the three names the overlay understands. An
-// unknown name is an error, never a fallback to fifo.
-func ParseSchedPolicy(s string) (SchedPolicy, error) {
+// SchedSpec is a policy with its parameter: K is pct's level count and is 0
+// for every other policy.
+type SchedSpec struct {
+	Policy SchedPolicy
+	K      uint32
+}
+
+// String is the spelling DSTSCHED and -sched accept: "pct:K" for pct, the
+// bare name otherwise.
+func (s SchedSpec) String() string {
+	if s.Policy == SchedPCT {
+		return fmt.Sprintf("pct:%d", s.K)
+	}
+	return s.Policy.String()
+}
+
+// ParseSched accepts exactly the names the overlay understands: fifo, seeded,
+// lifo, priority, and pct:K with K in 1..MaxPCTLevels. An unknown name, pct
+// without K, or K out of range is an error, never a fallback to fifo.
+func ParseSched(s string) (SchedSpec, error) {
 	switch s {
 	case "fifo":
-		return SchedFIFO, nil
+		return SchedSpec{Policy: SchedFIFO}, nil
 	case "seeded":
-		return SchedSeeded, nil
+		return SchedSpec{Policy: SchedSeeded}, nil
 	case "lifo":
-		return SchedLIFO, nil
-	default:
-		return 0, fmt.Errorf("unknown scheduler policy %q (have fifo, seeded, lifo)", s)
+		return SchedSpec{Policy: SchedLIFO}, nil
+	case "priority":
+		return SchedSpec{Policy: SchedPriority}, nil
 	}
+	if rest, ok := strings.CutPrefix(s, "pct"); ok {
+		if rest == "" {
+			return SchedSpec{}, fmt.Errorf("scheduler policy pct needs a level count: pct:K with K in 1..%d", MaxPCTLevels)
+		}
+		digits, ok := strings.CutPrefix(rest, ":")
+		k, err := strconv.ParseUint(digits, 10, 32)
+		if !ok || err != nil || k < 1 || k > MaxPCTLevels {
+			return SchedSpec{}, fmt.Errorf("scheduler policy %q: pct:K needs K in 1..%d", s, MaxPCTLevels)
+		}
+		return SchedSpec{Policy: SchedPCT, K: uint32(k)}, nil
+	}
+	return SchedSpec{}, fmt.Errorf("unknown scheduler policy %q (have fifo, seeded, lifo, priority, pct:K)", s)
 }
 
 // SchedState is what the runtime actually did for this process.
 type SchedState struct {
-	Policy       SchedPolicy
+	Policy SchedPolicy
+	// K is pct's level count; 0 for every other policy.
+	K            uint32
 	Procs        int32
 	AsyncPreempt bool
 	// Forced is true when the seam changed either effective value from what
@@ -60,10 +107,10 @@ type SchedState struct {
 	Forced bool
 }
 
-// SetSchedPolicy sets the runtime's run-queue policy for the rest of the
-// process. It reports whether the build carries the seam; a stock build cannot
-// honour a policy request.
-func SetSchedPolicy(p SchedPolicy) bool { return setSchedPolicy(p) }
+// SetSched sets the runtime's run-queue policy for the rest of the process.
+// It reports whether the build carries the seam; a stock build cannot honour
+// a policy request.
+func SetSched(s SchedSpec) bool { return setSched(s) }
 
 // SchedSnapshot reports the runtime's effective scheduler state. The bool is
 // false for a stock build, which has no seam to report.

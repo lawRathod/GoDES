@@ -169,7 +169,8 @@ func dstNodeGet() uint32 {
 
 // dstNodeSet makes index the calling goroutine's node and returns the previous
 // one. newproc1 copies it to every child, so a node scope covers the whole
-// spawn tree it starts.
+// spawn tree it starts. Under the priority policy the goroutine also takes the
+// new node's class, so a goroutine runs at the class of the node it is in.
 //
 //go:linkname dstNodeSet
 //go:nosplit
@@ -180,6 +181,9 @@ func dstNodeSet(index uint32) uint32 {
 	}
 	prev := g.dstNode
 	g.dstNode = index
+	if dstSchedPolicy == dstSchedPriority {
+		g.dstPrio = dstNodeClass(index)
+	}
 	return prev
 }
 

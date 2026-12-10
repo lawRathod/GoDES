@@ -34,7 +34,7 @@ usage:
 bench run flags:
   -seed N              DSTSEED (a seed is one world)
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
-  -sched POLICY        DSTSCHED (fifo|seeded|lifo; default fifo)
+  -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K; default fifo)
   -pin K=V             force one world knob; repeatable (runner-pin benches)
   -pinfile FILE        a named world; repeatable, -pin wins
   -pins                ask the bench to list its pinnable knobs (DSTPINS=1)
@@ -298,7 +298,7 @@ func benchRun(args []string) error {
 			if err != nil {
 				return err
 			}
-			if _, err := seam.ParseSchedPolicy(v); err != nil {
+			if _, err := seam.ParseSched(v); err != nil {
 				return err
 			}
 			sched = v

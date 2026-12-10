@@ -22,9 +22,15 @@
 	dstSeed uint64
 	// dstNode is this goroutine's simulated node index: 0 is the unlabelled
 	// harness, and 1.. are the nodes the seam registered by name. It is
-	// inherited by every child in newproc1. It is identity only: no draw,
-	// scheduling or fault decision reads it, and it never feeds dstSeed.
-	dstNode   uint32
+	// inherited by every child in newproc1. No draw or fault decision reads
+	// it and it never feeds dstSeed; only the priority policy maps it to a
+	// class (dstNodePrio).
+	dstNode uint32
+	// dstPrio is the goroutine's run-queue class under the priority and pct
+	// policies (higher runs first), set at spawn; dstPrioN is pct's per-
+	// goroutine draw ordinal at dstSitePrio, or dstPrioMoved once it moved.
+	dstPrio   uint8
+	dstPrioN  uint32
 	dstRunq   uint32
 	dstSelect uint32
 	dstMap    uint32

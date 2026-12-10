@@ -98,10 +98,15 @@ type Record struct {
 // asked for, the P count and async-preemption setting the runtime ended up
 // with, and whether the seam had to override the host to get there.
 type Sched struct {
-	Policy       string `json:"policy"`
-	Procs        int32  `json:"procs"`
-	AsyncPreempt bool   `json:"async_preempt"`
-	Forced       bool   `json:"forced"`
+	Policy string `json:"policy"`
+	// K is pct's level count; absent for every other policy.
+	K uint32 `json:"k,omitempty"`
+	// Classes is the priority policy's node table (name -> class, "" is the
+	// harness), recorded only under that policy.
+	Classes      map[string]uint8 `json:"classes,omitempty"`
+	Procs        int32            `json:"procs"`
+	AsyncPreempt bool             `json:"async_preempt"`
+	Forced       bool             `json:"forced"`
 }
 
 type Faults struct {
@@ -557,12 +562,17 @@ func schedBlock() *Sched {
 	if !ok {
 		return nil
 	}
-	return &Sched{
+	sc := &Sched{
 		Policy:       st.Policy.String(),
+		K:            st.K,
 		Procs:        st.Procs,
 		AsyncPreempt: st.AsyncPreempt,
 		Forced:       st.Forced,
 	}
+	if st.Policy == rtseam.SchedPriority {
+		sc.Classes = rtseam.NodePriorities()
+	}
+	return sc
 }
 
 // rowKey identifies one arm of one cell, which is the unit a record file may only carry once.
@@ -571,6 +581,9 @@ func rowKey(r Record) string {
 	policy := ""
 	if r.Sched != nil {
 		policy = r.Sched.Policy
+		if r.Sched.K != 0 {
+			policy += fmt.Sprintf(":%d", r.Sched.K)
+		}
 	}
 	return fmt.Sprintf("%s@%d/%s/%s/%s", r.Bench, r.Seed, r.Profile, r.Arm, policy)
 }

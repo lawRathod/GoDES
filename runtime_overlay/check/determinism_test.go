@@ -404,8 +404,8 @@ func boolInt(v bool) int {
 // second leg turns AES off so hashkey, not aeskeysched, places the keys.
 func TestContractMapHashCrossProcess(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/proc.hook:116",
-		"hooks/runtime/proc.hook:121",
+		"hooks/runtime/proc.hook:122",
+		"hooks/runtime/proc.hook:127",
 		"hooks/runtime/rand.hook:48",
 	)
 

@@ -446,7 +446,7 @@ func TestContractSelectSeed(t *testing.T) {
 // GOMAXPROCS=1 and asyncpreemptoff=1. It also proves the record's "forced" bit
 // distinguishes an override from an environment that already agreed.
 func TestContractSchedForcedOneP(t *testing.T) {
-	declareContract(t, "hooks/runtime/proc.hook:127")
+	declareContract(t, "hooks/runtime/proc.hook:133")
 
 	type probe struct {
 		procs, async, forced uint32
@@ -555,7 +555,7 @@ func TestContractSchedPolicies(t *testing.T) {
 	if err == nil {
 		t.Fatalf("DSTSCHED=bogus was accepted:\n%s", out)
 	}
-	if !strings.Contains(out, "DSTSCHED must be fifo, seeded or lifo") {
+	if !strings.Contains(out, "DSTSCHED must be fifo, seeded, lifo, priority or pct:K") {
 		t.Fatalf("DSTSCHED=bogus failed for the wrong reason:\n%s", out)
 	}
 }
@@ -595,10 +595,10 @@ func TestContractSchedLIFO(t *testing.T) {
 // fallback to cheaprandn, or a missing guard, produces no draw from this site.
 func TestContractRunQueueShuffle(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/proc.hook:92",
 		"hooks/runtime/proc.hook:98",
 		"hooks/runtime/proc.hook:104",
 		"hooks/runtime/proc.hook:110",
+		"hooks/runtime/proc.hook:116",
 	)
 
 	siteDraws := func(site uint32) uint64 {
