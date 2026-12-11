@@ -19,7 +19,10 @@ only; benches own their dependency graphs.
   `Env.VFSDigest`),
   `internal/seam/` (the only `go:linkname` layer: probe, overlay stamp, net install, file cost,
   machine faults, and the node table with its identity and syscall report in `node.go`,
-  `node_syscall_*.go` and `syscall_report*.go`), `examples/workerpool`, `cmd/godes`, `cmd/dstprofiles`.
+  `node_syscall_*.go` and `syscall_report*.go`),
+  `internal/conformance/` (one case table run by a plain host test and by a godes test: TCP,
+  node-mount files and time; a documented difference names both behaviours), `examples/workerpool`,
+  `cmd/godes`, `cmd/dstprofiles`.
 - `third_party/x-sys`: a tracked, pruned replacement for `golang.org/x/sys` v0.47.0. Go refuses
   `-overlay` entries beneath GOMODCACHE, so the benches and `runtime_overlay/check` replace the
   module with this copy and the module recipes patch the copy. `cmd/godes/xsys_test.go` proves
@@ -80,7 +83,13 @@ backwards: fix a violation rather than listing it.
   with `DSTSEED` set. The runtime's pointer identities, map hash key and goroutine stamps are
   process-wide, so seed 2 cannot reproduce in a process that already ran seed 1. A failing seed
   prints `go tool godes test . -run '^TestX$/^seed=N$' -seed N`, which reruns exactly that world.
-  A stock `go test` fails closed in `godes.Run` with the seam message.
+  A stock `go test` fails closed in `godes.Run` with the seam message. A seed is one process and
+  one bubble: a fault declaration does not add a no-fault control arm, because a user's test may
+  hold package-level state (context's closed channel is one) that adopts the first bubble.
+- `make check-conformance` runs `internal/conformance` twice: a plain `go test` (the `!dstseam`
+  host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
+  case bodies and assert the same transcripts; a declared difference must name the host and the
+  simulated behaviour.
 - Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
   list` is the table; it is the source of truth, not a copy in the docs.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
@@ -199,6 +208,8 @@ backwards: fix a violation rather than listing it.
   user surface grows; do not replace it with an in-repo test.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
+- `make check-conformance` runs the host half with a plain `go test` and the simulated half through
+  `go tool godes test`, on the same cases. CI runs it on both supported toolchains.
 - `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds
   1, 2 and 3, comparing records and traces; the `crash-proofs` CI job executes it. It also runs the
   scheduled node cells on the registered `etcd` bench (which carries `dstfault` even for quiet):

@@ -97,6 +97,16 @@ goldens: overlay
 check-record-goldens: overlay
 	cd runner && $(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
 
+# The same conformance bodies, twice: the host half is a plain `go test` (the
+# !dstseam build), and the simulated half is godes.Run over the simulated
+# transport, a node mount and the virtual clock. Both assert the same
+# transcripts; the two declared differences name the host behaviour too.
+.PHONY: check-conformance
+check-conformance: overlay
+	$(GO) test ./internal/conformance -run '^TestHostConformance$$' -count=1 -timeout 300s
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes test ./internal/conformance -run '^TestSimConformance$$' -count=1 -timeout 300s
+
 # Crash and restart proofs on real embedded etcd over per-node simulated disks:
 # one member with a lost fsync, and three members with a follower and then a
 # leader crash. Each proof runs in 3 separate processes for each of 3 seeds;

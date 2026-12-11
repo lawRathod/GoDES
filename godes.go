@@ -293,6 +293,11 @@ func runSeed(t *testing.T, opts Options, fn func(*World), s int64) {
 		NodeFaults:   opts.NodeFaults,
 		NodeNames:    opts.NodeNames,
 		ExpectsStall: opts.ExpectsStall,
+		// A user's test may hold package-level state that adopts the first
+		// bubble (context's closed channel is one), and the armed and control
+		// arms would run the test twice anyway. Each seed is already its own
+		// process, so one bubble per process is the whole world.
+		OneBubblePerProcess: true,
 		// A test that talks to a peer needs the simulated transport, and one
 		// that does not is unaffected by its presence. Requiring it makes the
 		// stock-build failure a clear one rather than a skipped test.
