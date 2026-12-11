@@ -30,23 +30,30 @@ type CPUModel struct {
 
 // The calibrated rates: the default CPUModel of every run.
 //
-// Produced by `go tool godes calibrate` (cmd/godes/calibrate.go) on the machine
-// named below, once, and committed as constants; rerun the command and replace
-// all four together, never one by hand. Syscall, byte and message are timed
-// with the real wall clock outside any bubble at GOMAXPROCS=1, median of 7
-// trials: a raw getppid; the marginal cost per byte of a page-cached pread at
-// the etcd run's mean payload (265 bytes); a 1-byte loopback TCP write plus
-// read. Dispatch is fitted to an etcd run (seed 1, quiet, both arms): the
-// host CPU its bubbles used (165.1 ms, from getrusage) minus what the other
-// three classes explain, over its 10386 parks. It is the mean CPU of the work
-// between two parks; the bare scheduler cost of a park measured 124 ns.
+// Produced by `go tool godes calibrate` (cmd/godes/calibrate.go) and committed
+// as constants; rerun the command and replace all four together, never one by
+// hand. Syscall, byte and message are timed with the real wall clock outside
+// any bubble at GOMAXPROCS=1, median of 7 trials: a raw getppid; the marginal
+// cost per byte of a page-cached pread at the etcd run's mean payload (178
+// bytes); a 1-byte loopback TCP write plus read. Dispatch is fitted to an etcd
+// run (seed 1, quiet, both arms) in each run: the host CPU its bubbles used
+// (188.9 to 211.0 ms, from getrusage) minus what the other three classes
+// explain, over its 10386 parks. It is the mean CPU of the work between two
+// parks; the bare scheduler cost of a park measured about 216 ns.
 //
-//	machine: VirtualApple @ 2.50GHz, 5 CPUs, linux 6.18.56, linux/amd64, go1.27.4
+// Measured by the `cpu-calibration` workflow on a GitHub ubuntu runner: five
+// full `go tool godes calibrate -trials 7` runs on 2026-12-11, one median per
+// class (every run's output is the workflow run's artifact). The host values,
+// not a laptop's or an orb's, set the constants.
+//
+//	workflow: https://github.com/lawRathod/GoDES/actions/runs/48844388173
+//	machine:  INTEL(R) XEON(R) PLATINUM 8573C, 4 CPUs, linux 7.0.0-1020-azure, linux/amd64, go1.27.4
+//	medians:  dispatch 12838841, syscall 178269, byte 54, message 8682955 ps
 const (
-	CPUDispatchPsCalibrated uint64 = 15_636_913
-	CPUSyscallPsCalibrated  uint64 = 134_473
-	CPUBytePsCalibrated     uint64 = 25
-	CPUMessagePsCalibrated  uint64 = 1_649_968
+	CPUDispatchPsCalibrated uint64 = 12_838_841
+	CPUSyscallPsCalibrated  uint64 = 178_269
+	CPUBytePsCalibrated     uint64 = 54
+	CPUMessagePsCalibrated  uint64 = 8_682_955
 )
 
 // CalibratedCPUModel is the model a run uses when nothing overrides it.
