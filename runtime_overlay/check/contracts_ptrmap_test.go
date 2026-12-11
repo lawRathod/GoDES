@@ -222,6 +222,39 @@ func ptrMapOrder(size int) (string, int) {
 	return digest(b.String()), bad
 }
 
+// ptrStructKey is the shape the overlay does not cover yet: a struct key whose
+// bytes include a pointer. The compiler-generated hasher hashes those bytes,
+// so the order still follows the address. Phase 6 owns the fix.
+type ptrStructKey struct {
+	p *ptrMapObj
+	n uint32
+}
+
+// ptrStructMapOrder returns the iteration order of a struct-keyed map and the
+// number of failed lookups. It is the leak scoreboard's witness for
+// pointer_struct_key_order; the lookups must succeed even while the order
+// leaks.
+func ptrStructMapOrder(size int) (string, int) {
+	m := make(map[ptrStructKey]int)
+	keys := make([]ptrStructKey, size)
+	for i := range keys {
+		keys[i] = ptrStructKey{p: &ptrMapObj{index: i}, n: uint32(i)}
+		m[keys[i]] = i
+	}
+	bad := 0
+	for i, k := range keys {
+		v, ok := m[k]
+		if !ok || v != i {
+			bad++
+		}
+	}
+	var b strings.Builder
+	for _, v := range m {
+		fmt.Fprintf(&b, "s%d,", v)
+	}
+	return digest(b.String()), bad
+}
+
 // TestChildPointerMapOrder is the child half of the cross-process contract.
 func TestChildPointerMapOrder(t *testing.T) {
 	if os.Getenv("OVERLAY_CHILD_PTRMAP") != "1" {

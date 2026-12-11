@@ -86,6 +86,7 @@ var scoreboardSources = []scoreboardSource{
 	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
 	{name: "pointer_map_order"},
+	{name: "pointer_struct_key_order", reason: "phase6: struct keys that contain a pointer still use the compiler-generated hasher, which hashes the pointer bytes"},
 }
 
 // scoreboardPerNodeKeys are the values every virtualised row reports for each
@@ -102,12 +103,14 @@ var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "
 
 // scoreboardProcess is one child process's report.
 type scoreboardProcess struct {
-	nodes    map[uint32]map[string]string
-	verdicts map[string]string
-	details  map[string]string
-	mapOrder string
-	ptrOrder string
-	ptrBad   string
+	nodes       map[uint32]map[string]string
+	verdicts    map[string]string
+	details     map[string]string
+	mapOrder    string
+	ptrOrder    string
+	ptrBad      string
+	structOrder string
+	structBad   string
 }
 
 func readRawClock() (syscall.Timespec, error) {
@@ -456,6 +459,9 @@ func TestChildLeakScoreboard(t *testing.T) {
 	ptrOrder, ptrBad := ptrMapOrder(256)
 	fmt.Fprintf(&out, "PTRORDER %s\n", ptrOrder)
 	fmt.Fprintf(&out, "PTRORDERBAD %d\n", ptrBad)
+	structOrder, structBad := ptrStructMapOrder(256)
+	fmt.Fprintf(&out, "STRUCTORDER %s\n", structOrder)
+	fmt.Fprintf(&out, "STRUCTORDERBAD %d\n", structBad)
 	fmt.Print(out.String())
 }
 
@@ -543,16 +549,23 @@ func TestLeakScoreboard(t *testing.T) {
 	// in the same order.
 	mapOrders := map[string]bool{}
 	ptrOrders := map[string]bool{}
+	structOrders := map[string]bool{}
 	for _, p := range procs {
 		mapOrders[p.mapOrder] = true
 		ptrOrders[p.ptrOrder] = true
+		structOrders[p.structOrder] = true
 		if p.ptrBad != "0" {
 			t.Fatalf("pointer-keyed map lookups failed in one process (%s keys did not hash consistently): %v",
 				p.ptrBad, p.details["pointer_map_order"])
 		}
+		if p.structBad != "0" {
+			t.Fatalf("struct-key map lookups failed in one process (%s keys did not hash consistently): %v",
+				p.structBad, p.details["pointer_struct_key_order"])
+		}
 	}
 	mapLeaks := len(mapOrders) > 1
 	ptrLeaks := len(ptrOrders) > 1
+	structLeaks := len(structOrders) > 1
 
 	// Every child must agree on every verdict, and the table must match.
 	for name, want := range expected {
@@ -564,6 +577,8 @@ func TestLeakScoreboard(t *testing.T) {
 				got = verdict(mapLeaks)
 			case got == "" && name == "pointer_map_order":
 				got = verdict(ptrLeaks)
+			case got == "" && name == "pointer_struct_key_order":
+				got = verdict(structLeaks)
 			}
 			if got == "" {
 				t.Fatalf("process %d reported no verdict for %s:\n%s", i+1, name, p.details[name])
@@ -700,6 +715,16 @@ func parseScoreboard(t *testing.T, out string) scoreboardProcess {
 				t.Fatalf("bad PTRORDERBAD line %q", line)
 			}
 			p.ptrBad = fields[1]
+		case "STRUCTORDER":
+			if len(fields) != 2 {
+				t.Fatalf("bad STRUCTORDER line %q", line)
+			}
+			p.structOrder = fields[1]
+		case "STRUCTORDERBAD":
+			if len(fields) != 2 {
+				t.Fatalf("bad STRUCTORDERBAD line %q", line)
+			}
+			p.structBad = fields[1]
 		}
 	}
 	if len(p.nodes) != len(scoreboardNodes) {
@@ -710,6 +735,9 @@ func parseScoreboard(t *testing.T, out string) scoreboardProcess {
 	}
 	if p.ptrOrder == "" || p.ptrBad == "" {
 		t.Fatalf("child reported no PTRORDER/PTRORDERBAD:\n%s", out)
+	}
+	if p.structOrder == "" || p.structBad == "" {
+		t.Fatalf("child reported no STRUCTORDER/STRUCTORDERBAD:\n%s", out)
 	}
 	return p
 }
