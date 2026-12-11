@@ -131,10 +131,12 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 	if fn == nil {
 		t.Fatalf("godes: Run needs a world function")
 	}
-	if present, _ := rtseam.SeamState(); !present {
+	if present, active := rtseam.SeamState(); !present {
 		t.Fatalf("godes: this build carries no runtime seam, so the world would be the real one: " +
 			"run the test with `go tool godes test`, which adds -tags dstseam,dstfault and the generated overlay " +
 			"(plain `go test` builds stock)")
+	} else if !active {
+		t.Fatalf("godes: the runtime seam is off (DSTSEED=0), so this would be a stock-behaving run: unset DSTSEED")
 	}
 	if opts.Sched != "" {
 		if _, err := rtseam.ParseSched(opts.Sched); err != nil {
@@ -155,6 +157,7 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 		seeds = []int64{seed.Default(0)}
 	}
 	seen := map[int64]bool{}
+	inChild := hasGlobalSeed() || os.Getenv(childMarker) != ""
 	for _, s := range seeds {
 		if s <= 0 {
 			t.Fatalf("godes: seed %d: want a positive seed", s)
@@ -170,7 +173,7 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 					st.Logf("rerun this seed:\n  %s", rerunCommand(st.Name(), s))
 				}
 			})
-			if hasGlobalSeed() {
+			if inChild {
 				// This process is already one seed's: a rerun named it, or
 				// godes.Run is running inside the child that did.
 				runSeed(st, opts, fn, s)
@@ -184,6 +187,10 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 		})
 	}
 }
+
+// childMarker keeps a seed child from re-execing again even if the test it runs
+// clears DSTSEED for its own purposes.
+const childMarker = "GODES_SEED_CHILD"
 
 // hasGlobalSeed reports whether DSTSEED named a process-wide seed.
 func hasGlobalSeed() bool {
@@ -250,17 +257,17 @@ func childArgs(args []string, pattern string) []string {
 	return append(out, "-test.run="+pattern, "-test.count=1")
 }
 
-// childEnv is this process's environment with DSTSEED naming the child's seed
-// and the parent's own seed removed.
+// childEnv is this process's environment with DSTSEED naming the child's seed,
+// the parent's own seed removed, and the child marker set.
 func childEnv(s int64) []string {
-	out := make([]string, 0, len(os.Environ())+1)
+	out := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
-		if strings.HasPrefix(kv, seed.Env+"=") {
+		if strings.HasPrefix(kv, seed.Env+"=") || strings.HasPrefix(kv, childMarker+"=") {
 			continue
 		}
 		out = append(out, kv)
 	}
-	return append(out, seed.Env+"="+strconv.FormatInt(s, 10))
+	return append(out, seed.Env+"="+strconv.FormatInt(s, 10), childMarker+"=1")
 }
 
 // runSeed is one seed's world, as one runner arm. The runner owns the bubble,
@@ -330,9 +337,9 @@ func (w *World) Seed() int64 { return w.env.Seed }
 // Schedule is this run's resolved fault schedule, or nil when nothing is armed.
 func (w *World) Schedule() *faults.Schedule { return w.env.Schedule }
 
-// T is the seed's test. Assertions inside a node function must use it (or
-// t.Error): the *testing.T a test function closes over belongs to the parent,
-// and marking the parent does not fail this seed's subtest or print its rerun
+// T is the seed's test. Assertions inside a node function must use it:
+// the *testing.T a test function closes over belongs to the parent, and
+// marking the parent does not fail this seed's subtest or print its rerun
 // command.
 func (w *World) T() *testing.T { return w.t }
 
@@ -341,8 +348,8 @@ func (w *World) T() *testing.T { return w.t }
 // zero value keeps the defaults. Run waits for every node function to return.
 //
 // A node function should do the node's whole lifetime and return when it is
-// done: use t.Error for a failed assertion, not t.Fatal, which cannot end a
-// test from another goroutine.
+// done. Report a failed assertion with w.T().Error and return; w.T().Fatal
+// cannot end a test from another goroutine.
 func (w *World) Node(name string, opts NodeOptions, fn func()) {
 	if fn == nil {
 		w.fail(fmt.Errorf("godes: Node(%q) needs a function", name))

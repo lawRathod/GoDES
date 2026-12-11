@@ -223,6 +223,8 @@ func parseTestArgs(args []string) (testOptions, error) {
 			o.tags = append(o.tags, splitTags(v)...)
 		case "overlay", "modfile", "mod":
 			return o, fmt.Errorf("godes test supplies -%s; pass other go test flags through", name)
+		case "cover", "coverprofile", "covermode", "coverpkg":
+			return o, fmt.Errorf("godes test: -%s is not supported across the per-seed processes", name)
 		default:
 			o.args = append(o.args, a)
 		}
@@ -257,6 +259,9 @@ func testEnv(o testOptions) []string {
 	out := make([]string, 0, len(os.Environ())+len(env))
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
+		if name == "GODES_SEED_CHILD" {
+			continue
+		}
 		if name == "DSTSEED" && o.seed == "" {
 			continue
 		}
@@ -326,7 +331,11 @@ func mainModuleDir(dir string) (string, error) {
 func testRootFor(dir string) (string, error) {
 	if v := os.Getenv("GODES_ROOT"); v != "" {
 		if !filepath.IsAbs(v) {
-			v = filepath.Join(dir, v)
+			cwd, err := os.Getwd()
+			if err != nil {
+				return "", err
+			}
+			v = filepath.Join(cwd, v)
 		}
 		if !isDir(v) {
 			return "", fmt.Errorf("GODES_ROOT=%s is not a directory; point it at the GoDES checkout", v)

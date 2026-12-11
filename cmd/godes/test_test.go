@@ -51,6 +51,11 @@ func TestParseTestArgs(t *testing.T) {
 			bad:  "supplies -modfile",
 		},
 		{
+			name: "coverage is refused",
+			args: []string{"-coverprofile", "c.out", "."},
+			bad:  "not supported across the per-seed processes",
+		},
+		{
 			name: "value is required",
 			args: []string{"-seed"},
 			bad:  "needs a value",
@@ -291,6 +296,7 @@ func sanitizedEnv() []string {
 		"DSTSEED": true, "DSTFAULTS": true, "DSTSCHED": true, "DSTBUDGET": true,
 		"DSTDOSE": true, "DSTANCHOR": true, "DSTRATE": true, "DSTWINDOW": true,
 		"GOMAXPROCS": true, "GODEBUG": true, "GOFLAGS": true, "GOWORK": true,
+		"GODES_SEED_CHILD": true,
 	}
 	out := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {
