@@ -180,7 +180,7 @@ func HookedPath(fd int) (string, bool) {
 	ip.mu.Lock()
 	h := ip.fds[fd]
 	ip.mu.Unlock()
-	if h == nil {
+	if h == nil || h.proc != nil || h.m == nil {
 		return "", false
 	}
 	return "vfs:" + h.m.node + "/" + h.path, true
