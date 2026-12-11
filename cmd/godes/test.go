@@ -28,6 +28,7 @@ godes flags:
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
   -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K)
   -budget DUR          DSTBUDGET, the wall-clock budget for one seed
+  -record DIR          write record.json and timeline.ndjson under DIR
 
 Everything else is passed to go test; -overlay, -modfile and -mod are refused
 because godes test supplies them. Run from inside the module under test.
@@ -58,6 +59,7 @@ type testOptions struct {
 	faults string
 	sched  string
 	budget string
+	record string
 	tags   []string
 	args   []string
 	help   bool
@@ -93,6 +95,9 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 	cwd, err := os.Getwd()
 	if err != nil {
 		return err
+	}
+	if opts.record != "" && !filepath.IsAbs(opts.record) {
+		opts.record = filepath.Join(cwd, opts.record)
 	}
 	moduleDir, err := mainModuleDir(cwd)
 	if err != nil {
@@ -200,7 +205,7 @@ func parseTestArgs(args []string) (testOptions, error) {
 		switch name {
 		case "h", "help":
 			o.help = true
-		case "seed", "faults", "sched", "budget":
+		case "seed", "faults", "sched", "budget", "record":
 			v, err := need()
 			if err != nil {
 				return o, err
@@ -214,6 +219,8 @@ func parseTestArgs(args []string) (testOptions, error) {
 				o.sched = v
 			case "budget":
 				o.budget = v
+			case "record":
+				o.record = v
 			}
 		case "tags":
 			v, err := need()
@@ -255,6 +262,9 @@ func testEnv(o testOptions) []string {
 	}
 	if o.budget != "" {
 		env["DSTBUDGET"] = o.budget
+	}
+	if o.record != "" {
+		env["DST_RECORD"] = o.record
 	}
 	out := make([]string, 0, len(os.Environ())+len(env))
 	for _, kv := range os.Environ() {

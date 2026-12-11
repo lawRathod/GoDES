@@ -328,6 +328,10 @@ type Mount struct {
 	inodes map[uint64]*inode
 	dirs   map[uint64]*dirNode
 	root   uint64
+	// syncHook observes durability barriers: every Sync and SyncDir attempt,
+	// including one a lost-sync fault or a frozen crash discards. It runs
+	// under mu and must not call back into the mount.
+	syncHook func(dir bool)
 }
 
 // Snapshot is the durable image of one mount at the instant it was frozen: names, file bytes,
@@ -610,11 +614,23 @@ func (m *Mount) Mkdir(name string, perm fs.FileMode) error {
 	return hostMkdir(m.host(p))
 }
 
+// OnSync installs an observer for durability barriers. It is told about every Sync (dir false)
+// and SyncDir (dir true) attempt, including one a fault or a frozen crash discards, and runs
+// under the mount's lock.
+func (m *Mount) OnSync(fn func(dir bool)) {
+	m.mu.Lock()
+	m.syncHook = fn
+	m.mu.Unlock()
+}
+
 // Sync commits name's data to its durable image, as fsync on a handle to it would. It is how a
 // raw handle's owner reports an fsync the package cannot see.
 func (m *Mount) Sync(name string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.syncHook != nil {
+		m.syncHook(false)
+	}
 	p, err := clean(name)
 	if err != nil {
 		return err
@@ -647,6 +663,9 @@ func (m *Mount) syncInode(n *inode, p string) error {
 func (m *Mount) SyncDir(dir string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.syncHook != nil {
+		m.syncHook(true)
+	}
 	if err := m.up(); err != nil {
 		return err
 	}

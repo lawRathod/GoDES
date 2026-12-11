@@ -1034,6 +1034,15 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		fio := reg.FileIOStats()
 		r.Faults.Machine.FileIO = &fio
 	}
+	// The timeline is assembled from finished evidence, after the bubble: it
+	// adds no goroutine, timer or sample point inside the run, so the trace and
+	// fingerprint are unchanged. The file is written beside record.json.
+	ledger, _ := rtseam.CPUSnapshot()
+	if tl, err := buildTimeline(r, netObs, disk, ledger); err != nil {
+		t.Errorf("runner: %s: %v", label, err)
+	} else {
+		r.timeline = tl
+	}
 	report(t, label, arm, profile, sched, desc, setupErr, b.RequiresNet, verdicts)
 	// The regime line, printed whether or not anything moved: a sweep reads it, and a run that did not
 	// feed the channel prints nothing at all rather than a line that would read as a quiet state.

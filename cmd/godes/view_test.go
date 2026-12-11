@@ -1,0 +1,177 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lawRathod/GoDES/runner"
+)
+
+func viewTestRun(t *testing.T, dir string, rec runner.Record) string {
+	t.Helper()
+	b, err := json.Marshal(rec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "record.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+const viewTestTimeline = `{"type":"meta","schema":"godes.timeline.v1","bench":"demo","seed":1,"arm":"armed","profile":"degraded","grid_ms":100,"span_ms":300,"nodes":[{"name":"m0","index":1},{"name":"m1","index":2}],"signals":["cpu_busy","messages","drops","fsync"]}
+{"type":"sample","at_ms":0,"node":"m0","node_index":1,"cpu_busy_ms":1.5,"messages":2,"bytes":40,"fsyncs":1}
+{"type":"sample","at_ms":0,"node":"m1","node_index":2,"cpu_busy_ms":0.5,"messages":1,"bytes":20}
+{"type":"sample","at_ms":100,"node":"m0","node_index":1,"cpu_busy_ms":2.5,"messages":3,"bytes":60,"drops":1,"links":[{"link":"m0 -> m1","messages":3,"bytes":60,"drops":1}]}
+{"type":"sample","at_ms":100,"node":"m1","node_index":2,"cpu_busy_ms":0.7,"messages":2,"bytes":30}
+{"type":"event","at_ms":100,"kind":"fault.begin","name":"fault/transport.write/drop","site":"transport","fault":"drop","end_ms":200}
+{"type":"event","at_ms":200,"kind":"fault.end","name":"fault/transport.write/drop","site":"transport","fault":"drop"}
+`
+
+func TestViewWritesOneSelfContainedPage(t *testing.T) {
+	dir := t.TempDir()
+	rec := runner.Record{
+		Bench: "demo", Seed: 1, Arm: "armed", Profile: "degraded", Outcome: "ran",
+		Fingerprint: "abc123", HorizonMs: 300,
+		Nodes:  []runner.NodeRecord{{Name: "m0", Index: 1}, {Name: "m1", Index: 2}},
+		Checks: []runner.CheckRecord{{Name: "alive", State: "PASS", Detail: "both nodes answered"}},
+		Series: []runner.Series{
+			{Name: "offered", Unit: "req/s", Points: []runner.Point{{AtMs: 0, V: 10}, {AtMs: 100, V: 20}, {AtMs: 200, V: 20}}},
+			{Name: "goodput", Unit: "req/s", Points: []runner.Point{{AtMs: 0, V: 9}, {AtMs: 100, V: 5}, {AtMs: 200, V: 4}}},
+		},
+		Phases: []runner.Phase{{Name: "fault/transport.write/drop", StartMs: 100, EndMs: 200}},
+	}
+	viewTestRun(t, dir, rec)
+	if err := os.WriteFile(filepath.Join(dir, runner.TimelineFileName), []byte(viewTestTimeline), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var out bytes.Buffer
+	if err := runView([]string{dir}, &out, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(filepath.Join(dir, "view.html"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(page, []byte("GoDES · run view")) || !bytes.Contains(page, []byte("Phase portrait")) {
+		t.Fatal("the page is missing its heading or phase section")
+	}
+	for _, external := range []string{"src=\"http", "<link", "@import", "url(http"} {
+		if bytes.Contains(page, []byte(external)) {
+			t.Errorf("the page is not self-contained: found %q", external)
+		}
+	}
+	data := embeddedViewData(t, page)
+	if len(data.Record.Series) != 2 || data.Record.Series[0].Name != "offered" || data.Record.Series[1].Unit != "req/s" {
+		t.Fatalf("embedded series = %+v, want offered and goodput with units", data.Record.Series)
+	}
+	if data.Timeline == nil || !data.Timeline.Present || len(data.Timeline.Samples) != 4 || len(data.Timeline.Events) != 2 {
+		t.Fatalf("embedded timeline = %+v, want 4 samples and 2 events", data.Timeline)
+	}
+	if data.Timeline.Samples[2].Links[0].Link != "m0 -> m1" {
+		t.Fatalf("sample link = %+v, want m0 -> m1", data.Timeline.Samples[2].Links)
+	}
+	if data.Record.Outcome != "ran" || len(data.Record.Checks) != 1 {
+		t.Fatalf("record summary = %+v", data.Record)
+	}
+	if !strings.Contains(out.String(), "wrote") {
+		t.Fatalf("view did not report its output: %s", out.String())
+	}
+}
+
+func TestViewControlIsEmbeddedUnderTheArmedRun(t *testing.T) {
+	dir := t.TempDir()
+	controlDir := t.TempDir()
+	viewTestRun(t, dir, runner.Record{
+		Bench: "demo", Seed: 1, Arm: "armed", Outcome: "ran",
+		Series: []runner.Series{
+			{Name: "offered", Unit: "req/s", Points: []runner.Point{{AtMs: 0, V: 10}, {AtMs: 100, V: 20}}},
+			{Name: "goodput", Unit: "req/s", Points: []runner.Point{{AtMs: 0, V: 9}, {AtMs: 100, V: 5}}},
+		},
+	})
+	control := viewTestRun(t, controlDir, runner.Record{
+		Bench: "demo", Seed: 1, Arm: "control", Outcome: "ran",
+		Series: []runner.Series{{Name: "goodput", Unit: "req/s", Points: []runner.Point{{AtMs: 0, V: 9}, {AtMs: 100, V: 9}}}},
+	})
+	out := filepath.Join(dir, "control.html")
+	if err := runView([]string{dir, "-control", control, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := embeddedViewData(t, page)
+	if data.Control == nil || data.Control.Record.Arm != "control" || data.Control.Record.Series[0].Name != "goodput" {
+		t.Fatalf("control = %+v, want the control arm and its goodput series", data.Control)
+	}
+}
+
+func TestViewWithoutTimelineStillDrawsTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	viewTestRun(t, dir, runner.Record{Bench: "demo", Seed: 2, Outcome: "ran", Series: []runner.Series{{Name: "q", Unit: "count"}}})
+	out := filepath.Join(dir, "view.html")
+	if err := runView([]string{dir, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := embeddedViewData(t, page)
+	if data.Timeline == nil || data.Timeline.Present {
+		t.Fatalf("timeline = %+v, want a present=false placeholder", data.Timeline)
+	}
+	if len(data.Record.Series) != 1 || data.Record.Series[0].Name != "q" {
+		t.Fatalf("record series = %+v, want q", data.Record.Series)
+	}
+}
+
+func TestViewRejectsAMalformedTimeline(t *testing.T) {
+	dir := t.TempDir()
+	viewTestRun(t, dir, runner.Record{Bench: "demo", Seed: 1, Outcome: "ran"})
+	if err := os.WriteFile(filepath.Join(dir, runner.TimelineFileName), []byte("{\"type\":\"sample\",\"at_ms\":0\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runView([]string{dir}, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "1:") {
+		t.Fatalf("runView error = %v, want a line-numbered timeline parse error", err)
+	}
+}
+
+func TestViewRejectsANonRecord(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "record.json")
+	if err := os.WriteFile(path, []byte("[]"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := runView([]string{path}, &bytes.Buffer{}, &bytes.Buffer{}); err == nil || !strings.Contains(err.Error(), "not a record.json") {
+		t.Fatalf("runView error = %v, want a record parse error", err)
+	}
+}
+
+// embeddedViewData pulls the JSON block out of the page. It asserts the same
+// thing a browser does at load: the data is one JSON object, not a broken
+// script block.
+func embeddedViewData(t *testing.T, page []byte) viewDoc {
+	t.Helper()
+	const open = `<script type="application/json" id="godes-data">`
+	i := bytes.Index(page, []byte(open))
+	if i < 0 {
+		t.Fatal("page has no data block")
+	}
+	start := i + len(open)
+	j := bytes.Index(page[start:], []byte("</script>"))
+	if j < 0 {
+		t.Fatal("data block is not closed")
+	}
+	var doc viewDoc
+	if err := json.Unmarshal(page[start:start+j], &doc); err != nil {
+		t.Fatalf("data block is not JSON: %v", err)
+	}
+	return doc
+}

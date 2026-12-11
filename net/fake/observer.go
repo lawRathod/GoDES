@@ -57,3 +57,39 @@ type LatencyObs struct {
 	// TsMs is the timestamp in milliseconds, as in WriteObs.
 	TsMs int64
 }
+
+// DialObserver receives one DialObs per DialContext attempt, including one the
+// policy refuses or blackholes. It is how a timeline counts reconnect churn.
+type DialObserver interface {
+	OnDial(DialObs)
+}
+
+// DialObs describes one connect attempt.
+type DialObs struct {
+	// Node is the simulated node of the dialing goroutine, "" for the harness.
+	Node string
+	// Peer is the address the dial named.
+	Peer string
+	// TsMs is the timestamp in milliseconds, as in WriteObs. Every attempt
+	// is counted, including a refused or blackholed one.
+	TsMs int64
+}
+
+// ResetObserver receives one ResetObs per connection pair a scheduled reset or
+// a node crash cut, not once per endpoint.
+type ResetObserver interface {
+	OnReset(ResetObs)
+}
+
+// ResetObs describes one reset.
+type ResetObs struct {
+	// Link is the endpoint pair, in the "<conn> -> <peer>" form the other
+	// observations use.
+	Link string
+	// From and To are the simulated nodes of the resetting endpoint and its
+	// peer, "" for the harness.
+	From string
+	To   string
+	// TsMs is the timestamp in milliseconds, as in WriteObs.
+	TsMs int64
+}

@@ -4,6 +4,7 @@ import (
 	"sort"
 	"sync"
 
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/net/fake"
 )
 
@@ -13,7 +14,10 @@ const (
 	netMaxBuckets = 600
 )
 
-// netObserver is a fake.TransportObserver and a fake.DropObserver over one run.
+// netObserver is a fake.TransportObserver, fake.DropObserver, fake.DialObserver
+// and fake.ResetObserver over one run. Everything it records is bucketed on the
+// run's 100ms virtual grid when the event happens, so the timeline needs no
+// sampler and schedules nothing.
 type netObserver struct {
 	// now is virtual milliseconds since run entry. It is the seam's own clock closure, so the series
 	// shares the fault windows' origin.
@@ -24,7 +28,11 @@ type netObserver struct {
 	names []string
 	// series is indexed by bucket, and `folded` counts the writes that fell past the last bucket.
 	series [netMaxBuckets]netBucketCounters
-	folded int64
+	// dial and reset series are sparse per node: a bucket with no connect churn
+	// holds no map, and the build sorts names before writing.
+	dialSeries  [netMaxBuckets]map[string]int64
+	resetSeries [netMaxBuckets]map[string]int64
+	folded      int64
 }
 
 // netLink is one link's counters: a labelled endpoint pair.
@@ -36,6 +44,20 @@ type netLink struct {
 	delayed  int64
 	latSum   int64
 	latMax   int64
+	// node is the simulated node that first wrote on this link, "" for the
+	// harness. A delivery-side drop or a reset keeps the link's own node, so a
+	// timeline can attribute the event to the lane that caused it.
+	node    string
+	buckets map[int]*netLinkBucket
+}
+
+// netLinkBucket is one link's counters in one 100ms interval.
+type netLinkBucket struct {
+	messages int64
+	bytes    int64
+	drops    int64
+	maxQueue int64
+	resets   int64
 }
 
 // netBucketCounters is one interval of the series.
@@ -46,6 +68,29 @@ type netBucketCounters struct {
 
 func newNetObserver(now func() int64) *netObserver {
 	return &netObserver{now: now, links: map[string]*netLink{}}
+}
+
+// linkBucket returns the link's counters for b, creating the sparse row on
+// first use. The caller holds the lock.
+func (l *netLink) bucketFor(b int) *netLinkBucket {
+	if l.buckets == nil {
+		l.buckets = map[int]*netLinkBucket{}
+	}
+	bc := l.buckets[b]
+	if bc == nil {
+		bc = &netLinkBucket{}
+		l.buckets[b] = bc
+	}
+	return bc
+}
+
+// addNode counts one event against a node in a sparse per-bucket map. The
+// caller holds the lock.
+func addNode(series *[netMaxBuckets]map[string]int64, b int, node string) {
+	if series[b] == nil {
+		series[b] = map[string]int64{}
+	}
+	series[b][node]++
 }
 
 // linkFor returns (creating on first sight) the counters for a labelled pair. The caller holds the lock.
@@ -77,12 +122,22 @@ func (o *netObserver) bucket() int {
 // OnWrite implements fake.TransportObserver.
 func (o *netObserver) OnWrite(w fake.WriteObs) {
 	b := o.bucket()
+	node := rtseam.NodeName()
 	o.mu.Lock()
 	l := o.linkFor(w.Conn, w.Peer)
+	if l.node == "" {
+		l.node = node
+	}
 	l.messages++
 	l.bytes += int64(w.Len)
 	if int64(w.Queued) > l.maxQueue {
 		l.maxQueue = int64(w.Queued)
+	}
+	lb := l.bucketFor(b)
+	lb.messages++
+	lb.bytes += int64(w.Len)
+	if int64(w.Queued) > lb.maxQueue {
+		lb.maxQueue = int64(w.Queued)
 	}
 	o.series[b].messages++
 	if int64(w.Queued) > o.series[b].maxQueue {
@@ -120,9 +175,47 @@ func (o *netObserver) OnLatency(l fake.LatencyObs) {
 }
 
 func (o *netObserver) OnDrop(d fake.DropObs) {
+	b := o.bucket()
 	o.mu.Lock()
-	o.linkFor(d.Conn, d.Peer).drops++
+	l := o.linkFor(d.Conn, d.Peer)
+	l.drops++
+	l.bucketFor(b).drops++
 	o.mu.Unlock()
+}
+
+// OnDial implements fake.DialObserver: one count per connect attempt, in the
+// dialing node's lane.
+func (o *netObserver) OnDial(d fake.DialObs) {
+	b := o.bucket()
+	o.mu.Lock()
+	addNode(&o.dialSeries, b, d.Node)
+	o.mu.Unlock()
+}
+
+// OnReset implements fake.ResetObserver: one count per reset pair, in the
+// resetting endpoint's lane, and in the link's own row.
+func (o *netObserver) OnReset(r fake.ResetObs) {
+	b := o.bucket()
+	o.mu.Lock()
+	l := o.linkForFrom(r.Link)
+	if l.node == "" {
+		l.node = r.From
+	}
+	l.bucketFor(b).resets++
+	addNode(&o.resetSeries, b, r.From)
+	o.mu.Unlock()
+}
+
+// linkForFrom returns the counters for a reset's "<conn> -> <peer>" label,
+// creating them if the reset arrived before any write was observed.
+func (o *netObserver) linkForFrom(label string) *netLink {
+	if l, ok := o.links[label]; ok {
+		return l
+	}
+	l := &netLink{}
+	o.links[label] = l
+	o.names = append(o.names, label)
+	return l
 }
 
 // Snapshot renders the account, with the seam's escaped addresses. It allocates freely: it runs once,

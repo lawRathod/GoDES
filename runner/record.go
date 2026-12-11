@@ -113,6 +113,10 @@ type Record struct {
 	// buildID is the identity a row written from inside the bubble resolved
 	// there. It is nil for a normal row, which stamps itself after the bubble.
 	buildID *identity
+	// timeline is the run's timeline.ndjson, assembled after the bubble and
+	// written beside record.json. It is not a JSON field, so it is outside
+	// the fingerprint and a reader never sees it in the row.
+	timeline []byte
 }
 
 // Sched is the effective scheduler state for one row: the policy the run
@@ -530,6 +534,12 @@ func emitRow(r Record) error {
 	path := filepath.Join(dir, "record.json")
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		return fmt.Errorf("runner: writing %s: %w", path, err)
+	}
+	if len(r.timeline) > 0 {
+		tpath := filepath.Join(dir, TimelineFileName)
+		if err := os.WriteFile(tpath, r.timeline, 0o644); err != nil {
+			return fmt.Errorf("runner: writing %s: %w", tpath, err)
+		}
 	}
 	return nil
 }

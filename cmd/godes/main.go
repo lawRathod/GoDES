@@ -25,6 +25,7 @@ usage:
   godes bench build [<bench|dir>] [--full]
   godes bench determinism <bench|dir> [-n N] [-seeds LIST] [-run REGEX] [-budget DUR] [-record DIR]
   godes test <package> [flags] [go test flags]
+  godes view <record.json|run dir> [-control <record.json>] [-o out.html]
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
@@ -81,6 +82,9 @@ examples:
 
   # validate the rows a run left behind
   go tool godes record check out
+
+  # draw a run, with its quiet control faintly underneath
+  go tool godes view out/etcd/quiet/20260101T000000Z-s1 -control out/etcd/control/20260101T000001Z-s1
 `
 
 type benchSpec struct {
@@ -107,6 +111,8 @@ func main() {
 		err = benchCommand(os.Args[2:])
 	case "test":
 		err = testCommand(os.Args[2:])
+	case "view":
+		err = viewCommand(os.Args[2:])
 	case "record":
 		err = recordCommand(os.Args[2:])
 	case "sweep":

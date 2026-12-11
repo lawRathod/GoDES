@@ -1,0 +1,388 @@
+package runner
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"sort"
+	"strings"
+
+	rtseam "github.com/lawRathod/GoDES/internal/seam"
+)
+
+// TimelineFileName is the per-run timeline beside record.json.
+const TimelineFileName = "timeline.ndjson"
+
+// timelineSchema names the line format. A reader that does not know it can say
+// so rather than guessing at fields.
+const timelineSchema = "godes.timeline.v1"
+
+// The timeline is one NDJSON line per grid step per node, plus a meta line and
+// event lines. Every sample is filled from data the seam already records at the
+// moment the event happens: the CPU ledger, the transport observer, the disk's
+// sync hook. Nothing samples the bubble, so no goroutine, timer or scheduling
+// decision is added and the SEAMTRACE stream and fingerprint do not move.
+
+// timelineMeta is the first line: the run's identity, its node table and the
+// signals this file carries.
+type timelineMeta struct {
+	Type      string         `json:"type"`
+	Schema    string         `json:"schema"`
+	Bench     string         `json:"bench"`
+	Seed      int64          `json:"seed"`
+	Arm       string         `json:"arm"`
+	Profile   string         `json:"profile"`
+	GridMs    int64          `json:"grid_ms"`
+	SpanMs    int64          `json:"span_ms"`
+	Truncated bool           `json:"truncated,omitempty"`
+	Nodes     []timelineNode `json:"nodes"`
+	Signals   []string       `json:"signals"`
+}
+
+// timelineNode is one lane.
+type timelineNode struct {
+	Name  string `json:"name"`
+	Index uint32 `json:"index"`
+}
+
+// timelineSample is one node's grid step.
+type timelineSample struct {
+	Type      string         `json:"type"`
+	AtMs      int64          `json:"at_ms"`
+	Node      string         `json:"node"`
+	NodeIndex uint32         `json:"node_index"`
+	CPUBusyMs float64        `json:"cpu_busy_ms"`
+	Messages  int64          `json:"messages,omitempty"`
+	Bytes     int64          `json:"bytes,omitempty"`
+	Drops     int64          `json:"drops,omitempty"`
+	Dials     int64          `json:"dials,omitempty"`
+	Resets    int64          `json:"resets,omitempty"`
+	Fsyncs    int64          `json:"fsyncs,omitempty"`
+	Links     []timelineLink `json:"links,omitempty"`
+}
+
+// timelineLink is one link's share of a node's step. It is present only when
+// the link moved something in that interval.
+type timelineLink struct {
+	Link     string `json:"link"`
+	Messages int64  `json:"messages,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	Drops    int64  `json:"drops,omitempty"`
+	MaxQueue int64  `json:"max_queue,omitempty"`
+	Resets   int64  `json:"resets,omitempty"`
+}
+
+// timelineEvent is a fault window, a crash, a restart, a pause or a bench
+// phase. Begin events carry EndMs when the window has an end, so a reader can
+// shade the interval from one line; the matching end line is emitted too.
+type timelineEvent struct {
+	Type  string `json:"type"`
+	AtMs  int64  `json:"at_ms"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name,omitempty"`
+	Site  string `json:"site,omitempty"`
+	Fault string `json:"fault,omitempty"`
+	Node  string `json:"node,omitempty"`
+	EndMs int64  `json:"end_ms,omitempty"`
+}
+
+// buildTimeline assembles the whole file from the run's finished evidence. It
+// is called once, after the bubble, so allocating and sorting here cannot move
+// the run.
+func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) ([]byte, error) {
+	nodes := timelineNodes(r.Nodes)
+	buckets, spanMs, truncated := timelineSpan(r, netObs, disk, ledger)
+
+	signals := timelineSignals(netObs, disk, ledger)
+	var buf bytes.Buffer
+	meta := timelineMeta{
+		Type:      "meta",
+		Schema:    timelineSchema,
+		Bench:     r.Bench,
+		Seed:      r.Seed,
+		Arm:       r.Arm,
+		Profile:   r.Profile,
+		GridMs:    netBucketMs,
+		SpanMs:    spanMs,
+		Truncated: truncated,
+		Nodes:     nodes,
+		Signals:   signals,
+	}
+	if err := writeTimelineLine(&buf, meta); err != nil {
+		return nil, err
+	}
+
+	syncs := disk.syncSeries()
+	for b := 0; b < buckets; b++ {
+		at := int64(b * netBucketMs)
+		for _, n := range nodes {
+			s := timelineSample{
+				Type:      "sample",
+				AtMs:      at,
+				Node:      n.Name,
+				NodeIndex: n.Index,
+				CPUBusyMs: busyAt(ledger, n.Index, b),
+				Fsyncs:    at64(syncs[n.Name], b),
+			}
+			if netObs != nil {
+				netObs.fillSample(&s, b, n.Name)
+			}
+			if err := writeTimelineLine(&buf, s); err != nil {
+				return nil, err
+			}
+		}
+	}
+
+	for _, e := range timelineEvents(r.Phases) {
+		if err := writeTimelineLine(&buf, e); err != nil {
+			return nil, err
+		}
+	}
+	return buf.Bytes(), nil
+}
+
+// writeTimelineLine writes one compact JSON object and a newline. Compact and
+// struct-ordered, so two processes that ran a seed produce the same bytes.
+func writeTimelineLine(buf *bytes.Buffer, v any) error {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return fmt.Errorf("runner: encoding timeline: %w", err)
+	}
+	buf.Write(b)
+	buf.WriteByte('\n')
+	return nil
+}
+
+// timelineNodes is the record's node table, or one harness lane for a run that
+// declared none. Index 0 is the unlabelled harness the seam already names.
+func timelineNodes(nodes []NodeRecord) []timelineNode {
+	if len(nodes) == 0 {
+		return []timelineNode{{Name: "harness", Index: 0}}
+	}
+	out := make([]timelineNode, 0, len(nodes))
+	for _, n := range nodes {
+		out = append(out, timelineNode{Name: n.Name, Index: n.Index})
+	}
+	return out
+}
+
+// timelineSpan is the grid length: the longest evidence the run left, capped
+// at the CPU ledger's 600 buckets. The cap is stated, never silently applied.
+func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) (buckets int, spanMs int64, truncated bool) {
+	// The ledger's slice is its fixed capacity, not the run's length. The
+	// virtual span is what the runner measured, extended by the last bucket
+	// any node actually used.
+	if r.CPU != nil {
+		spanMs = r.CPU.HorizonMs
+	}
+	if r.HorizonMs > spanMs {
+		spanMs = r.HorizonMs
+	}
+	for _, n := range ledger.Nodes {
+		for i := len(n.Series) - 1; i >= 0; i-- {
+			if n.Series[i] != 0 {
+				if int64(i+1)*netBucketMs > spanMs {
+					spanMs = int64(i+1) * netBucketMs
+				}
+				break
+			}
+		}
+	}
+	for _, p := range r.Phases {
+		if p.EndMs > spanMs {
+			spanMs = p.EndMs
+		}
+		if p.StartMs > spanMs {
+			spanMs = p.StartMs
+		}
+	}
+	if netObs != nil {
+		for i := netMaxBuckets - 1; i >= 0; i-- {
+			if netObs.series[i].messages > 0 || netObs.series[i].maxQueue > 0 {
+				if int64(i+1)*netBucketMs > spanMs {
+					spanMs = int64(i+1) * netBucketMs
+				}
+				break
+			}
+		}
+	}
+	if disk != nil {
+		for _, s := range disk.syncSeries() {
+			if int64(len(s))*netBucketMs > spanMs {
+				spanMs = int64(len(s)) * netBucketMs
+			}
+		}
+	}
+	buckets = int((spanMs + netBucketMs - 1) / netBucketMs)
+	if buckets < 1 {
+		buckets = 1
+	}
+	if buckets > netMaxBuckets {
+		buckets, spanMs, truncated = netMaxBuckets, netMaxBuckets*netBucketMs, true
+	}
+	return buckets, spanMs, truncated
+}
+
+// timelineSignals lists the signals the file actually carries, so a viewer
+// does not draw an empty lane for a plane the bench never installed.
+func timelineSignals(netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) []string {
+	var out []string
+	for _, n := range ledger.Nodes {
+		if n.BusyPs > 0 {
+			out = append(out, "cpu_busy")
+			break
+		}
+	}
+	if netObs != nil {
+		netObs.mu.Lock()
+		var messages, drops, dials, resets bool
+		for _, l := range netObs.links {
+			if l.messages > 0 {
+				messages = true
+			}
+			if l.drops > 0 {
+				drops = true
+			}
+		}
+		for i := range netObs.dialSeries {
+			if len(netObs.dialSeries[i]) > 0 {
+				dials = true
+			}
+			if len(netObs.resetSeries[i]) > 0 {
+				resets = true
+			}
+		}
+		netObs.mu.Unlock()
+		if messages {
+			out = append(out, "messages", "bytes")
+		}
+		if drops {
+			out = append(out, "drops")
+		}
+		if dials {
+			out = append(out, "dials")
+		}
+		if resets {
+			out = append(out, "resets")
+		}
+	}
+	if disk != nil {
+		disk.syncMu.Lock()
+		if len(disk.syncs) > 0 {
+			out = append(out, "fsync")
+		}
+		disk.syncMu.Unlock()
+	}
+	return out
+}
+
+// busyAt is one node's modelled CPU busy in bucket b, in milliseconds. The
+// ledger stores picoseconds per bucket; a node past the fixed table is zero.
+func busyAt(l rtseam.CPULedger, index uint32, b int) float64 {
+	if int(index) >= len(l.Nodes) {
+		return 0
+	}
+	s := l.Nodes[index].Series
+	if b >= len(s) {
+		return 0
+	}
+	return float64(s[b]) / 1e9
+}
+
+func at64(s []int64, b int) int64 {
+	if b >= len(s) {
+		return 0
+	}
+	return s[b]
+}
+
+// fillSample adds one bucket's transport totals and its per-link detail to a
+// node's sample. The observer's lock covers the whole read, so the file is a
+// consistent view of the finished run.
+func (o *netObserver) fillSample(s *timelineSample, b int, node string) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if m := o.dialSeries[b]; m != nil {
+		s.Dials = m[node]
+	}
+	if m := o.resetSeries[b]; m != nil {
+		s.Resets = m[node]
+	}
+	names := make([]string, 0, len(o.links))
+	for name := range o.links {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		l := o.links[name]
+		if l.node != node {
+			continue
+		}
+		bc := l.buckets[b]
+		if bc == nil {
+			continue
+		}
+		s.Messages += bc.messages
+		s.Bytes += bc.bytes
+		s.Drops += bc.drops
+		s.Links = append(s.Links, timelineLink{
+			Link: name, Messages: bc.messages, Bytes: bc.bytes, Drops: bc.drops,
+			MaxQueue: bc.maxQueue, Resets: bc.resets,
+		})
+	}
+}
+
+// timelineEvents turns the record's phases into start and end lines. A crash
+// window's end is a restart and a pause's end is a resume; every other phase is
+// named as the record states it.
+func timelineEvents(phases []Phase) []timelineEvent {
+	var out []timelineEvent
+	for _, p := range phases {
+		site, fault := phaseSite(p.Name)
+		beginKind, endKind := "phase.begin", "phase.end"
+		if site != "" {
+			beginKind, endKind = "fault.begin", "fault.end"
+			switch fault {
+			case "crash.process", "crash.host":
+				beginKind, endKind = "crash", "restart"
+			case "pause":
+				beginKind, endKind = "pause", "resume"
+			}
+		}
+		begin := timelineEvent{
+			Type: "event", AtMs: p.StartMs, Kind: beginKind, Name: p.Name, Site: site, Fault: fault,
+		}
+		if p.EndMs > p.StartMs {
+			begin.EndMs = p.EndMs
+		}
+		out = append(out, begin)
+		if p.EndMs > p.StartMs {
+			out = append(out, timelineEvent{
+				Type: "event", AtMs: p.EndMs, Kind: endKind, Name: p.Name, Site: site, Fault: fault,
+			})
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].AtMs != out[j].AtMs {
+			return out[i].AtMs < out[j].AtMs
+		}
+		if out[i].Kind != out[j].Kind {
+			return out[i].Kind < out[j].Kind
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// phaseSite splits a runner phase name, "fault/<site>/<kind>", into its parts.
+// A bench-declared phase has no site.
+func phaseSite(name string) (site, fault string) {
+	if !strings.HasPrefix(name, "fault/") {
+		return "", ""
+	}
+	parts := strings.SplitN(name, "/", 3)
+	if len(parts) != 3 {
+		return "", ""
+	}
+	return parts[1], parts[2]
+}
