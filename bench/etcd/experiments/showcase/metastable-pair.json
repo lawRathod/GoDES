@@ -1,0 +1,18 @@
+{
+  "note": "M2's etcd showcase: the armed/control pair of the 3-member metastable cluster. The armed arm bursts 1500 extra writes over 10 s at 60 s; the control is the same world with no burst. The shared world (exponential per-member fsync, 2 MiB quota, 500 ms client deadline, rate 6) is bench/etcd/pins/metastable-showcase.pins. The armed cell is expected to FAIL state_outlasts_the_trigger: that is the finding. Reproduce with: go tool godes sweep -spec bench/etcd/experiments/showcase/metastable-pair.json",
+  "record": "out/showcase/etcd-metastable",
+  "benches": ["etcd"],
+  "profiles": ["quiet"],
+  "seeds": "1",
+  "run": "^TestMetastableCluster$",
+  "budget": "10m",
+  "cell_timeout": "15m",
+  "pinfile": ["bench/etcd/pins/metastable-showcase.pins"],
+  "env": {
+    "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "shapes": [
+    {"name": "armed", "pins": ["burst_writes=1500"]},
+    {"name": "control", "pins": ["burst_writes=0"]}
+  ]
+}

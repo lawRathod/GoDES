@@ -43,6 +43,24 @@ func allArrivalsPlaced(offered, declared int) runner.Verdict {
 		Detail: fmt.Sprintf("%d of %d writes could not be placed", declared-offered, declared)}
 }
 
+// clientBudgetAccounted: every arrival the open-loop client issued has exactly one terminal
+// account -- acknowledged inside the client deadline (goodput), acknowledged too late to be
+// goodput (late), still queued or otherwise abandoned when the horizon stopped the load, or
+// refused by the bounded queue (shed). Without that identity, offered and goodput are two
+// unrelated counters and the phase portrait built from them would be a claim about arithmetic
+// that was never checked.
+func clientBudgetAccounted(offered, goodput, late, abandoned, shed int64) runner.Verdict {
+	accounted := goodput + late + abandoned + shed
+	if offered != accounted {
+		return runner.Verdict{Name: "client_budget_accounted", State: runner.Fail,
+			Detail: fmt.Sprintf("%d of %d arrivals are unaccounted (goodput %d + late %d + abandoned %d + shed %d = %d)",
+				offered-accounted, offered, goodput, late, abandoned, shed, accounted)}
+	}
+	return runner.Verdict{Name: "client_budget_accounted", State: runner.Pass,
+		Detail: fmt.Sprintf("%d arrivals: %d acknowledged within the deadline, %d late, %d abandoned at the horizon, %d shed",
+			offered, goodput, late, abandoned, shed)}
+}
+
 // noWriteLoss: every key the run wrote reads back with the value it wrote. This is the end-to-end
 // check, and it reads the NODE's store rather than any count the bench kept.
 func noWriteLoss(obs *Observation) runner.Verdict {
