@@ -348,7 +348,9 @@ func nodePauseBench() runner.Bench[*pauseSystem] {
 			return s, nil
 		},
 		Drive: func(t *testing.T, s *pauseSystem) error {
-			s.env.Schedule.Mark("arm", 0)
+			// Measure the mark from Build's start, as the etcd cells do, so
+			// build time cannot push the 20ms window open early.
+			s.env.Schedule.Mark("arm", time.Since(s.start))
 			time.Sleep(350 * time.Millisecond)
 			for {
 				select {
