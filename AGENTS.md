@@ -8,7 +8,8 @@ seed. Docs: `docs/` (MkDocs), published index for agents at `llms.txt` / `llms-f
 The repository is five Go modules plus the generated overlay guard. The library is standard library
 only; benches own their dependency graphs.
 
-- Root module `github.com/lawRathod/GoDES`: `seed/` (seed derivation, substream RNG),
+- Root module `github.com/lawRathod/GoDES`: `godes.go` (the user-facing test API: `godes.Run`,
+  `godes.Options`, `godes.World`), `seed/` (seed derivation, substream RNG),
   `faults/` (schedule, profiles, sampler) and `faults/machine`, `net/fake` and `net/seam` (the
   bubble transport), `vfs/` (per-node simulated disk: memfd-backed files, a directory tree, a
   durability boundary, a freeze/restore crash boundary, crash and restart, a state digest, the
@@ -67,6 +68,19 @@ backwards: fix a violation rather than listing it.
 
 - Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded] [-record out] [-strict]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
+- Any ordinary test that calls `godes.Run(t, godes.Options{...}, func(w *godes.World))`:
+  `go tool godes test <package> [-seed N] [-faults PROFILE] [-sched POLICY] [-budget DUR] [go test flags]`.
+  It supplies the overlay, `-tags dstseam,dstfault`, `GOMAXPROCS=1` and `GODEBUG=asyncpreemptoff=1`.
+  It also writes a generated `.godes-*.mod` (and derived `.sum`) beside the module's `go.mod`, a
+  copy with `replace golang.org/x/sys => <checkout>/third_party/x-sys`, and removes it when the
+  command exits: the user's `go.mod` and `go.sum` are never written. A module run this way needs
+  `tool github.com/lawRathod/GoDES/cmd/godes` in its `go.mod`; a local `replace` of GoDES supplies
+  the checkout, or set `GODES_ROOT`.
+- `godes.Run` makes one subtest per seed, and each seed runs in a fresh re-exec of the test binary
+  with `DSTSEED` set. The runtime's pointer identities, map hash key and goroutine stamps are
+  process-wide, so seed 2 cannot reproduce in a process that already ran seed 1. A failing seed
+  prints `go tool godes test . -run '^TestX$/^seed=N$' -seed N`, which reruns exactly that world.
+  A stock `go test` fails closed in `godes.Run` with the seam message.
 - Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
   list` is the table; it is the source of truth, not a copy in the docs.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
@@ -167,6 +181,8 @@ backwards: fix a violation rather than listing it.
   persists after it closes. `record.json`'s `clocks` states each node's offset, steps and drift (and
   the monotonic rule) when at least one clock fault targets a node.
 - Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
+  `SEAMTRACE events=N hash=N` is printed for a failed run too, from the bubble's defer, so a failing
+  seed's printed rerun line can be checked against the same hash.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).
 
 ## Checks before a change
@@ -176,6 +192,11 @@ backwards: fix a violation rather than listing it.
   change to `third_party/x-sys` fails the normal test path. `make test-race` runs the race
   detector over `seed`, `faults` and `net`. `make check-scripts` fails if a `.sh` or `.py` file
   exists outside `runtime_overlay`.
+- `go test ./cmd/godes -run '^TestGodesTestSampleModule$'` (part of `make all`) builds an external
+  module in a temp dir with its own `go.mod`, no x/sys replace, runs 3 seeds through `godes test`,
+  checks each seed's trace across 3 processes, byte-identical `go.mod`/`go.sum`, the stock-build
+  refusal, and that a failing seed's rerun command reproduces its trace hash. Add to it when the
+  user surface grows; do not replace it with an in-repo test.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
 - `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds

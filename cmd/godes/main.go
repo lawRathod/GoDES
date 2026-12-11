@@ -24,6 +24,7 @@ usage:
   godes bench check <bench|dir> [--run] [-faults PROFILE] [-- go-test-flags]
   godes bench build [<bench|dir>] [--full]
   godes bench determinism <bench|dir> [-n N] [-seeds LIST] [-run REGEX] [-budget DUR] [-record DIR]
+  godes test <package> [flags] [go test flags]
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
@@ -102,6 +103,8 @@ func main() {
 	switch os.Args[1] {
 	case "bench":
 		err = benchCommand(os.Args[2:])
+	case "test":
+		err = testCommand(os.Args[2:])
 	case "record":
 		err = recordCommand(os.Args[2:])
 	case "sweep":
