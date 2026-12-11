@@ -26,12 +26,18 @@ type State struct {
 	PersistReq       uint64
 	PersistErr       uint64
 	PersistLatencyMs float64
-	Goodput          int
-	Throughput       int
-	ZombieSlots      int
-	DSInFlight       int
-	DSP50Ms          int64
-	DSP99Ms          int64
+	// Offered and Goodput are the bucket since the previous sample: workflows started, and workflows
+	// that completed successfully. Goodput is a workflow's success, not an activity attempt's, so a
+	// zombie attempt whose result the server discards does not count.
+	Offered     int
+	Goodput     int
+	Throughput  int
+	ZombieSlots int
+	DSInFlight  int
+	// Attempts is the activity attempts begun since the previous sample.
+	Attempts int
+	DSP50Ms  int64
+	DSP99Ms  int64
 }
 
 // Values renders the state as the named scalars the regime channel compares.
@@ -52,9 +58,12 @@ func (s State) Recorded() map[string]float64 {
 		"persistence_requests":   float64(s.PersistReq),
 		"persistence_errors":     float64(s.PersistErr),
 		"persistence_latency_ms": s.PersistLatencyMs,
-		// The downstream arm's panel, recorded rather than judged for the same reason as the two counters
-		// above: a cumulative count never returns to a baseline. Zero for every world but that arm.
+		// The downstream arm's panel. Offered, goodput and attempts are per-sample buckets, so the
+		// phase portrait reads load against completed work; throughput and the rest are cumulative
+		// or gauges. Zero for every world but that arm.
+		"offered":             float64(s.Offered),
 		"goodput":             float64(s.Goodput),
+		"attempts":            float64(s.Attempts),
 		"throughput":          float64(s.Throughput),
 		"zombie_slots":        float64(s.ZombieSlots),
 		"downstream_inflight": float64(s.DSInFlight),
@@ -195,16 +204,23 @@ func (s *System) sample(atMs int64) {
 	snap := s.captured.Snapshot()
 	dt := atMs - s.prevAtMs
 	st, total, liveBacklog, livePending := s.readState(snap, dt)
+	started, successes := s.progress()
+	st.Started = started
+	st.Offered = started - s.prevStarted
+	st.Goodput = successes - s.prevSuccesses
 	if downstreamHub != nil {
-		st.Goodput, st.Throughput = 0, 0
+		st.Throughput = 0
 		g := downstreamHub.gauge()
-		st.Goodput, st.Throughput = g.Goodput, g.Throughput
+		st.Throughput = g.Throughput
+		st.Attempts = g.Attempts - s.prevAttempts
+		s.prevAttempts = g.Attempts
 		st.ZombieSlots, st.DSInFlight = g.ZombieSlots, g.InFlight
 		st.DSP50Ms, st.DSP99Ms = g.P50Ms, g.P99Ms
 		// The same instant, in the arm's own series: the gauge the brief asks for at 1 s is read here at the
 		// bench's sampling cadence (100 ms), which is finer, and stamped on the run's clock.
 		downstreamHub.observe(atMs)
 	}
+	s.prevStarted, s.prevSuccesses = started, successes
 	s.prevTotal, s.prevAtMs, s.havePrev = total, atMs, true
 	if livePending {
 		s.pendingLast = st.Pending

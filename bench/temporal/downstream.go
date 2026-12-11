@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/runner"
+	"github.com/lawRathod/GoDES/seed"
 	"go.temporal.io/sdk/activity"
 	sdktemporal "go.temporal.io/sdk/temporal"
 	"go.temporal.io/sdk/worker"
@@ -22,6 +23,10 @@ const (
 	variantAware  = "aware"
 	// workloadDownstream is the registry key and the arm's name.
 	workloadDownstream = "downstream"
+	// The service-time models. fixed is the default: a call lasts exactly latency. exp draws the
+	// call's service time from an exponential whose mean is that latency.
+	serviceFixed = "fixed"
+	serviceExp   = "exp"
 	// defaultDownstreamStcMs is the arm's StartToClose when the world pins none: 1.3 x L0, so a healthy
 	// control's attempt (one service time) is below its deadline with margin.
 	defaultDownstreamStcMs = 10_400
@@ -45,6 +50,9 @@ type DownstreamWorld struct {
 	SlowFactor float64 `json:"slow_factor,omitempty"`
 	// Variant names the activity variant: zombie or aware.
 	Variant string `json:"variant"`
+	// Service is the service-time model: fixed (the default) makes the call last exactly latency,
+	// exp draws it from an exponential whose mean is latency, from the run seed's own substream.
+	Service string `json:"service,omitempty"`
 	// MaxAttempts is the activity RetryPolicy's MaximumAttempts, and zero leaves the policy to the server's
 	// default (unlimited: common/retrypolicy/retry_policy.go:76-81). One is the P6 remedy.
 	MaxAttempts int32 `json:"max_attempts,omitempty"`
@@ -68,6 +76,9 @@ func (w DownstreamWorld) withDefaults() DownstreamWorld {
 	if w.Variant == "" {
 		w.Variant = variantZombie
 	}
+	if w.Service == "" {
+		w.Service = serviceFixed
+	}
 	if w.SlowAtMs > 0 && w.SlowMs <= 0 {
 		w.SlowMs = 15_000
 	}
@@ -77,6 +88,11 @@ func (w DownstreamWorld) withDefaults() DownstreamWorld {
 // String renders the world, so it travels in the run's identity.
 func (w DownstreamWorld) String() string {
 	out := fmt.Sprintf("ds=%s/c%d/l0_%dms/growth_%.1f", w.Variant, w.Concurrency, w.LatencyMs, w.Growth)
+	if w.Service == serviceExp {
+		// Only when non-default, so every envelope recorded before this axis existed stays
+		// byte-identical.
+		out += "/service=exp"
+	}
 	if w.MaxAttempts > 0 {
 		out += fmt.Sprintf("/max_attempts=%d", w.MaxAttempts)
 	}
@@ -116,6 +132,7 @@ func (w DownstreamWorld) triggerArmed(atMs int64) bool {
 // downstreamPoint is one sampling instant of the arm's own series, in run-relative milliseconds.
 type downstreamPoint struct {
 	AtMs        int64 `json:"at_ms"`
+	Attempts    int   `json:"attempts"`
 	Goodput     int   `json:"goodput"`
 	Throughput  int   `json:"throughput"`
 	ZombieSlots int   `json:"zombie_slots"`
@@ -127,6 +144,7 @@ type downstreamPoint struct {
 
 // downstreamSnapshot is the gauge read at a sampling instant.
 type downstreamSnapshot struct {
+	Attempts    int
 	Goodput     int
 	Throughput  int
 	ZombieSlots int
@@ -154,6 +172,10 @@ type downstreamSim struct {
 	discarded int
 	retries   int
 	policy    string
+	// rng is the service-time substream. Draws happen under mu, in call order, so the sequence is a
+	// pure function of the run seed and the number of calls before it.
+	rng          seed.RNG
+	lastAttempts int
 
 	latencies []float64
 	points    []downstreamPoint
@@ -163,8 +185,13 @@ type downstreamSim struct {
 // means one live run per process, and the token keeps a previous run's late activity out of this run's counts.
 var downstreamHub *downstreamSim
 
-func newDownstreamSim(token string, w DownstreamWorld) *downstreamSim {
-	return &downstreamSim{token: token, world: w, live: map[uint64]time.Time{}}
+func newDownstreamSim(token string, w DownstreamWorld, runSeed int64) *downstreamSim {
+	return &downstreamSim{
+		token: token,
+		world: w,
+		live:  map[uint64]time.Time{},
+		rng:   seed.NewSubstreamRNG(uint64(runSeed), "temporal.downstream.service"),
+	}
 }
 
 // downstreamFor is the hub this run's activities may write to, or nil for a token that is not the current run.
@@ -220,7 +247,11 @@ func (d *downstreamSim) call(obey bool, ctx context.Context, atMs int64) int64 {
 	if d.world.triggerArmed(atMs) {
 		d.delayed++
 	}
-	wait := time.Duration(d.world.latency(atMs, d.inFlight)) * time.Millisecond
+	meanMs := d.world.latency(atMs, d.inFlight)
+	wait := time.Duration(meanMs) * time.Millisecond
+	if d.world.Service == serviceExp {
+		wait = d.exponential(meanMs)
+	}
 	d.mu.Unlock()
 
 	start := time.Now()
@@ -247,13 +278,28 @@ func (d *downstreamSim) call(obey bool, ctx context.Context, atMs int64) int64 {
 	return took
 }
 
+// exponential draws one service time with the given mean. The caller holds d.mu, so the draw is in call
+// order. It reports milliseconds, floored at one so a draw cannot be a busy-loop's zero.
+func (d *downstreamSim) exponential(meanMs int64) time.Duration {
+	if meanMs <= 0 || d.rng == nil {
+		return 0
+	}
+	ms := -math.Log(1-d.rng.Float64()) * float64(meanMs)
+	if ms < 1 {
+		ms = 1
+	}
+	return time.Duration(ms) * time.Millisecond
+}
+
 // observe records one sampling instant: the run's own 1 s gauge, read at the bench's own cadence (100 ms, so
 // finer than the brief asks) and kept as a series so a reader never has to take a number on trust.
 func (d *downstreamSim) observe(atMs int64) {
 	snap := d.gauge()
 	d.mu.Lock()
+	attempts := snap.Attempts - d.lastAttempts
+	d.lastAttempts = snap.Attempts
 	d.points = append(d.points, downstreamPoint{
-		AtMs: atMs, Goodput: snap.Goodput, Throughput: snap.Throughput,
+		AtMs: atMs, Attempts: attempts, Goodput: snap.Goodput, Throughput: snap.Throughput,
 		ZombieSlots: snap.ZombieSlots, InFlight: snap.InFlight, P50Ms: snap.P50Ms, P99Ms: snap.P99Ms,
 		Delayed: d.delayed,
 	})
@@ -274,7 +320,7 @@ func (d *downstreamSim) gauge() downstreamSnapshot {
 	}
 	p50, p99 := percentiles(d.latencies)
 	return downstreamSnapshot{
-		Goodput: d.accepted, Throughput: d.accepted + d.discarded,
+		Attempts: d.attempts, Goodput: d.accepted, Throughput: d.accepted + d.discarded,
 		ZombieSlots: zombies, InFlight: d.inFlight, P50Ms: p50, P99Ms: p99,
 	}
 }
@@ -418,6 +464,7 @@ func (s *System) downstreamEvidence() any {
 		"trigger_factor":      world.SlowFactor,
 		"kill_at_ms":          world.KillAtMs,
 		"variant":             world.Variant,
+		"service":             world.Service,
 		"max_attempts":        world.MaxAttempts,
 		"server_retry_policy": policy,
 		"start_to_close_ms":   s.cfg.downstreamStcMs(),

@@ -333,6 +333,8 @@ func TestBenchZombie(t *testing.T) {
 		"started":             "count",
 		"completed":           "count",
 		"goodput":             "count",
+		"offered":             "count",
+		"attempts":            "count",
 		"throughput":          "count",
 		"zombie_slots":        "count",
 		"downstream_inflight": "count",

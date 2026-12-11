@@ -242,7 +242,9 @@ type Pins struct {
 	DownstreamSlowMs      *int64
 	DownstreamSlowFactor  *float64
 	DownstreamVariant     *string
-	DownstreamKillAtMs    *int64
+	// DownstreamService fixes the service-time model: fixed (default) or exp (mean = latency).
+	DownstreamService  *string
+	DownstreamKillAtMs *int64
 	// ActivityMaxAttempts is the activity RetryPolicy's MaximumAttempts; zero leaves the server's default.
 	ActivityMaxAttempts *int32
 	Pollers             *int
@@ -570,6 +572,9 @@ func (c Config) WithPins() Config {
 	}
 	if v := c.Pins.DownstreamVariant; v != nil {
 		c.Downstream.Variant = *v
+	}
+	if v := c.Pins.DownstreamService; v != nil {
+		c.Downstream.Service = *v
 	}
 	if v := c.Pins.ActivityMaxAttempts; v != nil {
 		c.Downstream.MaxAttempts = *v
@@ -1224,6 +1229,11 @@ func PinsFromEnv(getenv func(string) string) (Pins, error) {
 				return p, fmt.Errorf("temporal: %s: ds_variant=%q is not %q or %q", PinsEnv, val, variantZombie, variantAware)
 			}
 			p.DownstreamVariant = &val
+		case "ds_service":
+			if val != serviceFixed && val != serviceExp {
+				return p, fmt.Errorf("temporal: %s: ds_service=%q is not %q or %q", PinsEnv, val, serviceFixed, serviceExp)
+			}
+			p.DownstreamService = &val
 		case "act_max_attempts":
 			// The activity RetryPolicy's MaximumAttempts: 1 is the P6 remedy "no retry at all"; 0 is the
 			// server's default (unlimited), written out explicitly so the world says which it means.

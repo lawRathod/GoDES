@@ -207,6 +207,9 @@ type System struct {
 	prevTotal      uint64
 	prevAtMs       int64
 	havePrev       bool
+	prevStarted    int
+	prevSuccesses  int
+	prevAttempts   int
 
 	runs                []sdkclient.WorkflowRun
 	callerMu            sync.Mutex
@@ -217,6 +220,9 @@ type System struct {
 	callerPending       int
 	callerByGen         []int
 	callerExecs         []callerExec
+	// successes counts workflows whose completion RPC returned successfully: the goodput the
+	// state series reports as a per-sample bucket.
+	successes int
 	// done carries one outcome per finished run; finished counts the ones already FOLDED into
 	// s.outcomes, which is how the drain knows what is still in flight even after a fold.
 	done     chan runOutcome
@@ -263,7 +269,7 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	// The downstream arm's service is reset here with the ledger, for the same reason: one bubble per process
 	// means the hub is this run's, and a late attempt from the previous run must find a token that is not its own.
 	if cfg.Workload == workloadDownstream {
-		downstreamHub = newDownstreamSim(token, cfg.Downstream.withDefaults())
+		downstreamHub = newDownstreamSim(token, cfg.Downstream.withDefaults(), e.Seed)
 	}
 
 	spec, err := storeDSN(e.Seed, cfg.StoreOnDisk, token)
@@ -1275,6 +1281,7 @@ func (s *System) collect(ctx context.Context, run sdkclient.WorkflowRun) {
 	switch {
 	case err == nil:
 		out.measured = measured
+		s.noteSuccess()
 	case ctx.Err() != nil:
 		out.class = classCancelled
 	default:
