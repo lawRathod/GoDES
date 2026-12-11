@@ -36,8 +36,11 @@ type State struct {
 	DSInFlight  int
 	// Attempts is the activity attempts begun since the previous sample.
 	Attempts int
-	DSP50Ms  int64
-	DSP99Ms  int64
+	// HasDownstream says this sample came from the downstream arm: only then do the new
+	// offered/attempts buckets belong in the record, so every other arm's series stay as they were.
+	HasDownstream bool
+	DSP50Ms       int64
+	DSP99Ms       int64
 }
 
 // Values renders the state as the named scalars the regime channel compares.
@@ -48,7 +51,7 @@ func (s State) Values() map[string]float64 {
 }
 
 func (s State) Recorded() map[string]float64 {
-	return map[string]float64{
+	out := map[string]float64{
 		"backlog":   s.Backlog,
 		"pending":   s.Pending,
 		"started":   float64(s.Started),
@@ -58,18 +61,21 @@ func (s State) Recorded() map[string]float64 {
 		"persistence_requests":   float64(s.PersistReq),
 		"persistence_errors":     float64(s.PersistErr),
 		"persistence_latency_ms": s.PersistLatencyMs,
-		// The downstream arm's panel. Offered, goodput and attempts are per-sample buckets, so the
-		// phase portrait reads load against completed work; throughput and the rest are cumulative
-		// or gauges. Zero for every world but that arm.
-		"offered":             float64(s.Offered),
+		// The downstream arm's panel. Goodput, throughput and the gauges are recorded for every arm
+		// (zero outside the downstream world); offered and attempts are the arm's own load buckets, so
+		// they are added only there and no other arm's series move.
 		"goodput":             float64(s.Goodput),
-		"attempts":            float64(s.Attempts),
 		"throughput":          float64(s.Throughput),
 		"zombie_slots":        float64(s.ZombieSlots),
 		"downstream_inflight": float64(s.DSInFlight),
 		"downstream_p50_ms":   float64(s.DSP50Ms),
 		"downstream_p99_ms":   float64(s.DSP99Ms),
 	}
+	if s.HasDownstream {
+		out["offered"] = float64(s.Offered)
+		out["attempts"] = float64(s.Attempts)
+	}
+	return out
 }
 
 // readState pulls one instant of the state out of a capture snapshot.
@@ -208,6 +214,7 @@ func (s *System) sample(atMs int64) {
 	st.Started = started
 	st.Offered = started - s.prevStarted
 	st.Goodput = successes - s.prevSuccesses
+	st.HasDownstream = downstreamHub != nil
 	if downstreamHub != nil {
 		st.Throughput = 0
 		g := downstreamHub.gauge()
