@@ -1,0 +1,110 @@
+name: cpu-calibration
+
+# The CPU ledger's four rates are measured on the GitHub ubuntu runner, not on
+# a developer's machine: `go tool godes calibrate` runs one etcd arm for the
+# dispatch fit and times the syscall, byte and message classes directly.
+# Several full runs are reduced to a median per class so one noisy runner does
+# not set the constants. Weekly and on demand; the artifact keeps every run.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '41 4 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  calibrate:
+    name: Calibrate on ubuntu-latest
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read the primary toolchain from go.mod
+        id: pick
+        run: |
+          version="$(awk '$1 == "toolchain" { sub(/^go/, "", $2); print $2; exit }' go.mod)"
+          if [ -z "$version" ]; then
+            echo "go.mod has no toolchain directive" >&2
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ steps.pick.outputs.version }}
+          cache: true
+
+      - name: Generate the overlay
+        run: make overlay
+
+      - name: Calibrate (5 full runs)
+        run: |
+          set -euo pipefail
+          mkdir -p calibrate-runs
+          for i in 1 2 3 4 5; do
+            echo "== calibrate run $i"
+            go tool godes calibrate -trials 7 | tee "calibrate-runs/run-$i.txt"
+          done
+
+      - name: Medians
+        run: |
+          set -euo pipefail
+          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
+          import glob
+          import re
+
+          files = sorted(glob.glob("calibrate-runs/run-*.txt"))
+          keys = ["dispatch_ps", "syscall_ps", "byte_ps", "message_ps"]
+          vals = {k: [] for k in keys}
+          machines = []
+          for path in files:
+              with open(path) as f:
+                  for line in f:
+                      line = line.strip()
+                      if line.startswith("# machine:"):
+                          machines.append(line)
+                      for k in keys:
+                          m = re.match(rf"{k}=(\d+)$", line)
+                          if m:
+                              vals[k].append(int(m.group(1)))
+
+          def median(xs):
+              xs = sorted(xs)
+              if not xs:
+                  raise SystemExit("a calibration run produced no rate line")
+              n = len(xs)
+              return xs[n // 2] if n % 2 else (xs[n // 2 - 1] + xs[n // 2]) // 2
+
+          med = {k: median(vals[k]) for k in keys}
+          print("# CPU calibration\n")
+          print(f"{len(files)} full `go tool godes calibrate` runs on the GitHub ubuntu runner.\n")
+          for line in sorted(set(machines)):
+              print(f"- `{line}`")
+          print("\n| Rate | Median ps | Min | Max | Observations |")
+          print("| --- | ---: | ---: | ---: | ---: |")
+          for k in keys:
+              xs = sorted(vals[k])
+              print(f"| `{k}` | {med[k]} | {xs[0]} | {xs[-1]} | {len(xs)} |")
+          print("\nCommit these four together:\n")
+          print("```go")
+          print("const (")
+          print(f"\tCPUDispatchPsCalibrated uint64 = {med['dispatch_ps']}")
+          print(f"\tCPUSyscallPsCalibrated  uint64 = {med['syscall_ps']}")
+          print(f"\tCPUBytePsCalibrated     uint64 = {med['byte_ps']}")
+          print(f"\tCPUMessagePsCalibrated  uint64 = {med['message_ps']}")
+          print(")")
+          print("```")
+          PY
+
+      - name: Upload runs
+        uses: actions/upload-artifact@v4
+        with:
+          name: cpu-calibration
+          path: calibrate-runs
+          if-no-files-found: error
