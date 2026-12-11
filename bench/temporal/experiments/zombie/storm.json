@@ -1,15 +1,19 @@
 {
   "note": "M3 showcase: the thesis zombie retry storm on the downstream arm, exponential arrivals and exponential service times, open loop. Armed is the zombie activity (ignores cancellation) with the trigger; control is the aware activity (stops at its deadline) in the same world and trigger. One seed is one 195 s virtual cell; the pair is the comparison. Reproduce with: go tool godes sweep -spec bench/temporal/experiments/zombie/storm.json",
   "record": "out/showcase/temporal-zombie-storm",
-  "benches": ["temporal"],
-  "profiles": ["quiet"],
+  "benches": [
+    "temporal"
+  ],
+  "profiles": [
+    "quiet"
+  ],
   "seeds": "1",
   "run": "^TestBenchZombie$",
   "budget": "5m",
   "cell_timeout": "10m",
   "env": {
     "TEMPORAL_RUN_MS": "195000",
-    "TEMPORAL_DRAIN_MS": "5000"
+    "TEMPORAL_DRAIN_MS": "20000"
   },
   "shapes": [
     {

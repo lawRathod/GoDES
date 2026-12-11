@@ -198,7 +198,7 @@ func (s *System) sample(atMs int64) {
 	if s.cfg.CallerTimeoutMs > 0 {
 		return
 	}
-	if atMs-s.prevAtMs < sampleEveryMs() && s.havePrev {
+	if atMs-s.prevAtMs < s.cfg.sampleEveryMs() && s.havePrev {
 		return
 	}
 	snap := s.captured.Snapshot()

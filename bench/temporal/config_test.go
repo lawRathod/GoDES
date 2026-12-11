@@ -2,6 +2,7 @@ package temporal
 
 import (
 	"testing"
+	"time"
 
 	"github.com/lawRathod/GoDES/seed"
 )
@@ -91,6 +92,30 @@ func TestSampleConfigDeterministic(t *testing.T) {
 	}
 	if len(distinct) < 3 {
 		t.Fatalf("12 seeds drew only %d distinct worlds: the seed barely selects anything", len(distinct))
+	}
+}
+
+// TestBenchForCapturesWindowEnv pins the bug the M3 showcase exposed: the instrument windows are
+// read before the bubble, because inside it os.Getenv is the node's empty environment. A cell that
+// asks for 195s must really run 195s, not silently fall back to the 10s default.
+func TestBenchForCapturesWindowEnv(t *testing.T) {
+	t.Setenv("TEMPORAL_RUN_MS", "195000")
+	t.Setenv("TEMPORAL_DRAIN_MS", "20000")
+	t.Setenv("TEMPORAL_SAMPLE_MS", "250")
+	t.Setenv("TEMPORAL_STORE_SETTLE_MS", "1000")
+	b := benchFor("window-env", nil)
+	got, ok := b.World(1).(Config)
+	if !ok {
+		t.Fatalf("world is %T, want Config", b.World(1))
+	}
+	if got.runWindowMs() != 195000 || got.drainWindowMs() != 20000 {
+		t.Fatalf("windows = %d/%d ms, want 195000/20000", got.runWindowMs(), got.drainWindowMs())
+	}
+	if got.sampleEveryMs() != 250 || got.storeSettleMs() != 1000 {
+		t.Fatalf("sample/settle = %d/%d ms, want 250/1000", got.sampleEveryMs(), got.storeSettleMs())
+	}
+	if want := 215000 * time.Millisecond; b.Horizon != want {
+		t.Fatalf("horizon = %s, want %s", b.Horizon, want)
 	}
 }
 

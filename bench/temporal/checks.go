@@ -95,7 +95,7 @@ func (s *System) finishedCheck(res *Result) runner.Verdict {
 		Name:  "all_runs_finished",
 		State: runner.Pass,
 		Detail: fmt.Sprintf("%d started, %d completed, %d failed, %d unobserved, %d still running after the %dms drain",
-			res.Started, res.Completed, res.Failed, res.Unobserved, res.Unfinished, drainWindowMs()),
+			res.Started, res.Completed, res.Failed, res.Unobserved, res.Unfinished, s.cfg.drainWindowMs()),
 	}
 	switch {
 	case res.Started == 0:
@@ -241,7 +241,7 @@ func (s *System) openCheck(res *Result) runner.Verdict {
 		Name:  "no_execution_left_open",
 		State: runner.Pass,
 		Detail: fmt.Sprintf("%d of %d executions terminal on the server after the %dms drain (%v); open: %d with a workflow task dispatched and unanswered, %d with one scheduled, %d with none; their pending activities: %d started, %d scheduled%s%s",
-			res.ServerRead-res.OpenAtEnd, res.ServerRead, drainWindowMs(), res.StatusAtEnd,
+			res.ServerRead-res.OpenAtEnd, res.ServerRead, s.cfg.drainWindowMs(), res.StatusAtEnd,
 			res.OpenTaskStarted, res.OpenTaskScheduled, res.OpenNoTask,
 			res.OpenActivityStarted, res.OpenActivityScheduled, oldestTaskNote(res), oldestActivityNote(res)),
 	}
@@ -1088,7 +1088,7 @@ func settledEvidence(s *System) map[string]any {
 		return nil
 	}
 	ev := storeEvidence(s.storeSettled)
-	ev["settle_ms"] = storeSettleMs()
+	ev["settle_ms"] = s.cfg.storeSettleMs()
 	return ev
 }
 
