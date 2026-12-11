@@ -37,7 +37,9 @@ refused instead of rerun. A record from a dirty worktree is refused too: a
 commit alone does not name the code that ran.
 
 On a mismatch replay names the first divergent trace event -- its index, kind,
-goroutine and site -- from the record's trace.events beside record.json.
+goroutine and site -- from the record's trace.events beside record.json. A
+spawn's or ready's site is the parent or waker goroutine; a park's site is the
+caller PC.
 `
 
 // replayRecord is the part of record.json replay reads. It is deliberately a
@@ -84,6 +86,12 @@ func runReplay(args []string, stdout, stderr io.Writer) error {
 	in := rec.Inputs
 	if in.Kind != "bench" && in.Kind != "test" {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states inputs.kind=%q; want bench or test", path, in.Kind)}
+	}
+	if in.Kind == "test" && (in.Test == "" || in.TestFn == "") {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s is a test row but states no test or -run selector", path)}
+	}
+	if in.Arm == "" {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states no arm", path)}
 	}
 	if in.Trace.Hash == "" {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states no trace digest; it cannot be verified", path)}
@@ -138,14 +146,16 @@ func replayRoot(recordDir string) (string, error) {
 		}
 		return dir, nil
 	}
-	if root, err := testRootFor(recordDir); err == nil {
-		return root, nil
-	}
 	cwd, err := os.Getwd()
 	if err != nil {
 		return "", err
 	}
+	// The invocation's own checkout wins over the record's directory: the
+	// refusal must compare the record with the code that will rerun it.
 	if root, err := testRootFor(cwd); err == nil {
+		return root, nil
+	}
+	if root, err := testRootFor(recordDir); err == nil {
 		return root, nil
 	}
 	return "", fmt.Errorf("replay: cannot find the GoDES checkout for %s; run from inside it, use a local replace, or set GODES_ROOT", recordDir)
@@ -412,17 +422,28 @@ func compareReplay(want replayRecord, path string, got replayRecord, gotPath str
 	if diffs := compareReplayInputs(want.Inputs, got.Inputs); len(diffs) > 0 {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: the rerun resolved different inputs than %s:\n  - %s", path, strings.Join(diffs, "\n  - "))}
 	}
-	if want.Fingerprint != got.Fingerprint {
-		return &exitErr{code: 1, err: fmt.Errorf("replay: fingerprint differs: record %s, rerun %s", want.Fingerprint, got.Fingerprint)}
+	fpOK := want.Fingerprint == got.Fingerprint
+	traceOK := want.Inputs.Trace.Hash == got.Inputs.Trace.Hash && want.Inputs.Trace.Events == got.Inputs.Trace.Events
+	if fpOK && traceOK {
+		fmt.Fprintf(stdout, "replay: PASS %s fingerprint=%s trace_events=%d trace_hash=%s\n",
+			path, want.Fingerprint, want.Inputs.Trace.Events, want.Inputs.Trace.Hash)
+		return nil
 	}
-	if want.Inputs.Trace.Hash != got.Inputs.Trace.Hash || want.Inputs.Trace.Events != got.Inputs.Trace.Events {
-		return &exitErr{code: 1, err: fmt.Errorf("replay: trace differs: record events=%d hash=%s, rerun events=%d hash=%s\n%s",
-			want.Inputs.Trace.Events, want.Inputs.Trace.Hash, got.Inputs.Trace.Events, got.Inputs.Trace.Hash,
-			firstTraceDivergence(filepath.Dir(path), filepath.Dir(gotPath), want.Inputs.Trace, got.Inputs.Trace))}
+	var b strings.Builder
+	fmt.Fprintf(&b, "replay: %s", path)
+	if fpOK {
+		fmt.Fprintf(&b, "\n  fingerprint: %s (matches)", want.Fingerprint)
+	} else {
+		fmt.Fprintf(&b, "\n  fingerprint: record %s, rerun %s", want.Fingerprint, got.Fingerprint)
 	}
-	fmt.Fprintf(stdout, "replay: PASS %s fingerprint=%s trace_events=%d trace_hash=%s\n",
-		path, want.Fingerprint, want.Inputs.Trace.Events, want.Inputs.Trace.Hash)
-	return nil
+	if traceOK {
+		fmt.Fprintf(&b, "\n  trace: events=%d hash=%s (matches)", want.Inputs.Trace.Events, want.Inputs.Trace.Hash)
+	} else {
+		fmt.Fprintf(&b, "\n  trace: record events=%d hash=%s, rerun events=%d hash=%s",
+			want.Inputs.Trace.Events, want.Inputs.Trace.Hash, got.Inputs.Trace.Events, got.Inputs.Trace.Hash)
+		fmt.Fprintf(&b, "\n%s", firstTraceDivergence(filepath.Dir(path), filepath.Dir(gotPath), want.Inputs.Trace, got.Inputs.Trace))
+	}
+	return &exitErr{code: 1, err: errors.New(strings.TrimRight(b.String(), "\n"))}
 }
 
 // compareReplayInputs names every input the rerun resolved differently. An

@@ -299,8 +299,8 @@ func TestContractSeedEnv(t *testing.T) {
 }
 
 // TestContractFeatureGates proves every instrument starts on, each env var
-// switches exactly its own bit, replay and sweep take their values, and an
-// out-of-range value stops the process.
+// switches exactly its own bit, sweep takes its value, and an out-of-range
+// value stops the process.
 func TestContractFeatureGates(t *testing.T) {
 	declareContract(t, "hooks/runtime/proc.hook:18")
 

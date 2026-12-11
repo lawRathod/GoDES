@@ -189,10 +189,12 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 						st.Logf("godes: seed %d: no replay record: %v", s, err)
 					} else {
 						path = p
-						// The parent process owns the user-facing line; this
-						// process's output is only its log.
-						fmt.Fprintf(os.Stdout, "%s %s\n", replayRecordMarker, path)
-						return
+						if os.Getenv(childMarker) != "" {
+							// The parent process owns the user-facing line;
+							// this process's output is only its log.
+							fmt.Fprintf(os.Stdout, "%s %s\n", replayRecordMarker, path)
+							return
+						}
 					}
 				} else if p := markerPath(childIn); p != "" {
 					path = p
@@ -253,10 +255,17 @@ func writeReplayRecord(records []runner.Record) (string, error) {
 		return "", errors.New("the runner produced no row")
 	}
 	pick := records[0]
+	// The arm whose assertions failed is the one to replay. If the failure
+	// was not caught by an arm's abort row, the nominal (quiet or armed) arm is
+	// the world the seed is about; the again and control rows are the same
+	// world by another name.
 	for _, r := range records {
-		if r.Arm == "quiet" || r.Arm == "armed" {
+		if r.Outcome == "test-failed" {
 			pick = r
 			break
+		}
+		if r.Arm == "quiet" || r.Arm == "armed" {
+			pick = r
 		}
 	}
 	pick.Outcome = "test-failed"

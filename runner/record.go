@@ -375,15 +375,15 @@ type FaultInput struct {
 	Key       string `json:"key,omitempty"`
 	Node      string `json:"node,omitempty"`
 	Peer      string `json:"peer,omitempty"`
-	StartMs   int64  `json:"start_ms,omitempty"`
-	EndMs     int64  `json:"end_ms,omitempty"`
+	Start     string `json:"start,omitempty"`
+	End       string `json:"end,omitempty"`
 	Anchor    string `json:"anchor,omitempty"`
 	Rate      uint64 `json:"rate,omitempty"`
 	Count     uint64 `json:"count,omitempty"`
 	Scale     uint64 `json:"scale,omitempty"`
 	Bandwidth uint64 `json:"bandwidth,omitempty"`
-	OffsetMs  int64  `json:"offset_ms,omitempty"`
-	JitterMs  int64  `json:"jitter_ms,omitempty"`
+	Offset    string `json:"offset,omitempty"`
+	Jitter    string `json:"jitter,omitempty"`
 	Repeat    uint64 `json:"repeat,omitempty"`
 	Draw      string `json:"draw,omitempty"`
 }
@@ -406,9 +406,9 @@ type WindowInput struct {
 func FaultInputOf(f faults.Fault) FaultInput {
 	out := FaultInput{
 		Site: string(f.Site), Kind: string(f.Kind), Key: f.Key, Node: f.Node, Peer: f.Peer,
-		StartMs: f.Start.Milliseconds(), EndMs: f.End.Milliseconds(), Anchor: f.Anchor,
+		Start: durString(f.Start), End: durString(f.End), Anchor: f.Anchor,
 		Rate: f.Rate, Count: f.Count, Scale: f.Scale, Bandwidth: f.Bandwidth,
-		OffsetMs: f.Offset.Milliseconds(), JitterMs: f.Jitter.Milliseconds(), Repeat: f.Repeat,
+		Offset: durString(f.Offset), Jitter: durString(f.Jitter), Repeat: f.Repeat,
 		Draw: f.Draw.String(),
 	}
 	if f.Draw == faults.DrawEvent {
@@ -419,13 +419,26 @@ func FaultInputOf(f faults.Fault) FaultInput {
 
 // Fault turns a record row back into the declaration it was rendered from.
 func (f FaultInput) Fault() (faults.Fault, error) {
+	start, err := parseDur(f.Start)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: start: %w", f.Kind, f.Site, err)
+	}
+	end, err := parseDur(f.End)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: end: %w", f.Kind, f.Site, err)
+	}
+	offset, err := parseDur(f.Offset)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: offset: %w", f.Kind, f.Site, err)
+	}
+	jitter, err := parseDur(f.Jitter)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: jitter: %w", f.Kind, f.Site, err)
+	}
 	out := faults.Fault{
 		Site: faults.Site(f.Site), Kind: faults.Kind(f.Kind), Key: f.Key, Node: f.Node, Peer: f.Peer,
-		Start: time.Duration(f.StartMs) * time.Millisecond, End: time.Duration(f.EndMs) * time.Millisecond,
-		Anchor: f.Anchor, Rate: f.Rate, Count: f.Count, Scale: f.Scale, Bandwidth: f.Bandwidth,
-		Offset: time.Duration(f.OffsetMs) * time.Millisecond,
-		Jitter: time.Duration(f.JitterMs) * time.Millisecond,
-		Repeat: f.Repeat,
+		Start: start, End: end, Anchor: f.Anchor, Rate: f.Rate, Count: f.Count, Scale: f.Scale,
+		Bandwidth: f.Bandwidth, Offset: offset, Jitter: jitter, Repeat: f.Repeat,
 	}
 	switch f.Draw {
 	case "", "DrawEvent":
@@ -436,6 +449,22 @@ func (f FaultInput) Fault() (faults.Fault, error) {
 		return out, fmt.Errorf("fault %s at %s: draw %q is not DrawEvent or DrawQuantum", f.Kind, f.Site, f.Draw)
 	}
 	return out, nil
+}
+
+// durString renders a duration exactly, and the zero value as absent.
+func durString(d time.Duration) string {
+	if d == 0 {
+		return ""
+	}
+	return d.String()
+}
+
+// parseDur reads a duration the record rendered.
+func parseDur(s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return time.ParseDuration(s)
 }
 
 // WindowsOf renders a schedule's resolved windows for the record.

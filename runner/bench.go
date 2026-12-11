@@ -350,7 +350,7 @@ func listArms[S any](t *testing.T, b Bench[S]) {
 	if seeds := seedsOf(b); len(seeds) > 0 {
 		runSeed = seeds[0]
 	}
-	sched, err := scheduleFor(runSeed, profile, b.NodeFaults, b.NodeNames)
+	sched, err := scheduleForRun(runSeed, profile, b.NodeFaults, b.NodeNames)
 	if err != nil {
 		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
 	}
