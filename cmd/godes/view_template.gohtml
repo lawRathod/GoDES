@@ -1,0 +1,870 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GoDES run view</title>
+<style>
+  :root {
+    --ink: #18212d;
+    --muted: #617083;
+    --line: #dfe5ec;
+    --soft: #f3f6f9;
+    --paper: #ffffff;
+    --blue: #2f6fed;
+    --green: #0f9d76;
+    --red: #d1495b;
+    --amber: #d98b16;
+    --violet: #7c5cff;
+    --cpu: #2f6fed;
+    --net: #0f9d76;
+    --fsync: #7c5cff;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #eef2f6; color: var(--ink); }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+    font-size: 14px; line-height: 1.45; -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1440px; margin: 0 auto; padding: 24px 22px 48px; }
+  .hero {
+    background: linear-gradient(135deg, #122033 0%, #1d3350 55%, #24476b 100%);
+    color: #fff; border-radius: 16px; padding: 26px 30px 22px;
+    box-shadow: 0 10px 28px rgba(20, 40, 65, .16);
+  }
+  .hero-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 20px; flex-wrap: wrap; }
+  .kicker { letter-spacing: .16em; text-transform: uppercase; font-size: 11px; color: #9fc0e0; font-weight: 700; }
+  h1 { font-size: 30px; line-height: 1.16; margin: 6px 0 4px; font-weight: 750; letter-spacing: -.02em; }
+  .hero-sub { color: #c9d8e8; font-size: 13px; max-width: 900px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 7px; border-radius: 999px;
+    padding: 7px 13px; font-size: 12px; font-weight: 700; letter-spacing: .02em; white-space: nowrap;
+  }
+  .badge.ok { background: #0e7a5b; color: #e8fff7; }
+  .badge.bad { background: #b12f43; color: #fff0f2; }
+  .badge.warn { background: #9a6410; color: #fff8e6; }
+  .badge.neutral { background: #43536a; color: #eef4fb; }
+  .meta { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px 22px; color: #dce8f4; font-size: 12.5px; }
+  .meta b { color: #fff; font-weight: 600; }
+  .meta code { color: #cfe4ff; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11.5px; }
+  .stats { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 10px; margin-top: 20px; }
+  .stat { background: rgba(255,255,255,.075); border: 1px solid rgba(255,255,255,.13); border-radius: 10px; padding: 10px 12px; }
+  .stat .n { font-size: 20px; font-weight: 750; letter-spacing: -.01em; }
+  .stat .l { font-size: 11px; color: #b9cde1; text-transform: uppercase; letter-spacing: .08em; margin-top: 2px; }
+  .card {
+    background: var(--paper); border-radius: 14px; margin-top: 18px;
+    box-shadow: 0 3px 14px rgba(27, 47, 70, .07); border: 1px solid #e7ecf2;
+    overflow: hidden;
+  }
+  .card-head { padding: 18px 20px 10px; display: flex; align-items: flex-start; justify-content: space-between; gap: 18px; flex-wrap: wrap; }
+  .card h2 { font-size: 18px; margin: 0 0 3px; letter-spacing: -.01em; }
+  .card .hint { color: var(--muted); font-size: 12.5px; }
+  .controls { display: flex; align-items: center; gap: 10px; }
+  .btn {
+    border: 1px solid #cbd5e1; background: #fff; color: var(--ink); border-radius: 9px;
+    padding: 7px 12px; font-weight: 650; font-size: 12.5px; cursor: pointer;
+    display: inline-flex; align-items: center; gap: 7px; min-height: 34px;
+  }
+  .btn:hover { background: #f5f8fc; border-color: #9fb2c8; }
+  .btn.primary { background: var(--blue); border-color: var(--blue); color: #fff; }
+  .btn.primary:hover { background: #245fd6; }
+  .clock {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 15px; font-weight: 700; background: #eef4ff; color: #1d4ed8;
+    border-radius: 8px; padding: 6px 10px; min-width: 108px; text-align: center;
+  }
+  .legend { display: flex; gap: 14px; flex-wrap: wrap; color: var(--muted); font-size: 12px; margin: 0 20px 10px; }
+  .key { display: inline-flex; align-items: center; gap: 6px; }
+  .sw { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
+  .sw.cpu { background: var(--cpu); }
+  .sw.net { background: var(--net); }
+  .sw.fsync { background: var(--fsync); }
+  .sw.fault { background: #f2c14e; }
+  .sw.crash { background: #d1495b; }
+  .sw.pause { background: #4f8cff; }
+  .sw.control { background: transparent; border-radius: 0; border-top: 2px dashed #6b7785; height: 0; }
+  .sw.tick { background: #7b899b; width: 3px; }
+  .sw.reset { background: #d1495b; width: 3px; }
+  .readout {
+    margin: 0 20px 6px; padding: 9px 12px; background: var(--soft); border: 1px solid #e2e8ef;
+    border-radius: 9px; color: var(--muted); font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap;
+    min-height: 38px; align-items: center;
+  }
+  .readout b { color: var(--ink); font-weight: 650; }
+  .plot-wrap { padding: 0 8px 8px; overflow-x: auto; }
+  .plot-wrap svg { display: block; width: 100%; height: auto; min-width: 920px; }
+  .events {
+    padding: 10px 20px 16px; border-top: 1px solid #edf1f5; display: flex; flex-wrap: wrap; gap: 6px 8px;
+    color: var(--muted); font-size: 12px;
+  }
+  .ev { border: 1px solid #e1e7ee; border-radius: 999px; padding: 3px 9px; background: #fafbfd; }
+  .ev.crash { border-color: #f0c3c9; background: #fff6f7; color: #a3293b; }
+  .ev.pause { border-color: #c9d8f7; background: #f5f8ff; color: #2c5bb5; }
+  .ev.fault { border-color: #efdcb3; background: #fffaf0; color: #8a6216; }
+  .phase-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 18px; padding: 0 20px 20px; }
+  .phase-copy { color: var(--muted); font-size: 13px; padding-top: 6px; }
+  .phase-copy b { color: var(--ink); }
+  .gradient-bar { height: 10px; border-radius: 99px; background: linear-gradient(90deg, hsl(215 78% 54%), hsl(150 62% 42%), hsl(35 90% 52%)); margin: 12px 0 5px; }
+  .gradient-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
+  table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  table.checks th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; padding: 8px 20px; background: #fafbfd; border-top: 1px solid #edf1f5; border-bottom: 1px solid #edf1f5; }
+  table.checks td { padding: 8px 20px; border-bottom: 1px solid #f0f3f7; vertical-align: top; }
+  table.checks tr:last-child td { border-bottom: none; }
+  .state { display: inline-block; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 750; letter-spacing: .02em; }
+  .state.PASS { background: #e6f7f0; color: #087354; }
+  .state.FAIL { background: #fdecef; color: #a92b3d; }
+  .state.NA { background: #eef1f5; color: #5c6a7d; }
+  .detail { color: var(--muted); }
+  .empty { padding: 18px 20px 22px; color: var(--muted); font-size: 13px; }
+  .foot { color: #6d7c8f; font-size: 11.5px; text-align: center; margin-top: 18px; }
+  @media (max-width: 900px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .phase-grid { grid-template-columns: 1fr; }
+    h1 { font-size: 24px; }
+  }
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="hero">
+    <div class="hero-top">
+      <div>
+        <div class="kicker">GoDES · run view</div>
+        <h1 id="hero-title">Run</h1>
+        <div class="hero-sub" id="hero-sub"></div>
+      </div>
+      <div id="hero-badge" class="badge neutral">run</div>
+    </div>
+    <div class="meta" id="hero-meta"></div>
+    <div class="stats" id="hero-stats"></div>
+  </header>
+
+  <section class="card" id="timeline-card">
+    <div class="card-head">
+      <div>
+        <h2>Timeline</h2>
+        <div class="hint" id="timeline-hint">Per-node swimlanes on the run's 100 ms virtual-time grid.</div>
+      </div>
+      <div class="controls">
+        <button class="btn primary" id="play" type="button" aria-label="Play the run">▶ Play</button>
+        <button class="btn" id="reset" type="button" aria-label="Reset the cursor">↺</button>
+        <span class="clock" id="clock">0 ms</span>
+      </div>
+    </div>
+    <div class="legend" id="timeline-legend"></div>
+    <div class="readout" id="readout"></div>
+    <div class="plot-wrap"><div id="timeline"></div></div>
+    <div class="events" id="event-list"></div>
+  </section>
+
+  <section class="card" id="phase-card" hidden>
+    <div class="card-head">
+      <div>
+        <h2>Phase portrait</h2>
+        <div class="hint" id="phase-hint">Offered load against goodput, coloured by time.</div>
+      </div>
+    </div>
+    <div class="phase-grid">
+      <div class="plot-wrap" id="phase"></div>
+      <div class="phase-copy" id="phase-copy"></div>
+    </div>
+  </section>
+
+  <section class="card" id="checks-card" hidden>
+    <div class="card-head">
+      <div>
+        <h2>Checks</h2>
+        <div class="hint">The run's own verdicts, as record.json states them.</div>
+      </div>
+    </div>
+    <table class="checks">
+      <thead><tr><th>Check</th><th>State</th><th>Detail</th></tr></thead>
+      <tbody id="checks-body"></tbody>
+    </table>
+  </section>
+
+  <div class="foot">GoDES · generated from record.json and timeline.ndjson · no external scripts or network</div>
+</div>
+
+<script type="application/json" id="godes-data">__GODES_VIEW_DATA__</script>
+<script>
+"use strict";
+(() => {
+  const NS = "http://www.w3.org/2000/svg";
+  const doc = JSON.parse(document.getElementById("godes-data").textContent);
+  const rec = doc.record || {};
+  const tl = doc.timeline || {present: false};
+  const ctl = doc.control || null;
+  const clips = [];
+
+  const $ = (id) => document.getElementById(id);
+  const svgEl = (name, attrs, parent) => {
+    const e = document.createElementNS(NS, name);
+    if (attrs) for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, String(v));
+    if (parent) parent.appendChild(e);
+    return e;
+  };
+  const txt = (parent, x, y, s, attrs) => {
+    const t = svgEl("text", Object.assign({x, y, "paint-order": "stroke", stroke: "#ffffff", "stroke-width": 2.6, "stroke-linejoin": "round"}, attrs || {}), parent);
+    t.textContent = s;
+    return t;
+  };
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const fmt = (v) => {
+    if (!isFinite(v)) return "0";
+    const a = Math.abs(v);
+    if (a >= 1000) return Math.round(v).toLocaleString("en-US");
+    if (a >= 100) return v.toFixed(0);
+    if (a >= 10) return v.toFixed(1).replace(/\.0$/, "");
+    if (a >= 1) return v.toFixed(2).replace(/0+$/, "").replace(/\.$/, "");
+    if (a === 0) return "0";
+    return v.toFixed(3).replace(/0+$/, "").replace(/\.$/, "");
+  };
+  const fmtMs = (ms) => {
+    if (ms >= 10000) return (ms / 1000).toFixed(ms % 1000 === 0 ? 0 : 1) + " s";
+    return fmt(ms) + " ms";
+  };
+  const niceMax = (v) => {
+    if (!(v > 0) || !isFinite(v)) return 1;
+    const p = Math.pow(10, Math.floor(Math.log10(v)));
+    const n = v / p;
+    const m = n <= 1 ? 1 : n <= 2 ? 2 : n <= 5 ? 5 : 10;
+    return m * p;
+  };
+  const seriesMap = (list) => {
+    const m = new Map();
+    for (const s of list || []) m.set(s.name, s);
+    return m;
+  };
+  const pointMap = (s) => {
+    const m = new Map();
+    for (const p of (s && s.points) || []) m.set(p.at_ms, p.v);
+    return m;
+  };
+  const lerp = (a, b, t) => a + (b - a) * t;
+
+  // ---- header ---------------------------------------------------------------------------------
+  const checks = rec.checks || [];
+  const pass = checks.filter(c => c.state === "PASS").length;
+  const fail = checks.filter(c => c.state === "FAIL").length;
+  const na = checks.filter(c => c.state === "NA").length;
+  const outcome = rec.outcome || "ran";
+  const outcomeClass = /fail|refus|setup|wedge|abort/i.test(outcome) ? "bad" : (fail ? "bad" : (na && !pass ? "warn" : "ok"));
+  const badge = $("hero-badge");
+  badge.className = "badge " + outcomeClass;
+  badge.textContent = outcome + (fail ? " · " + fail + " failed" : "");
+
+  $("hero-title").textContent = (rec.bench || "run") + " · seed " + rec.seed;
+  const sub = [];
+  if (rec.describe) sub.push(rec.describe);
+  if (rec.failure) sub.push(rec.failure);
+  $("hero-sub").textContent = sub.join(" — ");
+  if (rec.failure) $("hero-sub").style.color = "#ffd9de";
+
+  const meta = [];
+  const addMeta = (k, v, code) => { if (v !== undefined && v !== null && v !== "") meta.push({k, v, code}); };
+  addMeta("arm", rec.arm); addMeta("profile", rec.profile); addMeta("exp", rec.exp);
+  addMeta("fingerprint", rec.fingerprint, true);
+  addMeta("at", rec.at);
+  if (rec.sched) addMeta("sched", rec.sched.policy + (rec.sched.k ? ":" + rec.sched.k : ""));
+  const metaEl = $("hero-meta");
+  for (const m of meta) {
+    const s = document.createElement("span");
+    if (m.code) { const c = document.createElement("code"); c.textContent = m.v; s.append(m.k + " ", c); }
+    else s.innerHTML = m.k + " <b></b>", s.querySelector("b").textContent = m.v;
+    metaEl.appendChild(s);
+  }
+
+  const nodeNames = (tl.meta && tl.meta.nodes) ? tl.meta.nodes.map(n => n.name) : (rec.nodes || []).map(n => n.name);
+  const spanFromSeries = (list) => Math.max(0, ...(list || []).flatMap(s => (s.points || []).map(p => p.at_ms)));
+  const phaseSpan = (r) => Math.max(0, ...(r.phases || []).flatMap(p => [p.start_ms || 0, p.end_ms || 0]));
+  let span = Math.max(
+    (tl.meta && tl.meta.span_ms) || 0,
+    rec.horizon_ms || 0,
+    spanFromSeries(rec.series),
+    phaseSpan(rec),
+    ...(tl.samples || []).map(s => (s.at_ms || 0) + 100),
+    ...(tl.events || []).map(e => e.at_ms || 0)
+  );
+  if (ctl) {
+    span = Math.max(span, (ctl.timeline && ctl.timeline.meta && ctl.timeline.meta.span_ms) || 0,
+      spanFromSeries(ctl.record && ctl.record.series), phaseSpan(ctl.record || {}),
+      ...((ctl.timeline && ctl.timeline.samples) || []).map(s => (s.at_ms || 0) + 100));
+  }
+  span = Math.max(100, Math.ceil(span / 100) * 100);
+  const cpuEnd = Math.min(span, (tl.meta && tl.meta.cpu_span_ms) || span);
+  $("clock").textContent = fmtMs(0);
+  $("timeline-hint").textContent = tl.present
+    ? "Per-node swimlanes on the run's " + ((tl.meta && tl.meta.grid_ms) || 100) + " ms virtual-time grid" +
+      (tl.meta && tl.meta.truncated ? " (truncated at the " + ((tl.meta.span_ms / ((tl.meta.grid_ms) || 100)) | 0) + "-bucket cap)" : "") +
+      (tl.meta && tl.meta.cpu_span_ms ? "; the CPU ledger's 60 s table ends earlier and is marked" : "") + "."
+    : "No timeline.ndjson beside this record: showing the record's series and phases only.";
+
+  const stats = [
+    [fmtMs(span), "virtual span"],
+    [String((tl.meta && tl.meta.nodes ? tl.meta.nodes.length : nodeNames.length) || 1), "node lanes"],
+    [String((tl.samples || []).length), "grid samples"],
+    [String((rec.faults && rec.faults.fired) || 0), "faults fired"],
+    [(pass + "/" + (pass + fail + na)), "checks passed"]
+  ];
+  const statsEl = $("hero-stats");
+  for (const [n, l] of stats) {
+    const d = document.createElement("div"); d.className = "stat";
+    const a = document.createElement("div"); a.className = "n"; a.textContent = n;
+    const b = document.createElement("div"); b.className = "l"; b.textContent = l;
+    d.append(a, b); statsEl.appendChild(d);
+  }
+
+  const addKey = (parent, cls, label) => {
+    const s = document.createElement("span"); s.className = "key";
+    const w = document.createElement("i"); w.className = "sw " + cls;
+    const t = document.createElement("span"); t.textContent = label;
+    s.append(w, t); parent.appendChild(s);
+  };
+  const legend = $("timeline-legend");
+  const signals = new Set((tl.meta && tl.meta.signals) || []);
+  if (signals.has("cpu_busy")) addKey(legend, "cpu", "CPU busy");
+  if (signals.has("messages")) addKey(legend, "net", "messages");
+  if (signals.has("drops")) addKey(legend, "net", "drops");
+  if (signals.has("dials")) addKey(legend, "tick", "dials");
+  if (signals.has("resets")) addKey(legend, "reset", "resets");
+  if (signals.has("fsync")) addKey(legend, "fsync", "fsync");
+  addKey(legend, "fault", "fault window");
+  addKey(legend, "crash", "crash / restart");
+  addKey(legend, "pause", "pause");
+  if (ctl) addKey(legend, "control", "control (faint)");
+
+  // ---- timeline layout ------------------------------------------------------------------------
+  const samples = new Map();      // node -> [{sample}]
+  const sampleAt = new Map();     // node -> Map(at_ms -> sample)
+  const ctlSamples = new Map();
+  const ctlSampleAt = new Map();
+  const indexSamples = (list, byNode, byAt) => {
+    for (const s of list || []) {
+      if (!byNode.has(s.node)) byNode.set(s.node, []);
+      byNode.get(s.node).push(s);
+      if (!byAt.has(s.node)) byAt.set(s.node, new Map());
+      byAt.get(s.node).set(s.at_ms, s);
+    }
+  };
+  indexSamples(tl.samples, samples, sampleAt);
+  if (ctl && ctl.timeline) indexSamples(ctl.timeline.samples, ctlSamples, ctlSampleAt);
+  for (const list of samples.values()) list.sort((a, b) => a.at_ms - b.at_ms);
+  for (const list of ctlSamples.values()) list.sort((a, b) => a.at_ms - b.at_ms);
+
+  const nodeHas = (byNode, node, pred) => (byNode.get(node) || []).some(pred);
+  const nodeHasNet = (node) => nodeHas(samples, node, s => (s.messages || 0) + (s.bytes || 0) + (s.drops || 0) + (s.dials || 0) + (s.resets || 0) > 0);
+  const nodeHasFsync = (node) => nodeHas(samples, node, s => (s.fsyncs || 0) > 0);
+  const groupNet = (node) => nodeHasNet(node) || (ctl && nodeHas(ctlSamples, node, s => (s.messages || 0) + (s.drops || 0) > 0));
+
+  const W = 1380, labelW = 186, padR = 72, padTop = 8, rowGap = 7;
+  const rows = [];
+  const hasEvents = (tl.events || []).length > 0 || (rec.phases || []).length > 0;
+  if (hasEvents) rows.push({kind: "events", h: 38});
+  if (tl.present) {
+    for (const node of nodeNames) {
+      rows.push({kind: "cpu", node, h: 64});
+      if (groupNet(node)) rows.push({kind: "net", node, h: 42});
+      if (nodeHasFsync(node) || (ctl && nodeHas(ctlSamples, node, s => (s.fsyncs || 0) > 0))) rows.push({kind: "fsync", node, h: 28});
+    }
+  }
+  const keySeries = ["offered", "goodput", "accepted", "late", "errors", "backlog", "pending", "timeouts", "retries"];
+  const seriesRank = (s) => { const i = keySeries.indexOf(s.name); return i < 0 ? keySeries.length : i; };
+  const seriesList = (rec.series || []).slice().sort((a, b) => seriesRank(a) - seriesRank(b) || a.name.localeCompare(b.name));
+  for (const s of seriesList) rows.push({kind: "series", series: s, h: 64});
+  let y = padTop;
+  for (const r of rows) { r.y = y; y += r.h + rowGap; }
+  const H = y + 16;
+
+  const svg = svgEl("svg", {viewBox: `0 0 ${W} ${H}`, role: "img", "aria-label": "Run timeline"});
+  $("timeline").appendChild(svg);
+  const x0 = labelW, x1 = W - padR;
+  const x = (ms) => x0 + clamp(ms, 0, span) / span * (x1 - x0);
+  const plotW = x1 - x0;
+
+  // background and horizontal guides
+  svgEl("rect", {x: 0, y: 0, width: W, height: H, fill: "#ffffff"}, svg);
+  const tickEvery = (() => {
+    const want = span / 8;
+    for (const c of [100, 200, 500, 1000, 2000, 5000, 10000, 20000, 30000, 60000, 120000, 300000]) if (c >= want) return c;
+    return 600000;
+  })();
+  const plotBg = svgEl("g", null, svg);
+  const lastTick = Math.floor(span / tickEvery) * tickEvery;
+  for (let t = 0; t <= lastTick; t += tickEvery) {
+    svgEl("line", {x1: x(t), x2: x(t), y1: 4, y2: H - 14, stroke: "#e9eef4", "stroke-width": 1}, plotBg);
+    txt(plotBg, x(t), H - 1, fmtMs(t), {fill: "#7b899b", "font-size": 10, "text-anchor": "middle"});
+  }
+  if (lastTick < span) {
+    svgEl("line", {x1: x(span), x2: x(span), y1: 4, y2: H - 14, stroke: "#e9eef4", "stroke-width": 1}, plotBg);
+    txt(plotBg, x(span), H - 1, fmtMs(span), {fill: "#7b899b", "font-size": 10, "text-anchor": "end"});
+  }
+  for (const r of rows) {
+    svgEl("line", {x1: 8, x2: x1, y1: r.y + 0.5, y2: r.y + 0.5, stroke: "#eef2f6", "stroke-width": 1}, svg);
+  }
+
+  // ---- event intervals and shading --------------------------------------------------------------
+  const intervals = [];
+  const intervalKey = new Set();
+  const pushInterval = (name, start, end, cls, kind) => {
+    const key = name + "|" + start + "|" + end;
+    if (intervalKey.has(key)) return;
+    intervalKey.add(key);
+    intervals.push({name, start, end: Math.max(start, end || span), cls, kind});
+  };
+  const classify = (name) => {
+    const p = String(name || "").split("/");
+    const site = p[0] === "fault" && p.length >= 3 ? p[1] : "";
+    const fault = p[0] === "fault" && p.length >= 3 ? p[2] : "";
+    if (site === "node" && (fault === "crash.process" || fault === "crash.host")) return {cls: "crash", kind: "crash"};
+    if (site === "node" && fault === "pause") return {cls: "pause", kind: "pause"};
+    if (site) return {cls: "fault", kind: "fault"};
+    return {cls: "fault", kind: "phase"};
+  };
+  for (const p of rec.phases || []) {
+    const c = classify(p.name);
+    pushInterval(p.name, p.start_ms || 0, p.end_ms || 0, c.cls, c.kind);
+  }
+  for (const e of tl.events || []) {
+    if (e.end_ms && e.end_ms > e.at_ms) {
+      const c = classify(e.name || e.kind);
+      pushInterval(e.name || e.kind, e.at_ms, e.end_ms, c.cls, c.kind);
+    }
+  }
+  intervals.sort((a, b) => a.start - b.start || a.end - b.end || a.name.localeCompare(b.name));
+  const shade = svgEl("g", {"pointer-events": "none"}, svg);
+  for (const iv of intervals) {
+    const a = x(iv.start), b = Math.max(a + 1, x(iv.end));
+    const fill = iv.cls === "crash" ? "#d1495b" : iv.cls === "pause" ? "#4f8cff" : "#f2c14e";
+    svgEl("rect", {x: a, y: 0, width: Math.max(0, b - a), height: H - 18, fill, opacity: iv.cls === "fault" ? 0.08 : 0.07}, shade);
+  }
+
+  // ---- per-row drawing ------------------------------------------------------------------------
+  const plot = svgEl("g", null, svg);
+  const yAxisLabel = (r, title, sub) => {
+    txt(plot, 12, r.y + (r.h / 2) - 2, title, {fill: "#22303f", "font-size": 12.5, "font-weight": 650});
+    if (sub) txt(plot, 12, r.y + (r.h / 2) + 13, sub, {fill: "#7b899b", "font-size": 10.5});
+  };
+  const yScale = (r, max, min) => {
+    const lo = min || 0, hi = max === lo ? lo + 1 : max;
+    return {lo, hi, y: (v) => r.y + r.h - 6 - (clamp(v, lo, hi) - lo) / (hi - lo) * (r.h - 12)};
+  };
+  const valueLabel = (r, s) => txt(plot, x1 + 4, r.y + 12, s, {fill: "#7b899b", "font-size": 10, "text-anchor": "start"});
+
+  const eventRow = rows.find(r => r.kind === "events") || null;
+  if (eventRow) {
+    yAxisLabel(eventRow, "events", "faults · crashes · phases");
+    svgEl("line", {x1: x0, x2: x1, y1: eventRow.y + eventRow.h - 7, y2: eventRow.y + eventRow.h - 7, stroke: "#dbe3ec", "stroke-width": 1}, plot);
+  }
+
+  const cpuMax = new Map();
+  for (const r of rows.filter(r => r.kind === "cpu")) {
+    let m = 0;
+    for (const s of samples.get(r.node) || []) m = Math.max(m, s.cpu_busy_ms || 0);
+    for (const s of (ctlSamples.get(r.node) || [])) m = Math.max(m, s.cpu_busy_ms || 0);
+    cpuMax.set(r.node, niceMax(m));
+  }
+  const netMax = new Map();
+  const netMetric = new Map();
+  for (const r of rows.filter(r => r.kind === "net")) {
+    let msgs = 0, bytes = 0, drops = 0;
+    for (const s of samples.get(r.node) || []) {
+      msgs = Math.max(msgs, s.messages || 0); bytes = Math.max(bytes, s.bytes || 0); drops = Math.max(drops, s.drops || 0);
+    }
+    let cmsg = 0;
+    for (const s of (ctlSamples.get(r.node) || [])) cmsg = Math.max(cmsg, s.messages || 0);
+    const metric = msgs > 0 || cmsg > 0 ? "messages" : "bytes";
+    netMetric.set(r.node, metric);
+    netMax.set(r.node, niceMax(Math.max(metric === "messages" ? msgs : bytes, drops, metric === "messages" ? cmsg : 0)));
+  }
+  const fsyncMax = new Map();
+  for (const r of rows.filter(r => r.kind === "fsync")) {
+    let m = 0;
+    for (const s of samples.get(r.node) || []) m = Math.max(m, s.fsyncs || 0);
+    for (const s of (ctlSamples.get(r.node) || [])) m = Math.max(m, s.fsyncs || 0);
+    fsyncMax.set(r.node, niceMax(m));
+  }
+
+  const stepArea = (r, values, scale, fill, stroke, opacity) => {
+    if (!values.length) return;
+    const d = [];
+    for (const s of values) {
+      const a = x(s.at_ms), b = x(Math.min(span, s.at_ms + 100));
+      d.push(`M${a.toFixed(2)},${(r.y + r.h - 6).toFixed(2)} L${a.toFixed(2)},${scale.y(s.v).toFixed(2)} L${b.toFixed(2)},${scale.y(s.v).toFixed(2)}`);
+    }
+    svgEl("path", {d: d.join(" "), fill, stroke, "stroke-width": 1.1, opacity}, plot);
+  };
+  const linePath = (points, scale, stroke, width, dash, opacity) => {
+    if (!points.length) return;
+    const d = points.map((p, i) => `${i ? "L" : "M"}${x(p.at_ms).toFixed(2)},${scale.y(p.v).toFixed(2)}`).join(" ");
+    const a = {d, fill: "none", stroke, "stroke-width": width, "stroke-linejoin": "round", "stroke-linecap": "round"};
+    if (dash) a["stroke-dasharray"] = dash;
+    if (opacity !== undefined) a.opacity = opacity;
+    svgEl("path", a, plot);
+  };
+
+  for (const r of rows) {
+    if (r.kind === "cpu") {
+      yAxisLabel(r, r.node, "CPU busy · ms / 100 ms");
+      const sc = yScale(r, cpuMax.get(r.node));
+      const ctlPts = (ctlSamples.get(r.node) || []).filter(s => s.at_ms < cpuEnd).map(s => ({at_ms: s.at_ms + 50, v: s.cpu_busy_ms || 0}));
+      linePath(ctlPts, sc, "#6b7785", 1.3, "4 4", 0.9);
+      const pts = (samples.get(r.node) || []).filter(s => s.at_ms < cpuEnd).map(s => ({at_ms: s.at_ms, v: s.cpu_busy_ms || 0}));
+      stepArea(r, pts, sc, "rgba(47,111,237,.22)", "#2f6fed", 1);
+      if (cpuEnd < span) {
+        svgEl("line", {x1: x(cpuEnd), x2: x(cpuEnd), y1: r.y + 2, y2: r.y + r.h - 6, stroke: "#b7c1cd", "stroke-width": 1, "stroke-dasharray": "3 3"}, plot);
+        txt(plot, x(cpuEnd) + 4, r.y + r.h - 9, "CPU ledger ends", {fill: "#7b899b", "font-size": 9.5});
+      }
+      valueLabel(r, fmt(sc.hi) + " ms");
+    } else if (r.kind === "net") {
+      const metric = netMetric.get(r.node);
+      yAxisLabel(r, r.node, "network · " + metric + " / 100 ms");
+      const sc = yScale(r, netMax.get(r.node));
+      const ctlPts = (ctlSamples.get(r.node) || []).map(s => ({at_ms: s.at_ms, v: metric === "messages" ? (s.messages || 0) : (s.bytes || 0)}));
+      linePath(ctlPts, sc, "#6b7785", 1.2, "4 4", 0.85);
+      const pts = (samples.get(r.node) || []).map(s => ({at_ms: s.at_ms + 50, v: metric === "messages" ? (s.messages || 0) : (s.bytes || 0)}));
+      linePath(pts, sc, "#0f9d76", 1.6);
+      if (pts.length <= 40) for (const p of pts) if (p.v) svgEl("circle", {cx: x(p.at_ms), cy: sc.y(p.v), r: 1.9, fill: "#0f9d76"}, plot);
+      // drops are marks, not a second line: a red triangle at its bucket
+      for (const s of samples.get(r.node) || []) {
+        if (!s.drops) continue;
+        const px = x(s.at_ms + 50), py = r.y + r.h - 10 - (s.drops / sc.hi) * (r.h - 22);
+        svgEl("circle", {cx: px, cy: py, r: 2.4, fill: "#d1495b"}, plot).appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.drops} drop(s)`;
+      }
+      // dials and resets are ticks on the row's baseline
+      for (const s of samples.get(r.node) || []) {
+        if (s.dials) {
+          const d = svgEl("circle", {cx: x(s.at_ms + 50), cy: r.y + r.h - 8, r: 2, fill: "#7b899b"}, plot);
+          d.appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.dials} dial(s)`;
+        }
+        if (s.resets) {
+          const rr = svgEl("rect", {x: x(s.at_ms + 50) - 2, y: r.y + r.h - 14, width: 4, height: 6, fill: "#d1495b", rx: 1}, plot);
+          rr.appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.resets} reset(s)`;
+        }
+      }
+      valueLabel(r, fmt(sc.hi) + " " + (metric === "messages" ? "msg" : "B"));
+    } else if (r.kind === "fsync") {
+      yAxisLabel(r, r.node, "fsync / 100 ms");
+      const sc = yScale(r, fsyncMax.get(r.node));
+      const bw = Math.max(1, x(100) - x(0) - 1);
+      for (const s of ctlSamples.get(r.node) || []) {
+        if (!s.fsyncs) continue;
+        const b = sc.y(s.fsyncs);
+        svgEl("rect", {x: x(s.at_ms) + 0.5, y: b, width: bw, height: r.y + r.h - 6 - b, fill: "#a6aeba", opacity: 0.35}, plot);
+      }
+      for (const s of samples.get(r.node) || []) {
+        if (!s.fsyncs) continue;
+        const b = sc.y(s.fsyncs);
+        const rect = svgEl("rect", {x: x(s.at_ms) + 0.5, y: b, width: bw, height: r.y + r.h - 6 - b, fill: "#7c5cff", rx: 1}, plot);
+        rect.appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.fsyncs} fsync(s)`;
+      }
+      valueLabel(r, fmt(sc.hi));
+    }
+  }
+
+  // bench series: every series, its unit, and the control's same-name series faintly under it
+  const ctlSeries = seriesMap(ctl && ctl.record ? ctl.record.series : []);
+  const palette = ["#2f6fed", "#0f9d76", "#d1495b", "#8a5a00", "#7c5cff", "#0b7285", "#b35c00", "#5f6b7a"];
+  let pi = 0;
+  for (const r of rows.filter(r => r.kind === "series")) {
+    const s = r.series;
+    const color = palette[pi++ % palette.length];
+    const pts = (s.points || []).map(p => ({at_ms: p.at_ms, v: p.v}));
+    const ctlS = ctlSeries.get(s.name);
+    const ctlPts = ctlS ? (ctlS.points || []).map(p => ({at_ms: p.at_ms, v: p.v})) : [];
+    let lo = 0, hi = 1;
+    const all = pts.concat(ctlPts);
+    if (all.length) {
+      lo = Math.min(...all.map(p => p.v)); hi = Math.max(...all.map(p => p.v));
+      if (lo === hi) { const pad = Math.abs(lo) > 0 ? Math.abs(lo) * 0.1 : 1; lo -= pad; hi += pad; }
+      if (lo > 0 && lo < hi * 0.4) lo = 0;
+      if (hi < 0 && hi > lo * 0.4) hi = 0;
+    }
+    const sc = {y: (v) => r.y + r.h - 6 - (clamp(v, lo, hi) - lo) / (hi - lo) * (r.h - 12)};
+    const ptsList = s.points || [];
+    const ptsText = ptsList.length ? " · " + ptsList.length + " pts · " + fmtMs(ptsList[0].at_ms) + "–" + fmtMs(ptsList[ptsList.length - 1].at_ms) : "";
+    yAxisLabel(r, s.name, (s.unit || "value") + ptsText + (ctlS ? " · ctl" : ""));
+    if (lo < 0 && hi > 0) {
+      const zy = sc.y(0);
+      svgEl("line", {x1: x0, x2: x1, y1: zy, y2: zy, stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, plot);
+    }
+    if (ctlPts.length) linePath(ctlPts, sc, "#8b98a8", 1.4, "4 4", 0.75);
+    // break the line where the bench left a gap, rather than drawing through it
+    const med = (() => {
+      if (pts.length < 3) return 0;
+      const d = []; for (let i = 1; i < pts.length; i++) d.push(pts[i].at_ms - pts[i - 1].at_ms);
+      d.sort((a, b) => a - b); return d[Math.floor(d.length / 2)];
+    })();
+    let seg = [];
+    const flush = () => { if (seg.length) linePath(seg, sc, color, 2.1); seg = []; };
+    for (let i = 0; i < pts.length; i++) {
+      if (i && med > 0 && pts[i].at_ms - pts[i - 1].at_ms > med * 2.6) flush();
+      seg.push(pts[i]);
+    }
+    flush();
+    if (pts.length <= 2) for (const p of pts) svgEl("circle", {cx: x(p.at_ms), cy: sc.y(p.v), r: 2.2, fill: color}, plot);
+    const dataMax = pts.length ? Math.max(...pts.map(p => p.v)) : hi;
+    valueLabel(r, fmt(dataMax));
+  }
+
+  // event markers on the top band
+  const classColor = {crash: "#d1495b", pause: "#4f8cff", resume: "#0f9d76", restart: "#0f9d76", fault: "#d98b16", phase: "#8a93a1"};
+  for (const e of (eventRow ? tl.events || [] : [])) {
+    const cls = classify(e.name || e.kind).cls;
+    const color = classColor[e.kind] || classColor[cls] || "#8a93a1";
+    const px = x(e.at_ms), py = eventRow.y + eventRow.h / 2;
+    let mark;
+    if (e.kind === "crash" || e.kind === "pause") {
+      mark = svgEl("path", {d: `M${px},${py - 6} L${px + 6},${py} L${px},${py + 6} L${px - 6},${py} Z`, fill: color}, plot);
+    } else {
+      mark = svgEl("circle", {cx: px, cy: py, r: 3, fill: color}, plot);
+    }
+    mark.appendChild(svgEl("title", null)).textContent = `${fmtMs(e.at_ms)} · ${e.kind}${e.name ? " · " + e.name : ""}`;
+  }
+
+  // phase names under the event band, when they fit
+  const evList = $("event-list");
+  const addEv = (label, kind) => {
+    const s = document.createElement("span"); s.className = "ev " + (kind || ""); s.textContent = label; evList.appendChild(s);
+  };
+  const seen = new Set();
+  for (const p of rec.phases || []) {
+    const key = p.name + "|" + (p.start_ms || 0) + "|" + (p.end_ms || 0);
+    if (seen.has(key)) continue; seen.add(key);
+    const c = classify(p.name);
+    const end = p.end_ms && p.end_ms > (p.start_ms || 0) ? " → " + fmtMs(p.end_ms) : "";
+    addEv(`${fmtMs(p.start_ms || 0)} ${p.name}${end}`, c.kind === "crash" ? "crash" : c.kind === "pause" ? "pause" : c.kind === "fault" ? "fault" : "");
+  }
+  if (!evList.children.length) addEv("no phases or fault windows in this run");
+
+  // ---- cursor and playback --------------------------------------------------------------------
+  const cursorG = svgEl("g", {"pointer-events": "none"}, svg);
+  const cursorLine = svgEl("line", {x1: x(0), x2: x(0), y1: 2, y2: H - 18, stroke: "#111827", "stroke-width": 1.4, opacity: 0.8}, cursorG);
+  const firstRow = rows[0] || {y: 0, h: 0};
+  const cursorDot = svgEl("circle", {cx: x(0), cy: firstRow.y + firstRow.h / 2, r: 4, fill: "#111827"}, cursorG);
+  const hit = svgEl("rect", {x: x0, y: 0, width: plotW, height: H - 18, fill: "transparent", style: "cursor: crosshair"}, svg);
+  let now = 0;
+
+  const sampleNear = (byAt, node, ms) => {
+    const m = byAt.get(node); if (!m) return null;
+    return m.get(Math.floor(ms / 100) * 100) || null;
+  };
+  const updateReadout = () => {
+    $("clock").textContent = fmtMs(now);
+    const bits = [];
+    let cpus = 0, msgs = 0, bytes = 0, drops = 0, dials = 0, resets = 0, fsyncs = 0;
+    for (const node of nodeNames) {
+      const s = sampleNear(sampleAt, node, now);
+      if (!s) continue;
+      cpus += s.cpu_busy_ms || 0; msgs += s.messages || 0; bytes += s.bytes || 0;
+      drops += s.drops || 0; dials += s.dials || 0; resets += s.resets || 0; fsyncs += s.fsyncs || 0;
+    }
+    bits.push(["at", fmtMs(now)]);
+    if (signals.has("cpu_busy")) bits.push(["CPU", fmt(cpus) + " ms"]);
+    if (signals.has("messages")) bits.push(["messages", fmt(msgs)]);
+    if (signals.has("bytes")) bits.push(["bytes", fmt(bytes)]);
+    if (signals.has("drops")) bits.push(["drops", fmt(drops)]);
+    if (signals.has("dials")) bits.push(["dials", fmt(dials)]);
+    if (signals.has("resets")) bits.push(["resets", fmt(resets)]);
+    if (signals.has("fsync")) bits.push(["fsync", fmt(fsyncs)]);
+    const active = intervals.filter(iv => now >= iv.start && now <= iv.end);
+    if (active.length) bits.push(["phase", [...new Set(active.map(iv => iv.name))].join(", ")]);
+    const ro = $("readout"); ro.textContent = "";
+    for (const [k, v] of bits) {
+      const sp = document.createElement("span"); sp.append(document.createTextNode(k + " "));
+      const b = document.createElement("b"); b.textContent = v; sp.append(b); ro.append(sp);
+    }
+  };
+  const setNow = (ms) => {
+    now = clamp(ms, 0, span);
+    const px = x(now);
+    cursorLine.setAttribute("x1", px); cursorLine.setAttribute("x2", px);
+    cursorDot.setAttribute("cx", px);
+    updateReadout();
+  };
+  const fromPointer = (e) => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) / r.width * W;
+    setNow((px - x0) / plotW * span);
+  };
+  hit.addEventListener("pointerdown", (e) => {
+    hit.setPointerCapture(e.pointerId); stop(); fromPointer(e);
+  });
+  hit.addEventListener("pointermove", (e) => { if (e.buttons) fromPointer(e); });
+
+  let playing = false, raf = 0, last = 0;
+  const playBtn = $("play");
+  const tick = (ts) => {
+    if (!playing) return;
+    if (!last) last = ts;
+    const dt = Math.min(80, ts - last); last = ts;
+    const duration = clamp(span * 0.55, 2500, 16000);
+    setNow(now + dt / duration * span);
+    if (now >= span) { stop(); setNow(span); return; }
+    raf = requestAnimationFrame(tick);
+  };
+  const stop = () => { playing = false; last = 0; if (raf) cancelAnimationFrame(raf); raf = 0; playBtn.textContent = "▶ Play"; };
+  const start = () => {
+    if (now >= span) setNow(0);
+    playing = true; last = 0; playBtn.textContent = "❚❚ Pause"; raf = requestAnimationFrame(tick);
+  };
+  playBtn.addEventListener("click", () => playing ? stop() : start());
+  $("reset").addEventListener("click", () => { stop(); setNow(0); });
+  window.addEventListener("keydown", (e) => {
+    if (e.code === "Space" && document.activeElement && document.activeElement.tagName !== "INPUT") {
+      e.preventDefault(); playing ? stop() : start();
+    }
+  });
+  setNow(0);
+
+  // ---- phase portrait -------------------------------------------------------------------------
+  const sOffer = (rec.series || []).find(s => s.name === "offered");
+  const sGood = (rec.series || []).find(s => s.name === "goodput");
+  const drawPhase = () => {
+    if (!sOffer || !sGood || (sOffer.points || []).length < 1 || (sGood.points || []).length < 1) return;
+    const gMap = pointMap(sGood);
+    const interp = (pts, t) => {
+      if (!pts.length) return null;
+      if (t <= pts[0].at_ms) return pts[0].v;
+      for (let i = 1; i < pts.length; i++) {
+        if (pts[i].at_ms >= t) {
+          const a = pts[i - 1], b = pts[i];
+          return b.at_ms === a.at_ms ? b.v : lerp(a.v, b.v, (t - a.at_ms) / (b.at_ms - a.at_ms));
+        }
+      }
+      return pts[pts.length - 1].v;
+    };
+    const offered = (sOffer.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+    const goodput = (sGood.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+    const gridMs = (tl.meta && tl.meta.grid_ms) || 100;
+    const phaseRate = (unit) => (!unit || /^count$/i.test(unit)) ? 1000 / gridMs : 1;
+    const rateO = phaseRate(sOffer.unit), rateG = phaseRate(sGood.unit);
+    const rawPairs = offered.map(p => ({t: p.at_ms, x: p.v * rateO, y: interp(goodput, p.at_ms) * rateG})).filter(p => p.y !== null);
+    // One-second means keep the branch visible instead of drawing every
+    // 100 ms zero/count flip as a zig-zag. The legend says so.
+    const smoothPairs = (list, win) => {
+      const bins = new Map();
+      for (const p of list) {
+        const b = Math.floor(p.t / win);
+        const a = bins.get(b) || {t: b * win + win / 2, x: 0, y: 0, n: 0};
+        a.x += p.x; a.y += p.y; a.n++;
+        bins.set(b, a);
+      }
+      return [...bins.values()].sort((a, b) => a.t - b.t).map(a => ({t: a.t, x: a.x / a.n, y: a.y / a.n}));
+    };
+    const pairs = smoothPairs(rawPairs, 1000);
+    if (pairs.length < 1) return;
+    let ctlPairs = [];
+    if (ctl && ctl.record) {
+      const co = (ctl.record.series || []).find(s => s.name === "offered");
+      const cg = (ctl.record.series || []).find(s => s.name === "goodput");
+      if (co && cg) {
+        const coPts = (co.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+        const cgPts = (cg.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+        const crO = phaseRate(co.unit), crG = phaseRate(cg.unit);
+        ctlPairs = smoothPairs(coPts.map(p => ({t: p.at_ms, x: p.v * crO, y: interp(cgPts, p.at_ms) * crG})).filter(p => p.y !== null), 1000);
+      }
+    }
+    $("phase-card").hidden = false;
+    const all = pairs.concat(ctlPairs);
+    let minX = Math.min(...all.map(p => p.x)), maxX = Math.max(...all.map(p => p.x));
+    let minY = Math.min(...all.map(p => p.y)), maxY = Math.max(...all.map(p => p.y));
+    if (minX === maxX) { minX = Math.min(0, minX); maxX = Math.max(1, maxX + 1); }
+    if (minY === maxY) { minY = Math.min(0, minY); maxY = Math.max(1, maxY + 1); }
+    maxX *= 1.08;
+    minX = minX > 0 ? Math.max(0, minX * 0.92) : -Math.max(0.01, maxX * 0.01);
+    maxY *= 1.08;
+    // Keep a zero goodput path above the axis line: a metastable run sits on
+    // that line, and drawing it on top of the axis would hide the finding.
+    minY = minY > 0 ? Math.max(0, minY * 0.92) : -Math.max(0.5, maxY * 0.08);
+    const axisMinX = Math.max(0, minX), axisMinY = Math.max(0, minY);
+    const PW = 720, PH = 520, ml = 78, mr = 50, mt = 22, mb = 58;
+    const px = (v) => ml + (v - minX) / (maxX - minX) * (PW - ml - mr);
+    const py = (v) => PH - mb - (v - minY) / (maxY - minY) * (PH - mt - mb);
+    const s = svgEl("svg", {viewBox: `0 0 ${PW} ${PH}`, role: "img", "aria-label": "Phase portrait"});
+    $("phase").appendChild(s);
+    svgEl("rect", {x: 0, y: 0, width: PW, height: PH, fill: "#fff"}, s);
+    const ticks = 5;
+    for (let i = 0; i <= ticks; i++) {
+      const xv = lerp(axisMinX, maxX, i / ticks), yv = lerp(axisMinY, maxY, i / ticks);
+      const gx = px(xv), gy = py(yv);
+      svgEl("line", {x1: gx, x2: gx, y1: mt, y2: PH - mb, stroke: "#edf1f5", "stroke-width": 1}, s);
+      svgEl("line", {x1: ml, x2: PW - mr, y1: gy, y2: gy, stroke: "#edf1f5", "stroke-width": 1}, s);
+      txt(s, gx, PH - mb + 18, fmt(xv), {fill: "#6d7c8f", "font-size": 10.5, "text-anchor": i === 0 ? "start" : (i === ticks ? "end" : "middle")});
+      txt(s, ml - 10, gy + 4, fmt(yv), {fill: "#6d7c8f", "font-size": 10.5, "text-anchor": "end"});
+    }
+    svgEl("line", {x1: ml, x2: PW - mr, y1: PH - mb, y2: PH - mb, stroke: "#8b98a8", "stroke-width": 1.2}, s);
+    svgEl("line", {x1: ml, x2: ml, y1: mt, y2: PH - mb, stroke: "#8b98a8", "stroke-width": 1.2}, s);
+    if (minY < 0) svgEl("line", {x1: ml, x2: PW - mr, y1: py(0), y2: py(0), stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
+    if (minX < 0) svgEl("line", {x1: px(0), x2: px(0), y1: mt, y2: PH - mb, stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
+    const axisUnit = (unit, rate) => unit ? (rate !== 1 ? unit + "/s" : unit) : (rate !== 1 ? "per s" : "");
+    txt(s, (ml + PW - mr) / 2, PH - 12, "offered load" + (axisUnit(sOffer.unit, rateO) ? " (" + axisUnit(sOffer.unit, rateO) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (axisUnit(sGood.unit, rateG) ? " (" + axisUnit(sGood.unit, rateG) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    yl.setAttribute("transform", `rotate(-90 16 ${(mt + PH - mb) / 2})`);
+
+    if (ctlPairs.length) {
+      svgEl("path", {d: ctlPairs.map((p, i) => `${i ? "L" : "M"}${px(p.x).toFixed(2)},${py(p.y).toFixed(2)}`).join(" "), fill: "none", stroke: "#6b7785", "stroke-width": 1.8, "stroke-dasharray": "5 4", opacity: 0.85}, s);
+      // The legend and key numbers name the control; a label on the crowded
+      // origin would collide with start/end.
+    }
+    const t0 = pairs[0].t, t1 = pairs[pairs.length - 1].t || t0 + 1;
+    const defs = svgEl("defs", null, s);
+    const grad = svgEl("linearGradient", {id: "phase-grad", x1: 0, x2: 1, y1: 0, y2: 0}, defs);
+    [[0, "#2f6fed"], [0.55, "#0f9d76"], [1, "#e08a1e"]].forEach(([o, c]) => svgEl("stop", {offset: String(o), "stop-color": c}, grad));
+    for (let i = 1; i < pairs.length; i++) {
+      const a = pairs[i - 1], b = pairs[i];
+      const hue = 215 - 190 * ((b.t - t0) / (t1 - t0 || 1));
+      svgEl("line", {
+        x1: px(a.x), y1: py(a.y), x2: px(b.x), y2: py(b.y),
+        stroke: `hsl(${hue} 76% 48%)`, "stroke-width": 2.6, "stroke-linecap": "round"
+      }, s);
+    }
+    const first = pairs[0], last = pairs[pairs.length - 1];
+    svgEl("circle", {cx: px(first.x), cy: py(first.y), r: 5, fill: "#2f6fed", stroke: "#fff", "stroke-width": 1.5}, s);
+    svgEl("circle", {cx: px(last.x), cy: py(last.y), r: 5, fill: "#d97706", stroke: "#fff", "stroke-width": 1.5}, s);
+    const label = (p, text, dy) => txt(s, px(p.x) + 9, py(p.y) + dy, text, {fill: "#314255", "font-size": 11, "font-weight": 650});
+    const sameSpot = Math.hypot(px(first.x) - px(last.x), py(first.y) - py(last.y)) < 30;
+    label(first, "start", sameSpot ? 24 : -8);
+    if (sameSpot) {
+      txt(s, PW - mr - 6, PH - mb - 10, "end · " + fmtMs(last.t), {fill: "#b45309", "font-size": 11, "font-weight": 650, "text-anchor": "end"});
+    } else {
+      label(last, "end · " + fmtMs(last.t), 16);
+    }
+    // HTML side: the time legend and the reading
+    $("phase-hint").textContent = "Offered load against goodput, coloured by time (1 s means); the control is dashed grey.";
+    const copy = $("phase-copy");
+    copy.textContent = "";
+    const p1 = document.createElement("p");
+    p1.innerHTML = "<b>How to read it.</b> A healthy run returns toward its starting branch after the trigger. A metastable run settles on a second, lower branch: the same offered load, less goodput." + (ctlPairs.length ? " The control run is the dashed grey path." : "");
+    const bar = document.createElement("div"); bar.className = "gradient-bar";
+    const lab = document.createElement("div"); lab.className = "gradient-labels";
+    const l = document.createElement("span"); l.textContent = "start · " + fmtMs(t0);
+    const r = document.createElement("span"); r.textContent = "end · " + fmtMs(t1);
+    lab.append(l, r);
+    const p2 = document.createElement("p");
+    const peak = pairs.reduce((a, p) => p.x + p.y > a.x + a.y ? p : a, pairs[0]);
+    const late = pairs.filter(p => p.t >= t1 - 30000);
+    const mean = (fn) => late.length ? late.reduce((a, p) => a + fn(p), 0) / late.length : 0;
+    p2.innerHTML = "<b>Key numbers.</b> Peak: " + fmt(peak.x) + " offered / " + fmt(peak.y) + " goodput. Last 30 s mean: " + fmt(mean(p => p.x)) + " offered / " + fmt(mean(p => p.y)) + " goodput." + (ctlPairs.length ? " Control last 30 s mean: " + fmt((() => { const c = ctlPairs.filter(p => p.t >= t1 - 30000); return c.length ? c.reduce((a, p) => a + p.x, 0) / c.length : 0; })()) + " offered / " + fmt((() => { const c = ctlPairs.filter(p => p.t >= t1 - 30000); return c.length ? c.reduce((a, p) => a + p.y, 0) / c.length : 0; })()) + " goodput." : "");
+    copy.append(p1, bar, lab, p2);
+  };
+  drawPhase();
+
+  // ---- checks ---------------------------------------------------------------------------------
+  if (checks.length) {
+    $("checks-card").hidden = false;
+    const body = $("checks-body");
+    for (const c of checks) {
+      const tr = document.createElement("tr");
+      const n = document.createElement("td"); n.textContent = c.name || "";
+      const st = document.createElement("td");
+      const pill = document.createElement("span"); pill.className = "state " + (c.state || "NA"); pill.textContent = c.state || "NA";
+      st.appendChild(pill);
+      const d = document.createElement("td"); d.className = "detail"; d.textContent = c.detail || "";
+      tr.append(n, st, d); body.appendChild(tr);
+    }
+  }
+})();
+</script>
+</body>
+</html>

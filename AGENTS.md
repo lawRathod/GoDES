@@ -69,8 +69,10 @@ backwards: fix a violation rather than listing it.
 - Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded] [-record out] [-strict]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
 - Any ordinary test that calls `godes.Run(t, godes.Options{...}, func(w *godes.World))`:
-  `go tool godes test <package> [-seed N] [-faults PROFILE] [-sched POLICY] [-budget DUR] [go test flags]`.
+  `go tool godes test <package> [-seed N] [-faults PROFILE] [-sched POLICY] [-budget DUR] [-record DIR] [go test flags]`.
   It supplies the overlay, `-tags dstseam,dstfault`, `GOMAXPROCS=1` and `GODEBUG=asyncpreemptoff=1`.
+  `-record` is the same sink a bench uses, so a test module leaves `record.json` and
+  `timeline.ndjson` for `godes view`.
   It also writes a generated `.godes-*.mod` (and derived `.sum`) beside the module's `go.mod`, a
   copy with `replace golang.org/x/sys => <checkout>/third_party/x-sys`, and removes it when the
   command exits: the user's `go.mod` and `go.sum` are never written. A module run this way needs
@@ -93,14 +95,20 @@ backwards: fix a violation rather than listing it.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
   `go test` compiles no bench and still prints `ok`. `godes bench` adds the tags and the overlay.
 - `-record` is a root directory. Records land at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json`;
-  `<exp>` defaults to the fault profile.
+  `<exp>` defaults to the fault profile. Every record has `timeline.ndjson` beside it (below).
+- `go tool godes view <record.json|run dir> [-control <record.json>] [-o out.html]` writes one
+  self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
+  `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
+  armed one, a scrubbing cursor and playback. A phase portrait appears when the record has series
+  named `offered` and `goodput`.
 - Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
   fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
   [--full]` vets or compiles the bench modules.
 - `go tool godes bench determinism <bench|dir> -n N [-seeds 1,2,3] [-run REGEX]` runs the same cell
   in N separate processes for each seed and compares the canonical record digest (every record
-  field except `runner.VolatileRecordFields`) and the `SEAMTRACE` event streams. Run a crash proof
-  with `-run` and `-seeds`; the `crash-proofs` CI job does exactly that.
+  field except `runner.VolatileRecordFields`), the `SEAMTRACE` event streams, and the
+  `timeline.ndjson` bytes. Run a crash proof with `-run` and `-seeds`; the `crash-proofs` CI job
+  does exactly that.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
   scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `pct:K`), one process and one record per run, in a
   deterministic order (bench, pin set, quiet-first profile, fifo-first policy, ascending seed).
@@ -120,6 +128,14 @@ backwards: fix a violation rather than listing it.
 ## Reading output
 
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
+- `timeline.ndjson` is one line per node per 100 ms virtual-time step plus a meta line and event
+  lines; it runs to the run's span or 200 s, whichever is shorter. Its `cpu_span_ms` states where
+  the CPU ledger's own 600-bucket (60 s) table ends when the run outlives it. A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
+  `dials`, `resets` and `fsyncs`; an event carries a fault-window, crash, restart, pause or phase
+  boundary. It is filled only from hooks that already run in the bubble (the CPU ledger, the
+  transport observer, the disk's sync observer), so it adds no goroutine or timer and is outside
+  the fingerprint. It does not yet carry runnable goroutines, blocked-by-reason counts or timers
+  fired.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
   `-strict` makes a non-empty list fail the run; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`

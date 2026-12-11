@@ -139,9 +139,10 @@ check-net-faults: overlay
 # The directed partition on real three-member etcd: m0's outbound links are
 # dropped for five virtual seconds, the followers elect a new leader, and every
 # acknowledged key must survive the heal. This is a determinism cell: three
-# processes per seed, comparing the record and the whole trace, including the
+# processes per seed, comparing the record, the whole trace, including the
 # teardown in etcd's Close (pointer-keyed maps range by virtual identity, not
-# by address, so the Close order is a function of the seed too).
+# by address, so the Close order is a function of the seed too), and the
+# timeline.ndjson bytes the generic viewer reads.
 .PHONY: check-etcd-partition
 check-etcd-partition: overlay
 	rm -rf out/check-etcd-partition

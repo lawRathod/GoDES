@@ -151,6 +151,9 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	obs := d.observer
 	listener, hasListener := d.listeners[addr]
 	d.mu.Unlock()
+	if o, ok := obs.(DialObserver); ok {
+		o.OnDial(DialObs{Node: rtseam.NodeName(), Peer: addr, TsMs: time.Now().UnixMilli()})
+	}
 
 	// Listener-based path: deliver to registered listener. The dialing
 	// goroutine is the source node; the listener's owner is the destination,

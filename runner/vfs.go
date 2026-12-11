@@ -44,6 +44,11 @@ type armDisk struct {
 	ip         *vfs.Interposer
 	mounts     []string
 	installErr error
+
+	// syncMu guards syncs: node name -> counts per 100ms virtual bucket.
+	// The mount calls its sync hook under the mount lock, in the bubble.
+	syncMu sync.Mutex
+	syncs  map[string][]int64
 }
 
 var armDiskSeq atomic.Uint64
@@ -59,6 +64,7 @@ func newArmDisk(sched *faults.Schedule, clock func() time.Duration) *armDisk {
 		base:  filepath.Join(os.TempDir(), fmt.Sprintf("godes-vfs-%d-%d", os.Getpid(), armDiskSeq.Add(1))),
 		sched: sched,
 		clock: clock,
+		syncs: map[string][]int64{},
 	}
 	d := vfs.NewAt(a.base)
 	if ip, err := vfs.Install(d, nil); err == nil {
@@ -207,12 +213,49 @@ func (a *armDisk) mount(node string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	m.OnSync(func(dir bool) { a.noteSync(node) })
 	fa, err := vfs.ScheduleFaultsFor(a.sched, node, a.clock)
 	if err != nil {
 		return "", fmt.Errorf("runner: Env.Mount(%q): %w", node, err)
 	}
 	m.SetFaults(fa)
 	return m.Dir(), nil
+}
+
+// noteSync records one durability barrier for node on the run's 100ms grid.
+// A run beyond the grid's cap folds into the last bucket, which the timeline
+// reports as truncated.
+func (a *armDisk) noteSync(node string) {
+	ms := a.clock().Milliseconds()
+	if ms < 0 {
+		ms = 0
+	}
+	b := int(ms / netBucketMs)
+	if b >= timelineMaxBuckets {
+		b = timelineMaxBuckets - 1
+	}
+	a.syncMu.Lock()
+	s := a.syncs[node]
+	if len(s) <= b {
+		s = append(s, make([]int64, b+1-len(s))...)
+	}
+	s[b]++
+	a.syncs[node] = s
+	a.syncMu.Unlock()
+}
+
+// syncSeries returns a copy of each node's fsync counts on the 100ms grid.
+func (a *armDisk) syncSeries() map[string][]int64 {
+	if a == nil {
+		return nil
+	}
+	a.syncMu.Lock()
+	defer a.syncMu.Unlock()
+	out := make(map[string][]int64, len(a.syncs))
+	for node, s := range a.syncs {
+		out[node] = append([]int64(nil), s...)
+	}
+	return out
 }
 
 // vfsFaultsOf names the schedule's disk faults. They act only on a mounted disk, so a run that

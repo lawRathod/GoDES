@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -25,7 +27,9 @@ const determinismUsage = `godes bench determinism <bench|dir> [-n N] [-seeds 1,2
 Run the same cell in N separate processes and compare the runner's canonical
 record digest -- every field except runner.VolatileRecordFields -- for each arm.
 The record digest already covers verdicts and evidence, so one comparison is
-both. SEAMTRACE (events, hash) lines are compared positionally as well.
+both. SEAMTRACE (events, hash) lines are compared positionally as well, and the
+run's timeline.ndjson must be byte-identical: the two comparisons together say
+the generic timeline is a function of the seed, not of the process.
 
   -n N          number of runs per seed (default 10)
   -seeds LIST   comma-separated seeds, each run in its own N processes (default 1)
@@ -35,12 +39,13 @@ both. SEAMTRACE (events, hash) lines are compared positionally as well.
 `
 
 type detRecord struct {
-	Path    string
-	Rel     string
-	Arm     string
-	Key     string
-	Digest  string
-	Outcome string
+	Path     string
+	Rel      string
+	Arm      string
+	Key      string
+	Digest   string
+	Timeline string
+	Outcome  string
 }
 
 type detEvent struct {
@@ -174,6 +179,10 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 			failures = append(failures, fmt.Sprintf("seed %d: %v", seed, err))
 			continue
 		}
+		if err := compareDetTimelines(records, stdout); err != nil {
+			failures = append(failures, fmt.Sprintf("seed %d: %v", seed, err))
+			continue
+		}
 		if err := compareDetEvents(events, stdout); err != nil {
 			failures = append(failures, fmt.Sprintf("seed %d: %v", seed, err))
 			continue
@@ -242,7 +251,11 @@ func loadDetRecords(root string) ([]detRecord, error) {
 		if err != nil {
 			return err
 		}
-		out = append(out, detRecord{Path: path, Rel: rel, Arm: meta.Arm, Outcome: meta.Output, Digest: digest})
+		timeline, err := timelineDigest(filepath.Join(filepath.Dir(path), runner.TimelineFileName))
+		if err != nil {
+			return err
+		}
+		out = append(out, detRecord{Path: path, Rel: rel, Arm: meta.Arm, Outcome: meta.Output, Digest: digest, Timeline: timeline})
 		return nil
 	})
 	if err != nil {
@@ -326,6 +339,83 @@ func compareDetRecords(runs [][]detRecord, stdout io.Writer) error {
 	}
 	if len(problems) > 0 {
 		return &exitErr{code: 1, err: fmt.Errorf("determinism: records moved between processes (%s)", strings.Join(problems, ", "))}
+	}
+	return nil
+}
+
+// timelineDigest is the byte digest of a run's timeline.ndjson, or "absent"
+// when the file is not there. The file has no wall clock or host path, so two
+// processes that ran one seed must produce the same bytes.
+func timelineDigest(path string) (string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "absent", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}
+
+// compareDetTimelines checks the generic timeline across processes. A run that
+// finished normally but left no timeline is a failure, not a vacuous pass: the
+// file is the evidence this comparison exists for.
+func compareDetTimelines(runs [][]detRecord, stdout io.Writer) error {
+	keys := map[string]bool{}
+	for _, run := range runs {
+		for _, rec := range run {
+			keys[rec.Key] = true
+		}
+	}
+	var ordered []string
+	for k := range keys {
+		ordered = append(ordered, k)
+	}
+	sort.Strings(ordered)
+	var problems []string
+	for _, key := range ordered {
+		var digests []string
+		missingFile := 0
+		for _, run := range runs {
+			found := false
+			for _, rec := range run {
+				if rec.Key != key {
+					continue
+				}
+				found = true
+				if rec.Timeline == "absent" && rec.Outcome == "ran" {
+					missingFile++
+				}
+				digests = append(digests, rec.Timeline)
+				break
+			}
+			if !found {
+				missingFile++
+			}
+		}
+		distinct := map[string]bool{}
+		for _, d := range digests {
+			distinct[d] = true
+		}
+		if missingFile == 0 && len(distinct) == 1 {
+			digest := digests[0]
+			if len(digest) > 16 {
+				digest = digest[:16]
+			}
+			fmt.Fprintf(stdout, "  TIMELINE %-16s %d/%d identical sha256=%s\n", key, len(digests), len(runs), digest)
+			continue
+		}
+		problems = append(problems, key)
+		switch {
+		case missingFile > 0:
+			fmt.Fprintf(stdout, "  TIMELINE %-16s %d/%d present, %d missing (a finished run must write timeline.ndjson)\n", key, len(digests)-missingFile, len(runs), missingFile)
+		default:
+			fmt.Fprintf(stdout, "  TIMELINE %-16s %d distinct timelines: %s\n", key, len(distinct), strings.Join(digests, " "))
+		}
+	}
+	if len(problems) > 0 {
+		return &exitErr{code: 1, err: fmt.Errorf("determinism: timelines moved between processes (%s)", strings.Join(problems, ", "))}
 	}
 	return nil
 }

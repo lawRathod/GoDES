@@ -841,21 +841,29 @@ func (c *FakeConn) armReset() {
 }
 
 // resetPair marks both ends reset and wakes their blocked readers and writers.
-// It is idempotent, so the two endpoints' timers may both fire.
+// It is idempotent, so the two endpoints' timers may both fire; the observer is
+// told once per pair, on the transition.
 func (c *FakeConn) resetPair() {
-	c.markReset()
+	changed := c.markReset()
 	if c.peer != nil {
-		c.peer.markReset()
+		changed = c.peer.markReset() || changed
+	}
+	if !changed {
+		return
+	}
+	if o, ok := c.observer.(ResetObserver); ok {
+		l := c.linkFor()
+		o.OnReset(ResetObs{Link: l.Src + " -> " + l.Dst, From: l.From, To: l.To, TsMs: time.Now().UnixMilli()})
 	}
 }
 
 // markReset makes this endpoint's reads and writes report ECONNRESET and wakes
-// anything parked on it.
-func (c *FakeConn) markReset() {
+// anything parked on it. It reports whether this call made the change.
+func (c *FakeConn) markReset() bool {
 	c.mu.Lock()
 	if c.reset {
 		c.mu.Unlock()
-		return
+		return false
 	}
 	c.reset = true
 	c.signalWakeup()
@@ -864,6 +872,7 @@ func (c *FakeConn) markReset() {
 	case c.writeCh <- struct{}{}:
 	default:
 	}
+	return true
 }
 
 // checkReadDeadline returns ErrDeadlineExceeded if a read deadline is set and has expired.

@@ -1,0 +1,303 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	_ "embed"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/lawRathod/GoDES/runner"
+)
+
+// viewTemplate is the whole page: CSS, SVG renderer and player in one file,
+// with no external script, font or image. The run data is substituted into the
+// JSON block at the bottom.
+//
+//go:embed view_template.gohtml
+var viewTemplate string
+
+const viewUsage = `godes view <record.json|run dir> [-control <record.json>] [-o out.html]
+
+Write one self-contained HTML page for a run. The page reads record.json beside
+the run and timeline.ndjson, which every run writes on the same 100ms virtual
+grid: CPU busy, transport messages/bytes/drops per link, dials, resets and
+fsyncs per node, plus fault windows, crashes, restarts, pauses and phases.
+
+  -control PATH   draw another run faintly under it (the quiet control)
+  -o PATH         output file (default view.html beside the record)
+
+The page has no network dependency. A phase portrait appears when the record
+has series named "offered" and "goodput".
+`
+
+// viewRecord is the subset of record.json the page draws. Details, World and
+// the other bench payloads stay out: a view is evidence, not a copy of the row.
+type viewRecord struct {
+	Bench       string               `json:"bench"`
+	Seed        int64                `json:"seed"`
+	Exp         string               `json:"exp,omitempty"`
+	Arm         string               `json:"arm"`
+	Profile     string               `json:"profile"`
+	Outcome     string               `json:"outcome"`
+	Failure     string               `json:"failure,omitempty"`
+	Describe    string               `json:"describe,omitempty"`
+	Fingerprint string               `json:"fingerprint,omitempty"`
+	Envelope    string               `json:"envelope,omitempty"`
+	At          string               `json:"at,omitempty"`
+	HorizonMs   int64                `json:"horizon_ms,omitempty"`
+	WallMs      int64                `json:"wall_ms"`
+	Nodes       []runner.NodeRecord  `json:"nodes,omitempty"`
+	Checks      []runner.CheckRecord `json:"checks,omitempty"`
+	Series      []runner.Series      `json:"series,omitempty"`
+	Phases      []runner.Phase       `json:"phases,omitempty"`
+	Faults      runner.Faults        `json:"faults"`
+	VFS         *runner.VFSRecord    `json:"vfs,omitempty"`
+	Sched       *runner.Sched        `json:"sched,omitempty"`
+}
+
+// viewSample is one timeline line for one node.
+type viewSample struct {
+	Type      string     `json:"type"`
+	AtMs      int64      `json:"at_ms"`
+	Node      string     `json:"node"`
+	NodeIndex uint32     `json:"node_index"`
+	CPUBusyMs float64    `json:"cpu_busy_ms"`
+	Messages  int64      `json:"messages,omitempty"`
+	Bytes     int64      `json:"bytes,omitempty"`
+	Drops     int64      `json:"drops,omitempty"`
+	Dials     int64      `json:"dials,omitempty"`
+	Resets    int64      `json:"resets,omitempty"`
+	Fsyncs    int64      `json:"fsyncs,omitempty"`
+	Links     []viewLink `json:"links,omitempty"`
+}
+
+type viewLink struct {
+	Link     string `json:"link"`
+	Messages int64  `json:"messages,omitempty"`
+	Bytes    int64  `json:"bytes,omitempty"`
+	Drops    int64  `json:"drops,omitempty"`
+	MaxQueue int64  `json:"max_queue,omitempty"`
+	Resets   int64  `json:"resets,omitempty"`
+}
+
+type viewEvent struct {
+	Type  string `json:"type"`
+	AtMs  int64  `json:"at_ms"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name,omitempty"`
+	Site  string `json:"site,omitempty"`
+	Fault string `json:"fault,omitempty"`
+	Node  string `json:"node,omitempty"`
+	EndMs int64  `json:"end_ms,omitempty"`
+}
+
+type viewTimeline struct {
+	Present bool         `json:"present"`
+	Meta    *viewMeta    `json:"meta,omitempty"`
+	Samples []viewSample `json:"samples,omitempty"`
+	Events  []viewEvent  `json:"events,omitempty"`
+}
+
+type viewMeta struct {
+	Schema    string `json:"schema"`
+	Bench     string `json:"bench"`
+	Seed      int64  `json:"seed"`
+	Arm       string `json:"arm"`
+	Profile   string `json:"profile"`
+	GridMs    int64  `json:"grid_ms"`
+	SpanMs    int64  `json:"span_ms"`
+	CPUSpanMs int64  `json:"cpu_span_ms,omitempty"`
+	Truncated bool   `json:"truncated,omitempty"`
+	Nodes     []struct {
+		Name  string `json:"name"`
+		Index uint32 `json:"index"`
+	} `json:"nodes"`
+	Signals []string `json:"signals"`
+}
+
+// viewDoc is what the page's JSON block carries.
+type viewDoc struct {
+	Record   viewRecord    `json:"record"`
+	Timeline *viewTimeline `json:"timeline"`
+	Control  *viewControl  `json:"control,omitempty"`
+}
+
+type viewControl struct {
+	Record   viewRecord    `json:"record"`
+	Timeline *viewTimeline `json:"timeline"`
+}
+
+func viewCommand(args []string) error { return runView(args, os.Stdout, os.Stderr) }
+
+func runView(args []string, stdout, stderr io.Writer) error {
+	target, args := takePositional(args)
+	fs := flag.NewFlagSet("view", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	controlPath := fs.String("control", "", "control record.json or run directory")
+	out := fs.String("o", "", "output HTML file (default view.html beside the record)")
+	fs.Usage = func() { fmt.Fprint(stderr, viewUsage) }
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return nil
+		}
+		return &exitErr{code: 2, err: err}
+	}
+	if target == "" {
+		return &exitErr{code: 2, err: errors.New("view: want <record.json|run dir>")}
+	}
+	if fs.NArg() > 0 {
+		return &exitErr{code: 2, err: errors.New("view: want exactly one record or run directory")}
+	}
+
+	rec, tl, recordPath, err := loadViewRecord(target)
+	if err != nil {
+		return err
+	}
+	doc := viewDoc{Record: rec, Timeline: tl}
+	if *controlPath != "" {
+		crec, ctl, _, err := loadViewRecord(*controlPath)
+		if err != nil {
+			return fmt.Errorf("view: control: %w", err)
+		}
+		doc.Control = &viewControl{Record: crec, Timeline: ctl}
+	}
+	data, err := json.Marshal(doc)
+	if err != nil {
+		return fmt.Errorf("view: encoding the run: %w", err)
+	}
+	if bytes.Contains(data, []byte("</script")) {
+		// encoding/json escapes <, so this is a tape-and-braces check on the
+		// one character that could close the block early.
+		return errors.New("view: run data contains a closing script tag")
+	}
+	page := strings.Replace(viewTemplate, "__GODES_VIEW_DATA__", string(data), 1)
+
+	dst := *out
+	if dst == "" {
+		dst = filepath.Join(filepath.Dir(recordPath), "view.html")
+	}
+	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+		return fmt.Errorf("view: create %s: %w", filepath.Dir(dst), err)
+	}
+	if err := os.WriteFile(dst, []byte(page), 0o644); err != nil {
+		return fmt.Errorf("view: write %s: %w", dst, err)
+	}
+	samples, events := 0, 0
+	if tl != nil {
+		samples, events = len(tl.Samples), len(tl.Events)
+	}
+	fmt.Fprintf(stdout, "view: wrote %s (%d samples, %d events, %d series)\n", dst, samples, events, len(rec.Series))
+	return nil
+}
+
+// loadViewRecord resolves a record or run directory and reads its timeline
+// beside it. A missing timeline is not an error: a row written before the
+// timeline existed still has its series and phases to draw.
+func loadViewRecord(target string) (viewRecord, *viewTimeline, string, error) {
+	path, err := resolveRecordPath(target)
+	if err != nil {
+		return viewRecord{}, nil, "", err
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return viewRecord{}, nil, "", fmt.Errorf("view: read %s: %w", path, err)
+	}
+	var full runner.Record
+	if err := json.Unmarshal(b, &full); err != nil {
+		return viewRecord{}, nil, "", fmt.Errorf("view: %s is not a record.json: %w", path, err)
+	}
+	rec := viewRecord{
+		Bench: full.Bench, Seed: full.Seed, Exp: full.Exp, Arm: full.Arm, Profile: full.Profile,
+		Outcome: full.Outcome, Failure: full.Failure, Describe: full.Describe,
+		Fingerprint: full.Fingerprint, Envelope: full.Envelope, At: full.At,
+		HorizonMs: full.HorizonMs, WallMs: full.WallMs, Nodes: full.Nodes,
+		Checks: full.Checks, Series: full.Series, Phases: full.Phases,
+		Faults: full.Faults, VFS: full.VFS, Sched: full.Sched,
+	}
+	if rec.Bench == "" {
+		rec.Bench = filepath.Base(filepath.Dir(path))
+	}
+	tl, err := loadTimeline(filepath.Join(filepath.Dir(path), runner.TimelineFileName))
+	if err != nil {
+		return viewRecord{}, nil, "", err
+	}
+	return rec, tl, path, nil
+}
+
+func resolveRecordPath(target string) (string, error) {
+	st, err := os.Stat(target)
+	if err != nil {
+		return "", fmt.Errorf("view: %w", err)
+	}
+	if st.IsDir() {
+		return filepath.Join(target, "record.json"), nil
+	}
+	return target, nil
+}
+
+// loadTimeline reads NDJSON. It returns a non-nil, Present=false timeline for a
+// record written before the file existed, and an error for a malformed one: a
+// half-read timeline must not be drawn as the whole run.
+func loadTimeline(path string) (*viewTimeline, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return &viewTimeline{Present: false}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("view: read %s: %w", path, err)
+	}
+	defer f.Close()
+	out := &viewTimeline{Present: true}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 4*1024*1024)
+	line := 0
+	for sc.Scan() {
+		line++
+		raw := bytes.TrimSpace(sc.Bytes())
+		if len(raw) == 0 {
+			continue
+		}
+		var head struct {
+			Type string `json:"type"`
+		}
+		if err := json.Unmarshal(raw, &head); err != nil {
+			return nil, fmt.Errorf("view: %s:%d: %w", path, line, err)
+		}
+		switch head.Type {
+		case "meta":
+			var m viewMeta
+			if err := json.Unmarshal(raw, &m); err != nil {
+				return nil, fmt.Errorf("view: %s:%d: meta: %w", path, line, err)
+			}
+			out.Meta = &m
+		case "sample":
+			var s viewSample
+			if err := json.Unmarshal(raw, &s); err != nil {
+				return nil, fmt.Errorf("view: %s:%d: sample: %w", path, line, err)
+			}
+			out.Samples = append(out.Samples, s)
+		case "event":
+			var e viewEvent
+			if err := json.Unmarshal(raw, &e); err != nil {
+				return nil, fmt.Errorf("view: %s:%d: event: %w", path, line, err)
+			}
+			out.Events = append(out.Events, e)
+		default:
+			return nil, fmt.Errorf("view: %s:%d: unknown timeline line type %q", path, line, head.Type)
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("view: %s: %w", path, err)
+	}
+	if out.Meta == nil {
+		return nil, fmt.Errorf("view: %s has no meta line", path)
+	}
+	return out, nil
+}
