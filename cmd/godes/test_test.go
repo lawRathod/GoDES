@@ -144,6 +144,12 @@ func TestGodesTestSampleModule(t *testing.T) {
 		}
 	}
 
+	t.Log("mount, crash and restart")
+	out, code = runGodes(".", "-run", "^TestMountCrashRestart$", "-seed", "1", "-v")
+	if code != 0 {
+		t.Fatalf("mount/crash/restart test: exit %d\n%s", code, out)
+	}
+
 	t.Log("plain go test fails closed")
 	out, code = runCmd(t, dir, "go", "test", ".", "-run", "^TestTwoNodeTCP$")
 	if code == 0 {

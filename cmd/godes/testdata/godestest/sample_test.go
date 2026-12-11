@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/lawRathod/GoDES"
@@ -60,6 +62,66 @@ func TestTwoNodeTCP(t *testing.T) {
 			line, err := bufio.NewReader(conn).ReadString('\n')
 			if err != nil || line != "pong\n" {
 				w.T().Errorf("client read %q, %v", line, err)
+			}
+		})
+	})
+}
+
+// TestMountCrashRestart writes a file to a node's simulated disk, syncs it (and
+// its directory entry), cuts the node's power, restarts it and reads the file
+// back. It exercises World.Mount, World.Crash and World.Restart.
+func TestMountCrashRestart(t *testing.T) {
+	godes.Run(t, godes.Options{Seeds: []int64{1}}, func(w *godes.World) {
+		w.Node("disk", godes.NodeOptions{}, func() {
+			root, err := w.Mount("disk")
+			if err != nil {
+				w.T().Errorf("mount: %v", err)
+				return
+			}
+			path := filepath.Join(root, "data")
+			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)
+			if err != nil {
+				w.T().Errorf("open: %v", err)
+				return
+			}
+			if _, err := f.WriteString("durable"); err != nil {
+				w.T().Errorf("write: %v", err)
+				return
+			}
+			if err := f.Sync(); err != nil {
+				w.T().Errorf("sync: %v", err)
+				return
+			}
+			if err := f.Close(); err != nil {
+				w.T().Errorf("close: %v", err)
+				return
+			}
+			// A new file's name is durable only after its directory syncs.
+			dir, err := os.Open(root)
+			if err != nil {
+				w.T().Errorf("open dir: %v", err)
+				return
+			}
+			if err := dir.Sync(); err != nil {
+				w.T().Errorf("sync dir: %v", err)
+			}
+			dir.Close()
+
+			if err := w.Crash("disk", nil); err != nil {
+				w.T().Errorf("crash: %v", err)
+				return
+			}
+			if err := w.Restart("disk"); err != nil {
+				w.T().Errorf("restart: %v", err)
+				return
+			}
+			got, err := os.ReadFile(path)
+			if err != nil {
+				w.T().Errorf("read after restart: %v", err)
+				return
+			}
+			if string(got) != "durable" {
+				w.T().Errorf("after restart read %q, want %q", got, "durable")
 			}
 		})
 	})
