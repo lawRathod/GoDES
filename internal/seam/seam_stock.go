@@ -20,6 +20,10 @@ func seamTraceEnable() {}
 
 func seamTraceDisable() {}
 
+func seamPointerStats() *PointerStats { return nil }
+
+func seamPointerOverflowReset() {}
+
 func seamTraceReset() {}
 
 func seamTraceStats() (events, hash uint64) { return 0, 0 }

@@ -299,26 +299,54 @@ func dstOverlayStamp() {}
 // which run at one P with async preemption off (the seam's scheduling
 // assumption), so it needs no lock, like the per-goroutine decision counters.
 // An identity is permanent: an entry inserted under one id must still find
-// that id on every later lookup, so entries are never evicted or reset. It
-// holds 1<<20 distinct pointers; past that the hash falls back to the address
-// (the map stays correct, but its order stops being a function of the seed).
+// that id on every later lookup, so entries are never evicted.
+//
+// A full table is a failed determinism claim, not a quiet fallback: every
+// hash that cannot get an identity increments dstPtrOverflow, and the runner
+// turns a non-zero count into the pointer_identity_overflow check and the
+// record's pointer block. The map stays correct either way.
 
 const dstPtrTabCap = 1 << 20
 
 var (
-	dstPtrReal [dstPtrTabCap]uintptr
-	dstPtrVirt [dstPtrTabCap]uint64
-	dstPtrNext uint64 = 1
+	dstPtrReal     [dstPtrTabCap]uintptr
+	dstPtrVirt     [dstPtrTabCap]uint64
+	dstPtrNext     uint64  = 1
+	dstPtrLimit    uintptr = dstPtrTabCap
+	dstPtrOverflow uint64
 )
+
+// dstPtrSetLimit changes the usable table size. It is a test-only knob: the
+// check build forces a tiny table to prove the overflow path without hashing
+// a million live pointers. The value is rounded down to a power of two.
+//
+//go:linkname dstPtrSetLimit
+func dstPtrSetLimit(n uint32) {
+	v := uintptr(1)
+	for v*2 <= uintptr(n) && v*2 <= dstPtrTabCap {
+		v *= 2
+	}
+	dstPtrLimit = v
+}
+
+//go:linkname dstPtrStats
+func dstPtrStats() (limit, used, overflow uint64) {
+	return uint64(dstPtrLimit), dstPtrNext - 1, dstPtrOverflow
+}
+
+//go:linkname dstPtrOverflowReset
+func dstPtrOverflowReset() { dstPtrOverflow = 0 }
 
 //go:nosplit
 func dstPtrID(p uintptr) uint64 {
 	if p == 0 {
 		return 0
 	}
-	i := uintptr(dstMix(uint64(p))) & (dstPtrTabCap - 1)
-	for n := uintptr(0); n < dstPtrTabCap; n++ {
-		j := (i + n) & (dstPtrTabCap - 1)
+	limit := dstPtrLimit
+	mask := limit - 1
+	i := uintptr(dstMix(uint64(p))) & mask
+	for n := uintptr(0); n < limit; n++ {
+		j := (i + n) & mask
 		r := dstPtrReal[j]
 		if r == p {
 			return dstPtrVirt[j]
@@ -330,9 +358,9 @@ func dstPtrID(p uintptr) uint64 {
 			return dstPtrVirt[j]
 		}
 	}
-	// The table is full. Fall back to the address: still correct for the map,
-	// but its iteration order stops being a function of the seed. Keep the
-	// table large enough that a simulation does not reach this.
+	// The table is full. The map is still correct, but this key's order is no
+	// longer a function of the seed; the count makes that a failed claim.
+	dstPtrOverflow++
 	return uint64(p)
 }
 

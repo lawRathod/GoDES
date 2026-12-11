@@ -58,6 +58,11 @@ type Record struct {
 	// the seam did not virtualise, counted by number. A run with no raw
 	// syscalls omits it.
 	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
+	// Pointer is present only when the pointer-identity table overflowed:
+	// the count of pointer-key hashes that fell back to the address, and the
+	// table state that caused it. A non-zero block also adds the failing
+	// pointer_identity_overflow check, so the run's claim is void.
+	Pointer *rtseam.PointerStats `json:"pointer,omitempty"`
 	// VFS is the simulated disk's block: the nodes that mounted one and the path calls that
 	// bypassed it. A run that mounted nothing omits it.
 	VFS *VFSRecord `json:"vfs,omitempty"`
