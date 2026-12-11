@@ -601,7 +601,8 @@ func packageImportPath(dir string) string {
 // the test outside the bubble when the body failed, so the normal record path
 // never runs; this row still carries the inputs and the trace, which is what a
 // replay compares. Its fingerprint covers the empty check set both runs see.
-func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, runDir, tags, overlay string, dirty bool, env runEnv) Record {
+func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, runDir, tags, overlay string,
+	dirty bool, env runEnv, tr TraceRecord, evs []rtseam.TraceEvent) Record {
 	r := Record{
 		Bench:         b.Name,
 		SchemaVersion: 1,
@@ -626,7 +627,10 @@ func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faul
 	}
 	r.Inputs = inputsOf(b, seed, arm, profile, sched, r.Nodes, env)
 	if r.Inputs != nil {
-		r.Inputs.Trace, r.traceEvents = traceSnapshot()
+		r.Inputs.Trace, r.traceEvents = tr, evs
+		if r.Inputs.Trace.Hash == "" {
+			r.Inputs.Trace, r.traceEvents = traceSnapshot()
+		}
 		r.Inputs.TestFailed = b.TestName != ""
 	}
 	r.Fingerprint = fingerprintOf(r)

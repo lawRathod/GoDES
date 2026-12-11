@@ -63,6 +63,20 @@ type Options struct {
 	// the normal record path. It runs while the arm's counters still belong
 	// to it, so a user assertion failure can still leave a replayable row.
 	OnFail func()
+	// OnEvidence receives the arm's trace digest at the instant the SEAMTRACE
+	// line is printed, so the record stores the same digest a reader sees.
+	OnEvidence func(TraceRecord, []rtseam.TraceEvent)
+}
+
+// captureEvidence snapshots the trace at the evidence point. It is called
+// immediately after printSeamEvidence, so the record and the printed line
+// cover the same events.
+func (o Options) captureEvidence() {
+	if !rtseam.SeamPresent() || o.OnEvidence == nil {
+		return
+	}
+	tr, evs := traceSnapshot()
+	o.OnEvidence(tr, evs)
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -208,6 +222,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 				// still its own.
 				if t.Failed() {
 					printSeamEvidence()
+					o.captureEvidence()
 					if o.OnFail != nil {
 						o.OnFail()
 					}
@@ -246,6 +261,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	}()
 	if rtseam.SeamPresent() {
 		printSeamEvidence()
+		o.captureEvidence()
 	}
 	// Engagement, not just the declaration: armed > 0 with reached == 0 is the state,
 	// and it has to be visible on the run's own evidence surface. Silent when nothing is armed.

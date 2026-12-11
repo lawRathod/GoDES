@@ -868,6 +868,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	recOverlay := os.Getenv("DST_RECORD_OVERLAY")
 	recDirty := os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true"
 	renv := captureRunEnv()
+	var (
+		recTrace  TraceRecord
+		recEvents []rtseam.TraceEvent
+	)
 	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
 	phase := &atomic.Value{}
 	opts := Options{
@@ -894,8 +898,11 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			}
 			return b.Describe(sys)
 		},
+		OnEvidence: func(tr TraceRecord, evs []rtseam.TraceEvent) {
+			recTrace, recEvents = tr, evs
+		},
 		OnFail: func() {
-			row := abortRecord(b, runSeed, arm, profile, sched, runDir, recTags, recOverlay, recDirty, renv)
+			row := abortRecord(b, runSeed, arm, profile, sched, runDir, recTags, recOverlay, recDirty, renv, recTrace, recEvents)
 			if b.OnRecord != nil {
 				b.OnRecord(row)
 			}
@@ -1083,9 +1090,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		verdicts, regime, time.Since(wallStart), renv)
 	r.Inputs = inputsOf(b, runSeed, arm, profile, sched, r.Nodes, renv)
 	if r.Inputs != nil {
-		var evs []rtseam.TraceEvent
-		r.Inputs.Trace, evs = traceSnapshot()
-		r.traceEvents = evs
+		r.Inputs.Trace, r.traceEvents = recTrace, recEvents
+		if r.Inputs.Trace.Hash == "" {
+			r.Inputs.Trace, r.traceEvents = traceSnapshot()
+		}
 	}
 	r.Series = seriesOf(samples, b.Units)
 	r.Samples = b.SamplesNote
