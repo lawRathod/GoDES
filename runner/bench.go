@@ -736,9 +736,9 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	// The CPU ledger is per arm too: busy is what THIS arm's nodes were charged.
 	rtseam.ResetCPU()
 
-	// The disk charge is per arm as well: the bench's model with the runner's exponential
-	// fsync latency on top when vfs.fsync_mean_ms is set. Off by default, so a run that does
-	// not pin it installs exactly the model the bench declared.
+	// The disk charge is per arm as well: the bench's model, with the runner's exponential
+	// fsync latency replacing the fsync component when vfs.fsync_mean_ms is set. Off by
+	// default, so a run that does not pin it installs exactly the model the bench declared.
 	fileCost, err := fileCostFor(b.FileCost, runSeed)
 	if err != nil {
 		t.Fatalf("runner: %s: %v", b.Name, err)

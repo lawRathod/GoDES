@@ -19,8 +19,8 @@ import (
 const fsyncMeanPin = "vfs.fsync_mean_ms"
 
 // fileCostFor is the charge this arm installs: the bench's model, with the runner's exponential
-// fsync latency on top when the pin is set. A nil base is a valid model: the pin alone still
-// charges fsyncs, which is what a bench that declares no flat disk cost needs.
+// fsync latency replacing the fsync component when the pin is set. A nil base is a valid model:
+// the pin alone still charges fsyncs, which is what a bench that declares no flat disk cost needs.
 func fileCostFor(base seam.FileCost, runSeed int64) (seam.FileCost, error) {
 	mean, err := fsyncMean()
 	if err != nil {
