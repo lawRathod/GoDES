@@ -76,6 +76,13 @@ backwards: fix a violation rather than listing it.
   command exits: the user's `go.mod` and `go.sum` are never written. A module run this way needs
   `tool github.com/lawRathod/GoDES/cmd/godes` in its `go.mod`; a local `replace` of GoDES supplies
   the checkout, or set `GODES_ROOT`.
+- A bench with a mounted disk (`env.Mount`) can model service time from the disk with the
+  runner-owned pin `vfs.fsync_mean_ms=N`: every fsync pays a seeded exponential latency with mean
+  N milliseconds, drawn from one substream per node (`vfs.fsync.<node>`) and slept on the virtual
+  clock. It is off by default (no model is installed), so a run that does not name it is
+  unchanged. The M2 etcd showcase pair is
+  `bench/etcd/experiments/showcase/metastable-pair.json`; its armed arm is a finding and fails
+  `state_outlasts_the_trigger` by design.
 - `godes.Run` makes one subtest per seed, and each seed runs in a fresh re-exec of the test binary
   with `DSTSEED` set. The runtime's pointer identities, map hash key and goroutine stamps are
   process-wide, so seed 2 cannot reproduce in a process that already ran seed 1. A failing seed
