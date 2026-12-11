@@ -366,9 +366,10 @@ type SchedInput struct {
 	Classes map[string]uint8 `json:"classes,omitempty"`
 }
 
-// FaultInput is one resolved fault. Durations are milliseconds so the record
-// is readable, and the field set is the whole of faults.Fault: a replay that
-// ignored one would not rerun the same schedule.
+// FaultInput is one resolved fault. Durations are exact strings (for example
+// "5ms") so a sub-millisecond declaration reruns unchanged, and the field set
+// is the whole of faults.Fault: a replay that ignored one would not rerun the
+// same schedule.
 type FaultInput struct {
 	Site      string `json:"site"`
 	Kind      string `json:"kind"`
