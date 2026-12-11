@@ -945,6 +945,9 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	if v := strictSyscallVerdict(); v != nil {
 		verdicts = append(verdicts, *v)
 	}
+	if v := pointerOverflowVerdict(); v != nil {
+		verdicts = append(verdicts, *v)
+	}
 	vfsRec, vfsErr := disk.close()
 	if vfsErr != nil {
 		t.Errorf("runner: %s: removing the simulated disk: %v", label, vfsErr)
@@ -1119,6 +1122,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		HorizonMs:     b.Horizon.Milliseconds(),
 		Nodes:         nodeRecords(),
 		Syscalls:      rtseam.SyscallSnapshot(),
+		Pointer:       pointerRecord(),
 		Sched:         schedBlock(),
 
 		Pinned: PinNames(),
@@ -1140,6 +1144,32 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 	r.Envelope = envelope
 	r.Fingerprint = fingerprintOf(r)
 	return r
+}
+
+// pointerRecord is the record's pointer block, present only on an overflow so
+// a healthy row stays byte-identical to one written before the table existed.
+func pointerRecord() *rtseam.PointerStats {
+	st := rtseam.SeamPointerStats()
+	if st == nil || st.Overflow == 0 {
+		return nil
+	}
+	return st
+}
+
+// pointerOverflowVerdict fails the run's determinism claim when the
+// pointer-identity table was full: the map stayed correct, but a pointer key's
+// order stopped being a function of the seed.
+func pointerOverflowVerdict() *Verdict {
+	st := rtseam.SeamPointerStats()
+	if st == nil || st.Overflow == 0 {
+		return nil
+	}
+	return &Verdict{
+		Name:  "pointer_identity_overflow",
+		State: Fail,
+		Detail: fmt.Sprintf("%d pointer-key hash(es) fell back to the address (table limit %d, used %d); map iteration is no longer a function of the seed",
+			st.Overflow, st.Limit, st.Used),
+	}
 }
 
 // nodeRecords is the seam's node table in the record's own type.

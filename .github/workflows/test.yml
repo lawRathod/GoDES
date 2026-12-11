@@ -153,7 +153,8 @@ jobs:
       # The same three-member etcd world, now with the leader's outbound links
       # dropped: the followers elect a new leader and every acknowledged key
       # must survive the heal. A determinism cell runs three processes per seed;
-      # the compared trace covers the faulted drive, not etcd's map-ordered
-      # teardown tail. The record carries the targeted rows and etcd's checks.
+      # the compared trace covers the faulted drive and etcd's Close, because
+      # pointer-keyed maps range by seeded virtual identity, not by address. The
+      # record carries the targeted rows and etcd's checks.
       - name: Directed partition on etcd
         run: make check-etcd-partition

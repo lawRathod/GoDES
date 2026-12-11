@@ -128,6 +128,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	// The syscall report is per arm, like the lock and I/O counters: a second
 	// arm must not inherit the first one's traps.
 	rtseam.SyscallReset()
+	rtseam.SeamPointerOverflowReset()
 	if rtseam.SeamPresent() {
 		rtseam.SeamLockReset()
 		// The durability counter is per run too: a second arm must not inherit the first one's fsyncs,
@@ -237,6 +238,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		_, _ = rtseam.SeamIOWrite(os.Stdout)
 		events, hash := rtseam.SeamTraceStats()
 		fmt.Printf("SEAMTRACE events=%d hash=%d\n", events, hash)
+		if st := rtseam.SeamPointerStats(); st != nil && st.Overflow > 0 {
+			fmt.Printf("SEAMPTR overflow=%d limit=%d used=%d\n", st.Overflow, st.Limit, st.Used)
+		}
 		if path := os.Getenv("DST_SCHED_TRACE"); path != "" {
 			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 				path = filepath.Join(path, fmt.Sprintf("run-%d.trace", os.Getpid()))

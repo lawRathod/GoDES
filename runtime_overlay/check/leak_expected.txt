@@ -11,3 +11,5 @@ file_mtime virtualised
 proc_self virtualised
 x_sys_unix_direct virtualised
 map_hash_seed virtualised
+pointer_map_order virtualised
+pointer_struct_key_order leak phase6: struct keys that contain a pointer still use the compiler-generated hasher, which hashes the pointer bytes

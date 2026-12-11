@@ -164,6 +164,46 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractMapHashCrossProcess"},
 	},
 	{
+		Recipe:    "hooks/internal/runtime/maps/map.hook:2",
+		Behaviour: "The generic map get, lookup, PutSlot and grow paths hash a pointer key by its virtual identity instead of its address, so a key inserted before a grow is found after it.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/map.hook:4",
+		Behaviour: "Growing a small map into a table rehashes each moved pointer key by its virtual identity, so the moved entry stays findable.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/runtime.hook:2",
+		Behaviour: "The generic runtime map access and assign paths hash a pointer key by its virtual identity, so they agree with each other and with the fast paths.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/runtime_fast64.hook:2",
+		Behaviour: "The fast64 map access and assign paths hash an eight-byte pointer key by its virtual identity instead of its address.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/runtime_fast64.hook:10",
+		Behaviour: "The fast64 pointer-key assign path hashes the pointer by its virtual identity, so an insert agrees with the generic lookup that finds it.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/table.hook:2",
+		Behaviour: "Rehashing after tombstone pruning hashes each moved pointer key by its virtual identity, so a delete followed by a grow cannot lose an entry.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/internal/runtime/maps/table.hook:4",
+		Behaviour: "Table split and grow rehash each moved pointer key by its virtual identity, so a map remains consistent across growth.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
+		Recipe:    "hooks/runtime/alg.hook:2",
+		Behaviour: "typehash hashes a pointer-like value (pointer, unsafe pointer, channel, map or func) by its virtual identity, so an interface key holding one (the context-cancellation child set is one) is ordered by the seed rather than by the address.",
+		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:35",
 		Behaviour: "goready records a trace ready event whose parent is the waking goroutine.",
 		Tests:     []string{"TestContractTraceEvents"},

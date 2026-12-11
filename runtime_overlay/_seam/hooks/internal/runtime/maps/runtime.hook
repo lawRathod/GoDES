@@ -1,0 +1,3 @@
+# internal/runtime/maps/runtime.go
+@@ replace*2		hash := typ.Hasher(key, m.seed)
+	hash := dstMapHashKey(typ, key, m.seed)

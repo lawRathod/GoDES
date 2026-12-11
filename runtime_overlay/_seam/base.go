@@ -284,6 +284,98 @@ func dstActive() bool { return dstSeedState != 0 }
 //go:linkname dstOverlayStamp
 func dstOverlayStamp() {}
 
+// ---- pointer-key map identity ----
+//
+// A map keyed by a pointer hashes the address, and the address is not a
+// function of the seed: the allocator places the same object differently in
+// different processes. A range over such a map then follows the addresses, so
+// two processes running the same schedule can visit its entries in a different
+// order. Every pointer seen at a map hash site gets a virtual identity in
+// first-use order, and its hash is a function of that identity and the map's
+// seed. First use is program order on a deterministic run, so two processes
+// that take the same path hash the same keys the same way.
+//
+// The table is fixed BSS (16 MB) and is read and written at map hash sites,
+// which run at one P with async preemption off (the seam's scheduling
+// assumption), so it needs no lock, like the per-goroutine decision counters.
+// An identity is permanent: an entry inserted under one id must still find
+// that id on every later lookup, so entries are never evicted.
+//
+// A full table is a failed determinism claim, not a quiet fallback: every
+// hash that cannot get an identity increments dstPtrOverflow, and the runner
+// turns a non-zero count into the pointer_identity_overflow check and the
+// record's pointer block. The map stays correct either way.
+
+const dstPtrTabCap = 1 << 20
+
+var (
+	dstPtrReal     [dstPtrTabCap]uintptr
+	dstPtrVirt     [dstPtrTabCap]uint64
+	dstPtrNext     uint64  = 1
+	dstPtrLimit    uintptr = dstPtrTabCap
+	dstPtrOverflow uint64
+)
+
+// dstPtrSetLimit changes the usable table size. It is a test-only knob: the
+// check build forces a tiny table to prove the overflow path without hashing
+// a million live pointers. The value is rounded down to a power of two.
+//
+//go:linkname dstPtrSetLimit
+func dstPtrSetLimit(n uint32) {
+	v := uintptr(1)
+	for v*2 <= uintptr(n) && v*2 <= dstPtrTabCap {
+		v *= 2
+	}
+	dstPtrLimit = v
+}
+
+//go:linkname dstPtrStats
+func dstPtrStats() (limit, used, overflow uint64) {
+	return uint64(dstPtrLimit), dstPtrNext - 1, dstPtrOverflow
+}
+
+//go:linkname dstPtrOverflowReset
+func dstPtrOverflowReset() { dstPtrOverflow = 0 }
+
+//go:nosplit
+func dstPtrID(p uintptr) uint64 {
+	if p == 0 {
+		return 0
+	}
+	limit := dstPtrLimit
+	mask := limit - 1
+	i := uintptr(dstMix(uint64(p))) & mask
+	for n := uintptr(0); n < limit; n++ {
+		j := (i + n) & mask
+		r := dstPtrReal[j]
+		if r == p {
+			return dstPtrVirt[j]
+		}
+		if r == 0 {
+			dstPtrReal[j] = p
+			dstPtrVirt[j] = dstPtrNext
+			dstPtrNext++
+			return dstPtrVirt[j]
+		}
+	}
+	// The table is full. The map is still correct, but this key's order is no
+	// longer a function of the seed; the count makes that a failed claim.
+	dstPtrOverflow++
+	return uint64(p)
+}
+
+// dstPtrHash returns the hash of one pointer key, or ok=false when the seam is
+// off and the caller should return to the stock hash.
+//
+//go:linkname dstPtrHash
+//go:nosplit
+func dstPtrHash(p, seed uintptr) (uintptr, bool) {
+	if dstSeedState == 0 {
+		return 0, false
+	}
+	return uintptr(dstMix(dstPtrID(p)*0x9E3779B97F4A7C15 ^ uint64(seed))), true
+}
+
 // ---- process map hash seed ----
 //
 // Go seeds the map hash key (internal/runtime/maps.hashkey and aeskeysched)

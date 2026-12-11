@@ -338,6 +338,25 @@ func SeamEscapeWrite(w io.Writer) (int, error) {
 	return n, nil
 }
 
+// PointerStats is the pointer-identity table's state. Overflow is the number
+// of pointer-key hashes that found the table full and fell back to the
+// address; a non-zero value means map iteration is no longer a function of the
+// seed.
+type PointerStats struct {
+	Limit    uint64 `json:"limit"`
+	Used     uint64 `json:"used"`
+	Overflow uint64 `json:"overflow"`
+}
+
+// SeamPointerStats reads the pointer-identity table's counters. It returns nil
+// when the run has no overlay seam.
+func SeamPointerStats() *PointerStats { return seamPointerStats() }
+
+// SeamPointerOverflowReset zeroes the overflow counter at the start of an arm.
+// The table itself is permanent: identities assigned in an earlier arm must
+// still be found by a later one.
+func SeamPointerOverflowReset() { seamPointerOverflowReset() }
+
 // SeamTraceReset zeroes the trace's event count and hash.
 func SeamTraceReset() { seamTraceReset() }
 

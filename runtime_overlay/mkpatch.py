@@ -139,6 +139,7 @@ MODULE_SPECS = (
 MODULES = [
     ("base.go", "runtime/zz_seam_base.go"),
     ("trace.go", "runtime/zz_seam_trace.go"),
+    ("ptrhash/maps_ptrhash.go", "internal/runtime/maps/zz_seam_ptrhash.go"),
     ("instruments.go", "runtime/zz_seam_instruments.go"),
     ("wedge.go", "runtime/zz_seam_wedge.go"),
     ("identity.go", "runtime/zz_seam_identity.go"),

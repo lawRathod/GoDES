@@ -89,6 +89,19 @@ func schedSnapshot() (SchedState, bool) {
 // The seam primitives, dstseam form: real linknames onto the patched runtime.
 func seamCoverage() (stamped, unstamped uint64) { return dstCoverage() }
 
+//go:linkname dstPtrStats runtime.dstPtrStats
+func dstPtrStats() (limit, used, overflow uint64)
+
+//go:linkname dstPtrOverflowReset runtime.dstPtrOverflowReset
+func dstPtrOverflowReset()
+
+func seamPointerStats() *PointerStats {
+	limit, used, overflow := dstPtrStats()
+	return &PointerStats{Limit: limit, Used: used, Overflow: overflow}
+}
+
+func seamPointerOverflowReset() { dstPtrOverflowReset() }
+
 func seamTraceEnable() { dstTraceEnable(1) }
 
 func seamTraceDisable() { dstTraceEnable(0) }
