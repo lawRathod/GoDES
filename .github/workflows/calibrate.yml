@@ -6,6 +6,10 @@ name: cpu-calibration
 # Several full runs are reduced to a median per class so one noisy runner does
 # not set the constants. Weekly and on demand; the artifact keeps every run.
 on:
+  # Temporary branch trigger so the first calibration can run before the
+  # workflow exists on main. Removed in the next commit.
+  push:
+    branches: [phase6e-leftover-leaks]
   workflow_dispatch:
   schedule:
     - cron: '41 4 * * 1'
@@ -69,10 +73,10 @@ jobs:
                       line = line.strip()
                       if line.startswith("# machine:"):
                           machines.append(line)
-                      for k in keys:
-                          m = re.match(rf"{k}=(\d+)$", line)
+                      for field in line.split():
+                          m = re.fullmatch(rf"({'|'.join(keys)})=(\d+)", field)
                           if m:
-                              vals[k].append(int(m.group(1)))
+                              vals[m.group(1)].append(int(m.group(2)))
 
           def median(xs):
               xs = sorted(xs)
