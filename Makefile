@@ -73,9 +73,13 @@ check-overlay-race: overlay
 
 # One recipe at a time: omit it, build, run the contracts, require a declared
 # failure, a build failure, or an allowlist entry. Writes mutation-matrix.md.
+# The gate defaults to min(6, CPU) parallel builds; a small orb can saturate
+# and hit a recipe's 600s build timeout, so MUTATION_JOBS=3 is the safe local
+# setting. CI keeps the default.
+MUTATION_JOBS ?=
 .PHONY: mutation-gate
 mutation-gate: overlay
-	python3 -I runtime_overlay/check/mutation_gate.py
+	python3 -I runtime_overlay/check/mutation_gate.py $(if $(MUTATION_JOBS),--jobs $(MUTATION_JOBS),)
 
 # Probe digests for every seed and scheduling mode, and whole-record digests
 # for the in-process bubble cells. Both tables are compared on every CI run;
