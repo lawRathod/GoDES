@@ -19,7 +19,9 @@ const cpuPinPrefix = "cpu."
 // runtime keeps its startup mode (DSTCPUCLOCK, off by default).
 const cpuClockPin = "cpu.clock"
 
-func isRunnerPin(name string) bool { return strings.HasPrefix(name, cpuPinPrefix) }
+func isRunnerPin(name string) bool {
+	return strings.HasPrefix(name, cpuPinPrefix) || name == fsyncMeanPin
+}
 
 // CPUModelBlock is the record's statement of the rates a run was priced with,
 // and where they came from: "calibrated" (the committed constants) or
@@ -117,7 +119,9 @@ func cpuModel() (CPUModelBlock, error) {
 		return block, err
 	}
 	for _, p := range ps {
-		if !isRunnerPin(p.Name) || p.Name == cpuClockPin {
+		// cpuModel owns only the cpu.* namespace. The other runner-owned pins (vfs.*) are
+		// read by their own model, not priced here.
+		if !strings.HasPrefix(p.Name, cpuPinPrefix) || p.Name == cpuClockPin {
 			continue
 		}
 		found := false

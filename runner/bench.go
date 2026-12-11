@@ -736,6 +736,14 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	// The CPU ledger is per arm too: busy is what THIS arm's nodes were charged.
 	rtseam.ResetCPU()
 
+	// The disk charge is per arm as well: the bench's model with the runner's exponential
+	// fsync latency on top when vfs.fsync_mean_ms is set. Off by default, so a run that does
+	// not pin it installs exactly the model the bench declared.
+	fileCost, err := fileCostFor(b.FileCost, runSeed)
+	if err != nil {
+		t.Fatalf("runner: %s: %v", b.Name, err)
+	}
+
 	var runStart time.Time
 	// cpuSpan is the virtual span the CPU ledger covers: the bubble's start to
 	// the end of this arm's teardown.
@@ -749,7 +757,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		netObs = newNetObserver(func() int64 { return time.Since(runStart).Milliseconds() })
 		reg, ok = seam.Install(seam.Config{
 			Observer:   netObs,
-			FileCost:   b.FileCost,
+			FileCost:   fileCost,
 			Schedule:   sched,
 			StreamDrop: b.StreamDrop,
 			Seed:       uint64(runSeed),
@@ -760,10 +768,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		if !ok {
 			t.Skipf("runner: %s: no net seam in this build: run with -tags dstnet and the overlay", b.Name)
 		}
-		if b.FileCost != nil {
+		if fileCost != nil {
 			// A declared cost that cannot be charged is indistinguishable from a zero cost in the
 			// record, so refuse the run rather than measure nothing.
-			if !reg.SetFileCost(b.FileCost) {
+			if !reg.SetFileCost(fileCost) {
 				t.Skipf("runner: %s: declares a FileCost but this build has no io seam: "+
 					"run with -tags dstseam and the overlay", b.Name)
 			}
@@ -1022,7 +1030,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		}
 		r.Network = netObs.Snapshot(bypasses)
 	}
-	if reg != nil && b.FileCost != nil {
+	if reg != nil && fileCost != nil {
 		fio := reg.FileIOStats()
 		r.Faults.Machine.FileIO = &fio
 	}
