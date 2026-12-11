@@ -20,8 +20,8 @@ func TestNodeTable(t *testing.T) {
 	SetNode("alpha")
 	SetNode("")
 	want := []Node{
-		{Name: "alpha", Index: 1, Hostname: "alpha", PID: 1001, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC"},
-		{Name: "beta", Index: 2, Hostname: "beta", PID: 1002, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC"},
+		{Name: "alpha", Index: 1, Hostname: "alpha", PID: 1001, UID: 1000, GID: 1000, NumCPU: 4, MemBytes: 4 << 30, Zone: "UTC"},
+		{Name: "beta", Index: 2, Hostname: "beta", PID: 1002, UID: 1000, GID: 1000, NumCPU: 4, MemBytes: 4 << 30, Zone: "UTC"},
 	}
 	if got := Nodes(); !reflect.DeepEqual(got, want) {
 		t.Fatalf("table = %+v, want %+v", got, want)

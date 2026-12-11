@@ -119,16 +119,17 @@ func TestContractProcSelfIdentity(t *testing.T) {
 	})
 }
 
-// TestContractProcUnknownCounted proves an unsupported /proc/self path is
-// ENOENT and is counted, rather than falling through to the host. exe is the
-// important one: the host's /proc/self/exe is the real binary.
+// TestContractProcUnknownCounted proves an unsupported /proc path is ENOENT
+// and is counted, rather than falling through to the host. The self view's
+// unknown suffixes, a non-pid top-level path, a foreign pid and /proc itself
+// all take the same denial path.
 func TestContractProcUnknownCounted(t *testing.T) {
-	declareContract(t, recipeProcOpen)
+	declareContract(t, recipeProcOpen, recipeProcStat)
 	dstNodeSeamReset()
 	t.Cleanup(dstNodeSeamReset)
 
 	withVFS(t, func(t *testing.T, w *vfsWorld) {
-		for _, name := range []string{"exe", "maps", "fd/9999"} {
+		for _, name := range []string{"maps", "fd/9999"} {
 			path := "/proc/self/" + name
 			if _, err := os.ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("os.ReadFile(%s) = %v, want ENOENT", path, err)
@@ -137,21 +138,210 @@ func TestContractProcUnknownCounted(t *testing.T) {
 				t.Fatalf("os.Stat(%s) = %v, want ENOENT", path, err)
 			}
 		}
-		// A library can readlink /proc/self (package os's Readlink is not
-		// hooked) and then open the host pid's numeric entry. That must be
-		// ENOENT too, never a host read.
+		for _, path := range []string{"/proc/net/tcp", "/proc/sys/kernel/hostname", "/proc/uptime", "/proc"} {
+			if _, err := os.ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("os.ReadFile(%s) = %v, want ENOENT", path, err)
+			}
+			if _, err := os.Stat(path); !errors.Is(err, fs.ErrNotExist) {
+				t.Fatalf("os.Stat(%s) = %v, want ENOENT", path, err)
+			}
+		}
+		// A library can readlink /proc/self (package os's Readlink is routed
+		// only for the synthetic view) and then open the host pid's numeric
+		// entry. That must be ENOENT too, never a host read.
 		for _, path := range []string{"/proc/999999/stat", "/proc/999999/status"} {
 			if _, err := os.ReadFile(path); !errors.Is(err, fs.ErrNotExist) {
 				t.Fatalf("os.ReadFile(%s) = %v, want ENOENT", path, err)
 			}
 		}
 		denied := w.ip.ProcDenied()
-		for _, want := range []string{"self/exe", "self/maps", "self/fd/<n>", "pid/stat", "pid/status"} {
+		for _, want := range []string{"self/maps", "self/fd/<n>", "net/tcp", "sys/kernel/hostname", "uptime", ".", "pid/stat", "pid/status"} {
 			if denied[want] == 0 {
 				t.Fatalf("ProcDenied() = %v, want a count for %s", denied, want)
 			}
 		}
 	})
+}
+
+// TestContractProcExeIdentity proves a node's executable is a stable logical
+// path and that os.Executable, os.Readlink("/proc/self/exe") and a stat of the
+// path (and of /proc/self/exe itself) agree. The harness has its own default
+// path, and the path follows the node's simulated pid when read by pid.
+func TestContractProcExeIdentity(t *testing.T) {
+	declareContract(t, recipeProcStat, recipeProcLstat, "hooks/os/file_unix.hook:12")
+	dstNodeSeamReset()
+	dstNodeDeclare(vfsNodeA, "vfs-a")
+	dstNodeDeclare(vfsNodeB, "vfs-b")
+	t.Cleanup(dstNodeSeamReset)
+
+	withVFS(t, func(t *testing.T, w *vfsWorld) {
+		for _, c := range []struct {
+			node uint32
+			want string
+		}{
+			{0, "/usr/local/bin/godes"},
+			{vfsNodeA, "/usr/local/bin/vfs-a"},
+			{vfsNodeB, "/usr/local/bin/vfs-b"},
+		} {
+			dstNodeSet(c.node)
+			exe, err := os.Executable()
+			if err != nil {
+				t.Fatalf("node %d os.Executable: %v", c.node, err)
+			}
+			if exe != c.want {
+				t.Fatalf("node %d os.Executable = %q, want %q", c.node, exe, c.want)
+			}
+			target, err := os.Readlink("/proc/self/exe")
+			if err != nil {
+				t.Fatalf("node %d readlink /proc/self/exe: %v", c.node, err)
+			}
+			if target != c.want {
+				t.Fatalf("node %d readlink /proc/self/exe = %q, want %q", c.node, target, c.want)
+			}
+			fi, err := os.Stat(c.want)
+			if err != nil {
+				t.Fatalf("node %d stat %s: %v", c.node, c.want, err)
+			}
+			if !fi.Mode().IsRegular() || fi.Mode().Perm() != 0555 {
+				t.Fatalf("node %d stat %s = mode %v, want a regular 0555 file", c.node, c.want, fi.Mode())
+			}
+			viaProc, err := os.Stat("/proc/self/exe")
+			if err != nil {
+				t.Fatalf("node %d stat /proc/self/exe: %v", c.node, err)
+			}
+			if viaProc.Mode() != fi.Mode() || viaProc.Size() != fi.Size() || inode(viaProc) != inode(fi) {
+				t.Fatalf("node %d stat /proc/self/exe = %v/%d ino %d, stat %s = %v/%d ino %d",
+					c.node, viaProc.Mode(), viaProc.Size(), inode(viaProc), c.want, fi.Mode(), fi.Size(), inode(fi))
+			}
+			li, err := os.Lstat("/proc/self/exe")
+			if err != nil {
+				t.Fatalf("node %d lstat /proc/self/exe: %v", c.node, err)
+			}
+			if li.Mode()&fs.ModeSymlink == 0 {
+				t.Fatalf("node %d lstat /proc/self/exe = mode %v, want a symlink", c.node, li.Mode())
+			}
+			if c.node == 0 {
+				continue
+			}
+			// The nodes above declare no pid override, so the default is 1000+index.
+			pid := 1000 + int(c.node)
+			byPid, err := os.Readlink(fmt.Sprintf("/proc/%d/exe", pid))
+			if err != nil {
+				t.Fatalf("node %d readlink /proc/%d/exe: %v", c.node, pid, err)
+			}
+			if byPid != c.want {
+				t.Fatalf("node %d readlink /proc/%d/exe = %q, want %q", c.node, pid, byPid, c.want)
+			}
+		}
+	})
+}
+
+// inode returns a FileInfo's inode, which is the value a stat comparison must
+// share.
+func inode(fi fs.FileInfo) uint64 {
+	if st, ok := fi.Sys().(*syscall.Stat_t); ok {
+		return st.Ino
+	}
+	return 0
+}
+
+// TestContractProcCPUInfoMemInfo proves /proc/cpuinfo has one processor block
+// per declared NumCPU and /proc/meminfo reports the declared MemBytes. The
+// values differ per node, so a reader cannot be seeing the host's files.
+func TestContractProcCPUInfoMemInfo(t *testing.T) {
+	declareContract(t, recipeProcOpen, recipeProcStat)
+	dstNodeSeamReset()
+	dstNodeDeclare(vfsNodeA, "vfs-a")
+	dstNodeDeclare(vfsNodeB, "vfs-b")
+	t.Cleanup(dstNodeSeamReset)
+
+	type spec struct {
+		node  uint32
+		ncpu  int32
+		mem   int64
+		cpu   string
+		total int64
+	}
+	specs := []spec{
+		{vfsNodeA, 3, 2 << 30, "", 0},
+		{vfsNodeB, 5, 6 << 30, "", 0},
+	}
+	for i := range specs {
+		// The name is registered above; this replaces the identity fields the
+		// node reports, including the memory the /proc view reads.
+		dstNodeIdentitySet(specs[i].node, "vfs-"+strconv.Itoa(i), "godes", "godes", "/home/godes",
+			"UTC", 1000, 1000, specs[i].ncpu, specs[i].mem, 0)
+	}
+
+	withVFS(t, func(t *testing.T, w *vfsWorld) {
+		for i := range specs {
+			s := &specs[i]
+			dstNodeSet(s.node)
+			cpu, err := os.ReadFile("/proc/cpuinfo")
+			if err != nil {
+				t.Fatalf("node %d /proc/cpuinfo: %v", s.node, err)
+			}
+			if !strings.Contains(string(cpu), "model name\t: GoDES virtual CPU") {
+				t.Fatalf("node %d /proc/cpuinfo is not the synthetic file:\n%s", s.node, cpu)
+			}
+			blocks := 0
+			for _, line := range strings.Split(string(cpu), "\n") {
+				if strings.HasPrefix(line, "processor\t:") {
+					blocks++
+				}
+			}
+			if blocks != int(s.ncpu) {
+				t.Fatalf("node %d /proc/cpuinfo has %d processor blocks, want %d", s.node, blocks, s.ncpu)
+			}
+			mem, err := os.ReadFile("/proc/meminfo")
+			if err != nil {
+				t.Fatalf("node %d /proc/meminfo: %v", s.node, err)
+			}
+			total := memTotal(t, mem)
+			if want := s.mem / 1024; total != want {
+				t.Fatalf("node %d /proc/meminfo MemTotal = %d kB, want %d kB", s.node, total, want)
+			}
+			s.cpu = string(cpu)
+			s.total = total
+			for _, name := range []string{"/proc/cpuinfo", "/proc/meminfo"} {
+				fi, err := os.Stat(name)
+				if err != nil {
+					t.Fatalf("node %d stat %s: %v", s.node, name, err)
+				}
+				if !fi.Mode().IsRegular() || fi.Size() == 0 {
+					t.Fatalf("node %d %s stat = mode %v size %d, want a non-empty regular file", s.node, name, fi.Mode(), fi.Size())
+				}
+				if d := fi.ModTime().Sub(time.Now()); d < -time.Minute || d > time.Minute {
+					t.Fatalf("node %d %s mtime = %v, want the bubble clock", s.node, name, fi.ModTime())
+				}
+			}
+		}
+		if specs[0].cpu == specs[1].cpu || specs[0].total == specs[1].total {
+			t.Fatalf("the two nodes report the same /proc files; the view is not per node")
+		}
+	})
+}
+
+// memTotal parses MemTotal from a /proc/meminfo body, in kB.
+func memTotal(t *testing.T, b []byte) int64 {
+	t.Helper()
+	for _, line := range strings.Split(string(b), "\n") {
+		rest, ok := strings.CutPrefix(line, "MemTotal:")
+		if !ok {
+			continue
+		}
+		fields := strings.Fields(rest)
+		if len(fields) == 0 {
+			t.Fatalf("MemTotal line has no value: %q", line)
+		}
+		n, err := strconv.ParseInt(fields[0], 10, 64)
+		if err != nil {
+			t.Fatalf("MemTotal value %q: %v", fields[0], err)
+		}
+		return n
+	}
+	t.Fatalf("/proc/meminfo has no MemTotal line:\n%s", b)
+	return 0
 }
 
 // TestContractProcFDListing proves /proc/self/fd lists exactly the node's open

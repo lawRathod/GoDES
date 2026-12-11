@@ -223,7 +223,7 @@ func dstNodeGet() uint32
 func dstNodeSet(index uint32) uint32
 
 //go:linkname dstNodeIdentitySet runtime.dstNodeIdentitySet
-func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, zoneOffset int32)
+func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, mem int64, zoneOffset int32)
 
 //go:linkname dstNodeIdentityReset runtime.dstNodeIdentityReset
 func dstNodeIdentityReset()
@@ -237,10 +237,19 @@ func setNode(index uint32) uint32 { return dstNodeSet(index) }
 func registerNodeIdentity(index uint32, identity NodeIdentity) {
 	dstNodeIdentitySet(index, identity.Hostname, identity.Username, identity.Name,
 		identity.Home, identity.Zone, uint32(identity.UID), uint32(identity.GID),
-		int32(identity.NumCPU), int32(identity.ZoneOffset/time.Second))
+		int32(identity.NumCPU), identity.MemBytes, int32(identity.ZoneOffset/time.Second))
 }
 
 func resetNodeIdentities() { dstNodeIdentityReset() }
+
+//go:linkname dstNodeNumCPU runtime.dstNodeNumCPU
+func dstNodeNumCPU() (int, bool)
+
+//go:linkname dstNodeMemBytes runtime.dstNodeMemBytes
+func dstNodeMemBytes() (int64, bool)
+
+func nodeNumCPU() (int, bool)     { return dstNodeNumCPU() }
+func nodeMemBytes() (int64, bool) { return dstNodeMemBytes() }
 
 //go:linkname dstEscEnable runtime.dstEscEnable
 func dstEscEnable(on uint32)

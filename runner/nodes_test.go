@@ -60,6 +60,7 @@ func TestNodeRecordsCarryIdentity(t *testing.T) {
 		UID:      2001,
 		GID:      2002,
 		NumCPU:   8,
+		MemBytes: 6 << 30,
 		Zone:     "CET",
 	}, func() {})
 
@@ -69,14 +70,14 @@ func TestNodeRecordsCarryIdentity(t *testing.T) {
 	}
 	want := []NodeRecord{
 		{Name: "n1", Index: 1, Identity: NodeIdentityBlock{
-			Hostname: "n1", PID: 1001, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC",
+			Hostname: "n1", PID: 1001, UID: 1000, GID: 1000, NumCPU: 4, MemBytes: 4 << 30, Zone: "UTC",
 		}},
 		{Name: "n2", Index: 2, Identity: NodeIdentityBlock{
-			Hostname: "n2", PID: 4242, UID: 1000, GID: 1000, NumCPU: 4, Zone: "UTC",
+			Hostname: "n2", PID: 4242, UID: 1000, GID: 1000, NumCPU: 4, MemBytes: 4 << 30, Zone: "UTC",
 			EnvKeys: []string{"ROLE", "SECRET"},
 		}},
 		{Name: "n3", Index: 3, Identity: NodeIdentityBlock{
-			Hostname: "host-three", PID: 1003, UID: 2001, GID: 2002, NumCPU: 8, Zone: "CET",
+			Hostname: "host-three", PID: 1003, UID: 2001, GID: 2002, NumCPU: 8, MemBytes: 6 << 30, Zone: "CET",
 		}},
 	}
 	for i, got := range records {

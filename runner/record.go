@@ -268,6 +268,7 @@ type NodeIdentityBlock struct {
 	UID      int      `json:"uid"`
 	GID      int      `json:"gid"`
 	NumCPU   int      `json:"num_cpu"`
+	MemBytes int64    `json:"mem_bytes"`
 	Zone     string   `json:"zone"`
 	EnvKeys  []string `json:"env_keys,omitempty"`
 }

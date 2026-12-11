@@ -9,6 +9,9 @@ time_local virtualised
 environ virtualised
 file_mtime virtualised
 proc_self virtualised
+proc_exe virtualised
+proc_cpuinfo virtualised
+proc_meminfo virtualised
 x_sys_unix_direct virtualised
 map_hash_seed virtualised
 pointer_map_order virtualised

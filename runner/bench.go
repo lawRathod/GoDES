@@ -74,15 +74,18 @@ func WithNode(name string, fn func()) {
 
 // NodeOptions overrides the fixed identity a simulated node reports. The zero
 // value keeps every default: the hostname is the node name, os/user.Current is
-// godes (uid/gid 1000, home /home/godes), runtime.NumCPU is 4, and time.Local
-// is UTC. A zero UID, GID, NumCPU or ZoneOffset means the default.
+// godes (uid/gid 1000, home /home/godes), runtime.NumCPU is 4, /proc/meminfo
+// reports 4 GiB, and time.Local is UTC. A zero UID, GID, NumCPU, MemBytes or
+// ZoneOffset means the default.
 type NodeOptions struct {
-	Hostname   string
-	Username   string
-	UID        int
-	GID        int
-	Home       string
-	NumCPU     int
+	Hostname string
+	Username string
+	UID      int
+	GID      int
+	Home     string
+	NumCPU   int
+	// MemBytes is the node's memory, reported as /proc/meminfo's MemTotal.
+	MemBytes   int64
 	Zone       string
 	ZoneOffset time.Duration
 }
@@ -95,6 +98,7 @@ func (o NodeOptions) identity() rtseam.NodeIdentity {
 		GID:        o.GID,
 		Home:       o.Home,
 		NumCPU:     o.NumCPU,
+		MemBytes:   o.MemBytes,
 		Zone:       o.Zone,
 		ZoneOffset: o.ZoneOffset,
 	}
@@ -120,6 +124,9 @@ func (o NodeOptions) merge(next NodeOptions) NodeOptions {
 	}
 	if next.NumCPU != 0 {
 		o.NumCPU = next.NumCPU
+	}
+	if next.MemBytes != 0 {
+		o.MemBytes = next.MemBytes
 	}
 	if next.Zone != "" {
 		o.Zone = next.Zone
@@ -1363,6 +1370,7 @@ func nodeRecords() []NodeRecord {
 				UID:      n.UID,
 				GID:      n.GID,
 				NumCPU:   n.NumCPU,
+				MemBytes: n.MemBytes,
 				Zone:     n.Zone,
 				EnvKeys:  n.EnvKeys,
 			},

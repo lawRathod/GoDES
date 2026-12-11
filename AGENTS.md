@@ -170,9 +170,11 @@ backwards: fix a violation rather than listing it.
   Budget-aborted, transcript and sweep-driver rows are counted as their own classes.
 - `go tool godes calibrate` measures the CPU ledger's rates on this machine (syscall, byte and message
   timed outside a bubble; dispatch fitted to an etcd seed-1 run's real bubble CPU) and prints the
-  four constants to commit in `internal/seam/cpu.go`. A run overrides them with the runner-owned
-  pins `-pin cpu.dispatch_ps=N` (also `cpu.syscall_ps`, `cpu.byte_ps`, `cpu.message_ps`), which a
-  bench's world never sees.
+  four constants to commit in `internal/seam/cpu.go`. The `cpu-calibration` workflow runs it five
+  times on a GitHub ubuntu runner (weekly and on demand) and reports the median per class as the job
+  summary, so the committed rates say which runner they came from. A run overrides them with the
+  runner-owned pins `-pin cpu.dispatch_ps=N` (also `cpu.syscall_ps`, `cpu.byte_ps`,
+  `cpu.message_ps`), which a bench's world never sees.
 
 ## Reading output
 
@@ -195,10 +197,19 @@ backwards: fix a violation rather than listing it.
   `-strict` only judges the unvirtualised list; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
   returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
-  bubble's path calls under no mount (they reached the host). `proc_denied` counts, by
-  normalized suffix, the `/proc/self` reads the synthetic view refused with ENOENT (for example
-  `self/exe` or `self/maps`). Reads, including bbolt's mmap reads, go to the kernel object and are
-  neither charged nor faulted.
+  bubble's path calls under no mount (they reached the host). `proc_denied` counts, by normalized
+  path below `/proc`, the reads the synthetic view refused with ENOENT: `self/maps` and other
+  unknown self entries, `pid/fd/<n>` for another simulated pid, and top-level paths such as
+  `sys/kernel/hostname` or `net/tcp`. `/proc/self`, `/proc/<the node's pid>`, `/proc/cpuinfo` and
+  `/proc/meminfo` are synthesized; every other path under `/proc` is denied. Reads, including
+  bbolt's mmap reads, go to the kernel object and are neither charged nor faulted.
+- `/proc/cpuinfo` has one `processor` block per the node's declared `NumCPU` (default 4), and
+  `/proc/meminfo`'s `MemTotal` is the node's declared `NodeOptions.MemBytes` (default 4 GiB;
+  `mem_bytes` in the record's node identity). `os.Executable`, `os.Readlink("/proc/self/exe")` and
+  a stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
+  `/usr/local/bin/<node>` for a named node (a name outside `[A-Za-z0-9._-]` is sanitized, and a
+  name that had to change gets `-<index>` appended). The virtual executable stats as an empty
+  regular 0555 file.
 - `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`pct`), `k` for
   pct, the node `classes` for priority, the P count and async preemption the runtime used, and
   whether the seam had to override the host to get them.

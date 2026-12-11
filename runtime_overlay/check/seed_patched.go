@@ -128,7 +128,7 @@ func dstNodeGet() uint32
 // package os, os/user, time and runtime.NumCPU.
 //
 //go:linkname dstNodeIdentitySet runtime.dstNodeIdentitySet
-func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, zoneOffset int32)
+func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, mem int64, zoneOffset int32)
 
 //go:linkname dstDelayTotalN runtime.dstDelayTotalN
 func dstDelayTotalN() uint64
