@@ -62,3 +62,38 @@ func TestParseDetSeeds(t *testing.T) {
 		}
 	}
 }
+
+// TestCompareDetTimelines covers the three outcomes the timeline comparison
+// must separate: equal bytes, different bytes, and a finished run that left no
+// file at all.
+func TestCompareDetTimelines(t *testing.T) {
+	same := [][]detRecord{
+		{{Key: "quiet", Timeline: "aa", Outcome: "ran"}},
+		{{Key: "quiet", Timeline: "aa", Outcome: "ran"}},
+		{{Key: "quiet", Timeline: "aa", Outcome: "ran"}},
+	}
+	if err := compareDetTimelines(same, io.Discard); err != nil {
+		t.Fatalf("identical timelines: %v", err)
+	}
+	moved := [][]detRecord{
+		{{Key: "quiet", Timeline: "aa", Outcome: "ran"}},
+		{{Key: "quiet", Timeline: "bb", Outcome: "ran"}},
+	}
+	if err := compareDetTimelines(moved, io.Discard); err == nil {
+		t.Fatal("compareDetTimelines accepted different bytes")
+	}
+	missing := [][]detRecord{
+		{{Key: "quiet", Timeline: "aa", Outcome: "ran"}},
+		{{Key: "quiet", Timeline: "absent", Outcome: "ran"}},
+	}
+	if err := compareDetTimelines(missing, io.Discard); err == nil {
+		t.Fatal("compareDetTimelines accepted a finished run with no timeline")
+	}
+	old := [][]detRecord{
+		{{Key: "aborted", Timeline: "absent", Outcome: "budget-aborted"}},
+		{{Key: "aborted", Timeline: "absent", Outcome: "budget-aborted"}},
+	}
+	if err := compareDetTimelines(old, io.Discard); err != nil {
+		t.Fatalf("rows without a timeline but not claiming a finished run: %v", err)
+	}
+}

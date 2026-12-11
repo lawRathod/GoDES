@@ -3,6 +3,8 @@ package runner
 import (
 	"bytes"
 	"encoding/json"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -144,5 +146,33 @@ func mustLine(t *testing.T, line string, v any) {
 	t.Helper()
 	if err := json.Unmarshal([]byte(line), v); err != nil {
 		t.Fatalf("decoding %q: %v", line, err)
+	}
+}
+
+// TestEmitRowWritesTimelineBesideTheRecord is the sink contract: a row with a
+// timeline gets both files in the same run directory, and a row without one
+// (a failure row written before the evidence exists) writes only record.json.
+func TestEmitRowWritesTimelineBesideTheRecord(t *testing.T) {
+	dir := t.TempDir()
+	row := Record{
+		Bench: "x", Seed: 1, Arm: "quiet", Profile: "quiet", Outcome: "ran",
+		RunDir: dir, Checks: []CheckRecord{{Name: "ok", State: "PASS"}},
+		timeline: []byte("{\"type\":\"meta\"}\n"),
+	}
+	if err := emitRow(row); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"record.json", TimelineFileName} {
+		if _, err := os.Stat(filepath.Join(dir, name)); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	bare := Record{Bench: "x", Seed: 1, Arm: "quiet", Profile: "quiet", Outcome: "ran", RunDir: t.TempDir(),
+		Checks: []CheckRecord{{Name: "ok", State: "PASS"}}}
+	if err := emitRow(bare); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(bare.RunDir, TimelineFileName)); !os.IsNotExist(err) {
+		t.Errorf("a row without a timeline wrote one: %v", err)
 	}
 }

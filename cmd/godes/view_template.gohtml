@@ -82,6 +82,7 @@
   .sw.fault { background: #f2c14e; }
   .sw.crash { background: #d1495b; }
   .sw.pause { background: #4f8cff; }
+  .sw.control { background: transparent; border-radius: 0; border-top: 2px dashed #6b7785; height: 0; }
   .sw.tick { background: #7b899b; width: 3px; }
   .sw.reset { background: #d1495b; width: 3px; }
   .readout {
@@ -204,7 +205,7 @@
     return e;
   };
   const txt = (parent, x, y, s, attrs) => {
-    const t = svgEl("text", Object.assign({x, y}, attrs || {}), parent);
+    const t = svgEl("text", Object.assign({x, y, "paint-order": "stroke", stroke: "#ffffff", "stroke-width": 2.6, "stroke-linejoin": "round"}, attrs || {}), parent);
     t.textContent = s;
     return t;
   };
@@ -298,7 +299,7 @@
 
   const stats = [
     [fmtMs(span), "virtual span"],
-    [String((tl.meta && tl.meta.nodes ? tl.meta.nodes.length : nodeNames.length) || 1), "lanes"],
+    [String((tl.meta && tl.meta.nodes ? tl.meta.nodes.length : nodeNames.length) || 1), "node lanes"],
     [String((tl.samples || []).length), "grid samples"],
     [String((rec.faults && rec.faults.fired) || 0), "faults fired"],
     [(pass + "/" + (pass + fail + na)), "checks passed"]
@@ -328,7 +329,7 @@
   addKey(legend, "fault", "fault window");
   addKey(legend, "crash", "crash / restart");
   addKey(legend, "pause", "pause");
-  if (ctl) addKey(legend, "cpu", "control (faint)");
+  if (ctl) addKey(legend, "control", "control (faint)");
 
   // ---- timeline layout ------------------------------------------------------------------------
   const samples = new Map();      // node -> [{sample}]
@@ -500,8 +501,8 @@
     if (r.kind === "cpu") {
       yAxisLabel(r, r.node, "CPU busy · ms / 100 ms");
       const sc = yScale(r, cpuMax.get(r.node));
-      const ctlPts = (ctlSamples.get(r.node) || []).map(s => ({at_ms: s.at_ms, v: s.cpu_busy_ms || 0}));
-      stepArea(r, ctlPts, sc, "rgba(120,136,154,.20)", "rgba(120,136,154,.55)", 0.55);
+      const ctlPts = (ctlSamples.get(r.node) || []).map(s => ({at_ms: s.at_ms + 50, v: s.cpu_busy_ms || 0}));
+      linePath(ctlPts, sc, "#6b7785", 1.3, "4 4", 0.9);
       const pts = (samples.get(r.node) || []).map(s => ({at_ms: s.at_ms, v: s.cpu_busy_ms || 0}));
       stepArea(r, pts, sc, "rgba(47,111,237,.22)", "#2f6fed", 1);
       valueLabel(r, fmt(sc.hi) + " ms");
@@ -510,7 +511,7 @@
       yAxisLabel(r, r.node, "network · " + metric + " / 100 ms");
       const sc = yScale(r, netMax.get(r.node));
       const ctlPts = (ctlSamples.get(r.node) || []).map(s => ({at_ms: s.at_ms, v: metric === "messages" ? (s.messages || 0) : (s.bytes || 0)}));
-      linePath(ctlPts, sc, "#8b98a8", 1.1, "3 3", 0.7);
+      linePath(ctlPts, sc, "#6b7785", 1.2, "4 4", 0.85);
       const pts = (samples.get(r.node) || []).map(s => ({at_ms: s.at_ms + 50, v: metric === "messages" ? (s.messages || 0) : (s.bytes || 0)}));
       linePath(pts, sc, "#0f9d76", 1.6);
       if (pts.length <= 40) for (const p of pts) if (p.v) svgEl("circle", {cx: x(p.at_ms), cy: sc.y(p.v), r: 1.9, fill: "#0f9d76"}, plot);
@@ -522,8 +523,14 @@
       }
       // dials and resets are ticks on the row's baseline
       for (const s of samples.get(r.node) || []) {
-        if (s.dials) svgEl("line", {x1: x(s.at_ms + 50), x2: x(s.at_ms + 50), y1: r.y + r.h - 6, y2: r.y + r.h - 11, stroke: "#7b899b", "stroke-width": 1.4}, plot);
-        if (s.resets) svgEl("line", {x1: x(s.at_ms + 50), x2: x(s.at_ms + 50), y1: r.y + r.h - 6, y2: r.y + r.h - 14, stroke: "#d1495b", "stroke-width": 1.7}, plot);
+        if (s.dials) {
+          const d = svgEl("circle", {cx: x(s.at_ms + 50), cy: r.y + r.h - 8, r: 2, fill: "#7b899b"}, plot);
+          d.appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.dials} dial(s)`;
+        }
+        if (s.resets) {
+          const rr = svgEl("rect", {x: x(s.at_ms + 50) - 2, y: r.y + r.h - 14, width: 4, height: 6, fill: "#d1495b", rx: 1}, plot);
+          rr.appendChild(svgEl("title", null)).textContent = `${fmtMs(s.at_ms)} · ${s.resets} reset(s)`;
+        }
       }
       valueLabel(r, fmt(sc.hi) + " " + (metric === "messages" ? "msg" : "B"));
     } else if (r.kind === "fsync") {
@@ -564,8 +571,9 @@
       if (hi < 0 && hi > lo * 0.4) hi = 0;
     }
     const sc = {y: (v) => r.y + r.h - 6 - (clamp(v, lo, hi) - lo) / (hi - lo) * (r.h - 12)};
-    const ptsText = (s.points || []).length ? " · " + (s.points || []).length + " pts · " + fmtMs((s.points || [])[0].at_ms) + "–" + fmtMs((s.points || [])[(s.points || []).length - 1].at_ms) : "";
-    yAxisLabel(r, s.name, (s.unit || "value") + ptsText + (ctlS ? " · control dashed" : ""));
+    const ptsList = s.points || [];
+    const ptsText = ptsList.length ? " · " + ptsList.length + " pts · " + fmtMs(ptsList[0].at_ms) + "–" + fmtMs(ptsList[ptsList.length - 1].at_ms) : "";
+    yAxisLabel(r, s.name, (s.unit || "value") + ptsText + (ctlS ? " · ctl" : ""));
     if (lo < 0 && hi > 0) {
       const zy = sc.y(0);
       svgEl("line", {x1: x0, x2: x1, y1: zy, y2: zy, stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, plot);
@@ -586,7 +594,7 @@
     flush();
     if (pts.length <= 2) for (const p of pts) svgEl("circle", {cx: x(p.at_ms), cy: sc.y(p.v), r: 2.2, fill: color}, plot);
     const dataMax = pts.length ? Math.max(...pts.map(p => p.v)) : hi;
-    valueLabel(r, fmt(dataMax) + (s.unit ? " " + s.unit : ""));
+    valueLabel(r, fmt(dataMax) + (s.unit ? " (" + s.unit + ")" : ""));
   }
 
   // event markers on the top band
@@ -595,11 +603,13 @@
     const cls = classify(e.name || e.kind).cls;
     const color = classColor[e.kind] || classColor[cls] || "#8a93a1";
     const px = x(e.at_ms), py = eventRow.y + eventRow.h / 2;
+    let mark;
     if (e.kind === "crash" || e.kind === "pause") {
-      svgEl("path", {d: `M${px},${py - 6} L${px + 6},${py} L${px},${py + 6} L${px - 6},${py} Z`, fill: color}, plot);
+      mark = svgEl("path", {d: `M${px},${py - 6} L${px + 6},${py} L${px},${py + 6} L${px - 6},${py} Z`, fill: color}, plot);
     } else {
-      svgEl("circle", {cx: px, cy: py, r: 3, fill: color}, plot);
+      mark = svgEl("circle", {cx: px, cy: py, r: 3, fill: color}, plot);
     }
+    mark.appendChild(svgEl("title", null)).textContent = `${fmtMs(e.at_ms)} · ${e.kind}${e.name ? " · " + e.name : ""}`;
   }
 
   // phase names under the event band, when they fit
@@ -701,7 +711,7 @@
   const sOffer = (rec.series || []).find(s => s.name === "offered");
   const sGood = (rec.series || []).find(s => s.name === "goodput");
   const drawPhase = () => {
-    if (!sOffer || !sGood || (sOffer.points || []).length < 2 || (sGood.points || []).length < 2) return;
+    if (!sOffer || !sGood || (sOffer.points || []).length < 1 || (sGood.points || []).length < 1) return;
     const gMap = pointMap(sGood);
     const interp = (pts, t) => {
       if (!pts.length) return null;
@@ -714,13 +724,19 @@
       }
       return pts[pts.length - 1].v;
     };
-    const pairs = (sOffer.points || []).map(p => ({t: p.at_ms, x: p.v, y: interp(sGood.points || [], p.at_ms)})).filter(p => p.y !== null);
-    if (pairs.length < 2) return;
+    const offered = (sOffer.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+    const goodput = (sGood.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+    const pairs = offered.map(p => ({t: p.at_ms, x: p.v, y: interp(goodput, p.at_ms)})).filter(p => p.y !== null);
+    if (pairs.length < 1) return;
     let ctlPairs = [];
     if (ctl && ctl.record) {
       const co = (ctl.record.series || []).find(s => s.name === "offered");
       const cg = (ctl.record.series || []).find(s => s.name === "goodput");
-      if (co && cg) ctlPairs = (co.points || []).map(p => ({t: p.at_ms, x: p.v, y: interp(cg.points || [], p.at_ms)})).filter(p => p.y !== null);
+      if (co && cg) {
+        const coPts = (co.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+        const cgPts = (cg.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
+        ctlPairs = coPts.map(p => ({t: p.at_ms, x: p.v, y: interp(cgPts, p.at_ms)})).filter(p => p.y !== null);
+      }
     }
     $("phase-card").hidden = false;
     const all = pairs.concat(ctlPairs);

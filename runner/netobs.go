@@ -122,11 +122,10 @@ func (o *netObserver) bucket() int {
 // OnWrite implements fake.TransportObserver.
 func (o *netObserver) OnWrite(w fake.WriteObs) {
 	b := o.bucket()
-	node := rtseam.NodeName()
 	o.mu.Lock()
 	l := o.linkFor(w.Conn, w.Peer)
 	if l.node == "" {
-		l.node = node
+		l.node = rtseam.NodeName()
 	}
 	l.messages++
 	l.bytes += int64(w.Len)

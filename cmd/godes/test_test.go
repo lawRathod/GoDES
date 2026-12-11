@@ -31,6 +31,11 @@ func TestParseTestArgs(t *testing.T) {
 			want: testOptions{seed: "4", faults: "degraded", tags: []string{"netgo", "dstseam"}, args: []string{"-count=2", "."}},
 		},
 		{
+			name: "record sink",
+			args: []string{".", "-record", "out/run", "-seed", "1"},
+			want: testOptions{seed: "1", record: "out/run", args: []string{"."}},
+		},
+		{
 			name: "help",
 			args: []string{"-h"},
 			want: testOptions{help: true},
@@ -74,7 +79,7 @@ func TestParseTestArgs(t *testing.T) {
 				t.Fatalf("parseTestArgs(%q): %v", tt.args, err)
 			}
 			if got.seed != tt.want.seed || got.faults != tt.want.faults || got.sched != tt.want.sched ||
-				got.budget != tt.want.budget || got.help != tt.want.help {
+				got.budget != tt.want.budget || got.record != tt.want.record || got.help != tt.want.help {
 				t.Errorf("options = %+v, want %+v", got, tt.want)
 			}
 			if strings.Join(got.tags, ",") != strings.Join(tt.want.tags, ",") {
