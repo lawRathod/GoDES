@@ -91,10 +91,11 @@ backwards: fix a violation rather than listing it.
 - `godes.Run` makes one subtest per seed, and each seed runs in a fresh re-exec of the test binary
   with `DSTSEED` set. The runtime's pointer identities, map hash key and goroutine stamps are
   process-wide, so seed 2 cannot reproduce in a process that already ran seed 1. A failing seed
-  prints `go tool godes test . -run '^TestX$/^seed=N$' -seed N`, which reruns exactly that world.
-  A stock `go test` fails closed in `godes.Run` with the seam message. A seed is one process and
-  one bubble: a fault declaration does not add a no-fault control arm, because a user's test may
-  hold package-level state (context's closed channel is one) that adopts the first bubble.
+  keeps its record and prints `go tool godes replay <record.json>`, which reruns that world and
+  verifies the fingerprint and trace hash. A stock `go test` fails closed in `godes.Run` with the
+  seam message. A seed is one process and one bubble: a fault declaration does not add a no-fault
+  control arm, because a user's test may hold package-level state (context's closed channel is one)
+  that adopts the first bubble.
 - `make check-conformance` runs `internal/conformance` twice: a plain `go test` (the `!dstseam`
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the
@@ -105,11 +106,20 @@ backwards: fix a violation rather than listing it.
   `go test` compiles no bench and still prints `ok`. `godes bench` adds the tags and the overlay.
 - `-record` is a root directory. Records land at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json`;
   `<exp>` defaults to the fault profile. Every record has `timeline.ndjson` beside it (below).
+  Each row's `inputs` block states the seed, the resolved fault schedule and windows, the pins'
+  values, the scheduler, the node declarations, the command and package, and the trace digest;
+  `trace.events` beside it keeps the verbatim prefix that names the first divergent event. The
+  top-level `commit`, `dirty`, `toolchain`, `overlay` and `xsys` fields are the build identity a
+  replay refuses on.
 - `go tool godes view <record.json|run dir> [-control <record.json>] [-o out.html]` writes one
   self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
   armed one, a scrubbing cursor and playback. A phase portrait appears when the record has series
   named `offered` and `goodput`.
+- `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
+  `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
+  digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
+  first divergent event's index, kind, goroutine and site.
 - Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
   fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
   [--full]` vets or compiles the bench modules.
@@ -220,9 +230,10 @@ backwards: fix a violation rather than listing it.
   step moves wall only, as `settimeofday` does on a real host. A drift window's accumulated offset
   persists after it closes. `record.json`'s `clocks` states each node's offset, steps and drift (and
   the monotonic rule) when at least one clock fault targets a node.
-- Compare runs by `fingerprint` in `record.json`, not by trace output. A byte-identical trace is not claimed.
-  `SEAMTRACE events=N hash=N` is printed for a failed run too, from the bubble's defer, so a failing
-  seed's printed rerun line can be checked against the same hash.
+- Compare runs by `fingerprint` in `record.json`, and by `inputs.trace` when a record must be
+  reproducible; a byte-identical trace is not claimed. `SEAMTRACE events=N hash=N` is printed for a
+  failed run too, from the bubble's defer, and the record's trace digest is taken at that same
+  point, so the two agree.
 - A finding cell can exit non-zero by design (for example the etcd quota cell and the Temporal armed cell).
 
 ## Checks before a change
@@ -235,10 +246,12 @@ backwards: fix a violation rather than listing it.
 - `go test ./cmd/godes -run '^TestGodesTestSampleModule$'` (part of `make all`) builds an external
   module in a temp dir with its own `go.mod`, no x/sys replace, runs 3 seeds through `godes test`,
   checks each seed's trace across 3 processes, byte-identical `go.mod`/`go.sum`, the stock-build
-  refusal, and that a failing seed's rerun command reproduces its trace hash. Add to it when the
-  user surface grows; do not replace it with an in-repo test.
-- `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
-  `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
+  refusal, that a failing seed replays from its record, and that a perturbed rerun names the first
+  divergent event. Add to it when the user surface grows; do not replace it with an in-repo test.
+- `make check-record-goldens` checks the record table and replays every cell's nominal record, so a
+  digest that still agrees while the row stopped being replayable fails. The probe digests run in
+  the overlay workflow; `make goldens` is the deliberate way to change either table, and the diff
+  must be reviewed.
 - `make check-conformance` runs the host half with a plain `go test` and the simulated half through
   `go tool godes test`, on the same cases. CI runs it on both supported toolchains.
 - `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds
