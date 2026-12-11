@@ -5,6 +5,7 @@ import (
 	"io"
 	"math"
 	"net"
+	"os"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -18,6 +19,7 @@ type deadlineError struct{}
 func (deadlineError) Error() string   { return "fake: i/o deadline exceeded" }
 func (deadlineError) Timeout() bool   { return true }
 func (deadlineError) Temporary() bool { return false }
+func (deadlineError) Unwrap() error   { return os.ErrDeadlineExceeded }
 
 // ErrDeadlineExceeded is returned when a deadline is exceeded.
 var ErrDeadlineExceeded error = deadlineError{}
@@ -52,6 +54,10 @@ type FakeConn struct {
 	latency       time.Duration
 	policy        NetworkPolicy // nil means direct delivery (no fault injection)
 	closed        bool
+	// selfClosed marks the endpoint whose owner called Close. Reads and writes
+	// on it report net.ErrClosed, as a closed socket does; the peer still sees
+	// the buffered bytes and then EOF.
+	selfClosed bool
 
 	readDeadline  time.Time // zero = no read deadline
 	writeDeadline time.Time // zero = no write deadline
@@ -183,6 +189,10 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 			continue
 		}
 		if c.readBuf.Len() > 0 {
+			if c.selfClosed {
+				c.mu.Unlock()
+				return 0, net.ErrClosed
+			}
 			n, err := c.readBuf.Read(b)
 			arrivals := c.arrivals
 			c.arrivals = 0
@@ -192,6 +202,10 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 			// We consumed bytes the peer had accepted: let its writer proceed (backpressure release).
 			c.signalPeerWritable()
 			return n, err
+		}
+		if c.selfClosed {
+			c.mu.Unlock()
+			return 0, net.ErrClosed
 		}
 		if c.closed {
 			c.mu.Unlock()
@@ -212,6 +226,10 @@ func (c *FakeConn) Write(b []byte) (int, error) {
 	c.mu.Lock()
 	c.writeSeq++
 	seq := c.writeSeq
+	if c.selfClosed {
+		c.mu.Unlock()
+		return 0, net.ErrClosed
+	}
 	if c.reset {
 		c.mu.Unlock()
 		return 0, resetError("write")
@@ -536,13 +554,17 @@ func (c *FakeConn) stopPump() {
 }
 
 func (c *FakeConn) Close() error {
-
 	c.mu.Lock()
-	if c.closed {
+	if c.selfClosed {
 		c.mu.Unlock()
 		return nil
 	}
+	// The peer's FIN may have arrived first. The local close is still real:
+	// reads and writes from now on see net.ErrClosed, but there is no second
+	// FIN to send.
+	peerAlreadyClosed := c.closed
 	c.closed = true
+	c.selfClosed = true
 	c.signalWakeup() // unblock our own blocked readers
 	c.mu.Unlock()
 	// Unblock a writer parked on THIS conn for buffer space: its wakeup source is its peer's reader, and
@@ -551,22 +573,66 @@ func (c *FakeConn) Close() error {
 	case c.writeCh <- struct{}{}:
 	default:
 	}
-
-	// Notify peer: mark it closed and wake any blocked reader, and wake the peer's writer (a writer parked
-	// for buffer space must observe the close rather than wait for a reader that will never come).
-	c.signalPeerWritable()
-	if c.peer != nil {
-		c.peer.mu.Lock()
-		c.peer.closed = true
-		c.peer.signalWakeup()
-		c.peer.mu.Unlock()
-		// Both pumps end here: a closed conn takes no more deliveries, and a parked pump left behind
-		// would keep a synctest bubble from draining.
-		c.peer.stopPump()
+	if peerAlreadyClosed {
+		return nil
 	}
-	c.stopPump()
 
+	// Notify the peer behind every write already accepted: a socket's close
+	// sends its buffered bytes and then the FIN. The FIN also wakes the peer's
+	// blocked reader and writer.
+	c.signalPeerWritable()
+	c.deliverFIN()
 	return nil
+}
+
+// deliverFIN queues the peer's FIN behind this connection's already-accepted
+// writes, so an orderly close sends its data before EOF. It runs on the
+// delivery pump; when nothing was ever queued there is no pump, and the FIN is
+// delivered inline.
+func (c *FakeConn) deliverFIN() {
+	c.deliverMu.Lock()
+	if c.pumpStopped {
+		c.deliverMu.Unlock()
+		c.finishPeer()
+		return
+	}
+	c.deliverQueue = append(c.deliverQueue, func() {
+		c.finishPeer()
+		c.stopPump()
+	})
+	c.ensurePumpLocked()
+	if c.pumpStarted {
+		select {
+		case c.pumpWake <- struct{}{}:
+		default:
+		}
+	} else {
+		c.pumpStarted = true
+		pumpSpawns.Add(1)
+		go c.bubbleDeliverLoop()
+	}
+	c.deliverMu.Unlock()
+}
+
+// finishPeer marks the peer's read side closed and ends both delivery pumps, as
+// the old Close did immediately. It runs after the queued data, on the pump.
+func (c *FakeConn) finishPeer() {
+	if c.peer == nil {
+		return
+	}
+	c.peer.mu.Lock()
+	c.peer.closed = true
+	c.peer.signalWakeup()
+	c.peer.mu.Unlock()
+	// A writer parked on the peer's side must observe the close and stop
+	// waiting for a reader that is gone.
+	select {
+	case c.peer.writeCh <- struct{}{}:
+	default:
+	}
+	// Both pumps end here: a closed conn takes no more deliveries, and a parked pump left behind
+	// would keep a synctest bubble from draining.
+	c.peer.stopPump()
 }
 
 // markSilenced makes this endpoint behave as though its peer's host vanished:
@@ -722,6 +788,9 @@ func (c *FakeConn) waitWritable() error {
 		if c.sendWindow() > 0 {
 			return nil
 		}
+		if c.selfClosedState() {
+			return net.ErrClosed // our own Close woke us: the socket is gone
+		}
 		if c.closedEither() {
 			return io.EOF // a socket write to a dead peer fails; it does not wait for a reader that is gone
 		}
@@ -751,6 +820,13 @@ func (c *FakeConn) closedState() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.closed
+}
+
+// selfClosedState reports whether the endpoint's owner closed it.
+func (c *FakeConn) selfClosedState() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.selfClosed
 }
 
 // closedEither reports whether this conn or its peer has closed.
@@ -839,6 +915,11 @@ func (c *FakeConn) armReset() {
 		}
 	})
 }
+
+// Reset makes both ends of the connection report ECONNRESET on reads and
+// writes and wakes anything parked on either end, as a TCP RST does. The
+// endpoints still have to be closed by their owners.
+func (c *FakeConn) Reset() { c.resetPair() }
 
 // resetPair marks both ends reset and wakes their blocked readers and writers.
 // It is idempotent, so the two endpoints' timers may both fire.

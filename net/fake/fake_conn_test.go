@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
 	"runtime"
 	"slices"
 	"sync"
@@ -88,8 +89,8 @@ func TestFakeConnCloseUnblocksWrite(t *testing.T) {
 		t.Fatalf("Close error: %v", err)
 	}
 	_, err := client.Write([]byte("x"))
-	if err != io.EOF {
-		t.Fatalf("expected io.EOF on write to closed conn, got %v", err)
+	if !errors.Is(err, net.ErrClosed) {
+		t.Fatalf("expected net.ErrClosed on write to a locally closed conn, got %v", err)
 	}
 }
 
@@ -131,6 +132,9 @@ func TestFakeConnReadDeadlineExceeded(t *testing.T) {
 	}
 	if !errors.Is(err, ErrDeadlineExceeded) {
 		t.Fatalf("expected ErrDeadlineExceeded, got %v", err)
+	}
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		t.Fatalf("a deadline error must unwrap to os.ErrDeadlineExceeded, got %v", err)
 	}
 }
 
@@ -330,19 +334,20 @@ func TestFakeConnReadDeadlineResetAfterFire(t *testing.T) {
 	}
 }
 
-// TestFakeConnCloseUnblocksOwnBlockedRead verifies that Close on a conn wakes a Read blocked on the same conn, causing it to return io.EOF.
+// TestFakeConnCloseUnblocksOwnBlockedRead verifies that Close on the endpoint
+// the reader is blocked on reports net.ErrClosed, as a closed socket does.
 func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 	prev := runtime.GOMAXPROCS(1)
 	defer runtime.GOMAXPROCS(prev)
 	client, server := NewFakeConnPair("c:1", "s:1", 0)
-	_ = server // not needed; we test self-close on client
+	_ = server // not needed; the client closes the conn the reader is on
 
 	done := make(chan struct{})
 	go func() {
 		buf := make([]byte, 10)
 		_, err := client.Read(buf)
-		if err != io.EOF {
-			t.Errorf("want io.EOF, got %v", err)
+		if !errors.Is(err, net.ErrClosed) {
+			t.Errorf("want net.ErrClosed, got %v", err)
 		}
 		close(done)
 	}()
@@ -351,6 +356,27 @@ func TestFakeConnCloseUnblocksOwnBlockedRead(t *testing.T) {
 	client.Close()    // close the same conn the reader is blocked on
 
 	<-done
+}
+
+// TestFakeConnCloseSendsBufferedBytesBeforeEOF verifies the orderly-close
+// contract: bytes accepted before Close reach the peer, and only then does its
+// read report EOF. A close that dropped them would lose the last response a
+// server writes before returning.
+func TestFakeConnCloseSendsBufferedBytesBeforeEOF(t *testing.T) {
+	client, server := NewFakeConnPair("c:1", "s:1", 0)
+	if _, err := client.Write([]byte("bye")); err != nil {
+		t.Fatalf("Write: %v", err)
+	}
+	if err := client.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	data, err := io.ReadAll(server)
+	if err != nil {
+		t.Fatalf("ReadAll: %v", err)
+	}
+	if string(data) != "bye" {
+		t.Fatalf("read %q before EOF, want bye", data)
+	}
 }
 
 // TestFakeConnCloseUnblocksBlockedRead verifies that Close on one end
