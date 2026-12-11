@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
@@ -268,7 +269,9 @@ func (r *Registry) dial(ctx context.Context, _, address string) (net.Conn, error
 	if !live {
 		// Refused, like the kernel would refuse it -- and critically NOT the
 		// fallback path, which for a simulated host is a real socket attempt.
-		return nil, fmt.Errorf("seam: no simulated endpoint listening at %s", address), true
+		// The syscall error is what a target matches on; the message names the
+		// simulated endpoint, which the kernel error cannot.
+		return nil, fmt.Errorf("seam: no simulated endpoint listening at %s: %w", address, syscall.ECONNREFUSED), true
 	}
 	c, err := r.dialer.DialContext(ctx, address)
 	return c, err, true

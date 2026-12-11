@@ -1,10 +1,12 @@
 package seam
 
 import (
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"strings"
+	"syscall"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -87,6 +89,8 @@ func TestAddrSpaceEphemeralAllocation(t *testing.T) {
 			t.Fatal("dial to an unlistened simulated port succeeded")
 		} else if !strings.Contains(err.Error(), "no simulated endpoint") {
 			t.Fatalf("refusal was %q: the seam did not produce it", err)
+		} else if !errors.Is(err, syscall.ECONNREFUSED) {
+			t.Fatalf("refusal %q does not carry ECONNREFUSED, as a kernel refusal does", err)
 		}
 	})
 
