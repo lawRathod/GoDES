@@ -207,10 +207,10 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 				// and print the evidence here, while this run's counters are
 				// still its own.
 				if t.Failed() {
+					printSeamEvidence()
 					if o.OnFail != nil {
 						o.OnFail()
 					}
-					printSeamEvidence()
 				}
 				return
 			}

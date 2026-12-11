@@ -239,6 +239,9 @@ func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (repla
 		return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun did not finish within %s", timeout)}
 	}
 	end, endPath, findErr := findRerunRecord(dir, rec)
+	if findErr == nil {
+		fmt.Fprintf(stdout, "replay: rerun record: %s\n", endPath)
+	}
 	if findErr != nil {
 		if runErr != nil {
 			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun produced no record for arm %s (exit: %v):\n%s", rec.Arm, runErr, tailLines(out.String(), 12))}
