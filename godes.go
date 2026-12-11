@@ -192,7 +192,7 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 						if os.Getenv(childMarker) != "" {
 							// The parent process owns the user-facing line;
 							// this process's output is only its log.
-							fmt.Fprintf(os.Stdout, "%s %s\n", replayRecordMarker, path)
+							_, _ = fmt.Fprintf(os.Stdout, "%s %s\n", replayRecordMarker, path)
 							return
 						}
 					}
