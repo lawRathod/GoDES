@@ -74,7 +74,7 @@ check-overlay-race: overlay
 # One recipe at a time: omit it, build, run the contracts, require a declared
 # failure, a build failure, or an allowlist entry. Writes mutation-matrix.md.
 # The gate defaults to min(6, CPU) parallel builds; a small orb can saturate
-# and hit a recipe's 600s build timeout, so MUTATION_JOBS=3 is the safe local
+# and hit a recipe's 600s build timeout, so MUTATION_JOBS=2 is the safe local
 # setting. CI keeps the default.
 MUTATION_JOBS ?=
 .PHONY: mutation-gate
