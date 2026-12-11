@@ -23,6 +23,7 @@ func ScheduleFaults(s *faults.Schedule, now func() time.Duration) (Faults, error
 // The mechanisms are the three disk shapes the generic fault planes cannot express:
 //
 //   - drop on fsync (key "fsync") loses a file's sync: the call returns nil and commits nothing;
+//   - fail on fsync (key "fsync") makes a file's sync return EIO and commit nothing;
 //   - drop on syncdir (key "syncdir") loses a directory's entry changes the same way;
 //   - torn on write (key "write") applies the first half of the write (integer division) and
 //     still reports the whole write as written;
@@ -56,6 +57,10 @@ func ScheduleFaultsFor(s *faults.Schedule, node string, now func() time.Duration
 	return Faults{
 		LoseSync: func(string) bool {
 			_, ok := view.HitKindFrom(now(), "fsync", faults.Drop, node, "")
+			return ok
+		},
+		FailSync: func(string) bool {
+			_, ok := view.HitKindFrom(now(), "fsync", faults.Fail, node, "")
 			return ok
 		},
 		LoseDirSync: func(string) bool {
@@ -108,11 +113,15 @@ func diskMechanism(f faults.Fault) error {
 		if f.Key == "" || f.Key == "fsync" || f.Key == "syncdir" {
 			return nil
 		}
+	case faults.Fail:
+		if f.Key == "" || f.Key == "fsync" {
+			return nil
+		}
 	case faults.Torn, faults.NoSpace:
 		if f.Key == "" || f.Key == "write" {
 			return nil
 		}
 	}
 	return fmt.Errorf("vfs: %s at %s (key %q) is not a disk mechanism: disk faults are drop on "+
-		"fsync or syncdir, torn on write, and enospc on write", f.Kind, f.Site, f.Key)
+		"fsync or syncdir, fail on fsync, torn on write, and enospc on write", f.Kind, f.Site, f.Key)
 }

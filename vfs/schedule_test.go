@@ -91,11 +91,37 @@ func TestScheduleFaultsNoSpace(t *testing.T) {
 	}
 }
 
+// TestScheduleFaultsFailSync: one fsync returns EIO and commits nothing; the
+// next one commits the backlog.
+func TestScheduleFaultsFailSync(t *testing.T) {
+	d, m := newMount(t, "n1")
+	f := durableFile(t, m, "f", "old")
+	s := diskSchedule(t, faults.Fault{Site: faults.SiteDisk, Kind: faults.Fail, Key: "fsync", Rate: 1000, Count: 1})
+	fa, err := ScheduleFaults(s, nil)
+	must(t, err)
+	m.SetFaults(fa)
+	writeAt(t, f, "new", 0)
+	if err := f.Sync(); !errors.Is(err, syscall.EIO) {
+		t.Fatalf("fsync under a fail fault = %v, want EIO", err)
+	}
+	expect(t, crashRestart(t, d, m, "f"), "old")
+
+	f = durableFile(t, m, "g", "old")
+	writeAt(t, f, "new", 0)
+	must(t, f.Sync())
+	expect(t, crashRestart(t, d, m, "g"), "new")
+	cov := s.Coverage()
+	if len(cov) != 1 || !cov[0].Reached || cov[0].Fired != 1 {
+		t.Fatalf("coverage after a failed fsync: %+v, want reached with one firing", cov)
+	}
+}
+
 // TestScheduleFaultsRefusesUnknownMechanism: a fault the disk cannot realise fails loudly at
 // installation, rather than being armed and inert.
 func TestScheduleFaultsRefusesUnknownMechanism(t *testing.T) {
 	for _, f := range []faults.Fault{
 		{Site: faults.SiteDisk, Kind: faults.Fail, Key: "write", Rate: 1000},
+		{Site: faults.SiteDisk, Kind: faults.Fail, Key: "syncdir", Rate: 1000},
 		{Site: faults.SiteDisk, Kind: faults.Drop, Key: "write", Rate: 1000},
 		{Site: faults.SiteDisk, Kind: faults.Torn, Key: "fsync", Rate: 1000},
 		{Site: faults.SiteDisk, Kind: faults.NoSpace, Key: "read", Rate: 1000},
@@ -104,7 +130,7 @@ func TestScheduleFaultsRefusesUnknownMechanism(t *testing.T) {
 			t.Errorf("%s at %s (key %q) was accepted", f.Kind, f.Site, f.Key)
 		}
 	}
-	if fa, err := ScheduleFaults(nil, nil); err != nil || fa.LoseSync != nil || fa.Tear != nil || fa.NoSpace != nil {
+	if fa, err := ScheduleFaults(nil, nil); err != nil || fa.LoseSync != nil || fa.FailSync != nil || fa.Tear != nil || fa.NoSpace != nil {
 		t.Fatalf("nil schedule: %+v, %v; want no hooks", fa, err)
 	}
 }

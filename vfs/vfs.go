@@ -91,6 +91,9 @@ type Faults struct {
 	// LoseSync reports whether the sync of path (a file) is lost: the call returns nil and
 	// commits nothing.
 	LoseSync func(path string) bool
+	// FailSync reports whether the sync of path (a file) fails with EIO. Unlike LostSync the
+	// caller sees the failure; nothing is committed.
+	FailSync func(path string) bool
 	// LoseDirSync is LoseSync for a directory sync: the call returns nil and commits none of
 	// the directory's entries.
 	LoseDirSync func(path string) bool
@@ -635,6 +638,9 @@ func (m *Mount) Sync(name string) error {
 func (m *Mount) syncInode(n *inode, p string) error {
 	if m.frozen.Load() {
 		return nil // the crash instant is already frozen: success, no commit
+	}
+	if m.faults.FailSync != nil && m.faults.FailSync(p) {
+		return &fs.PathError{Op: "sync", Path: p, Err: syscall.EIO}
 	}
 	if m.faults.LoseSync != nil && m.faults.LoseSync(p) {
 		return nil
