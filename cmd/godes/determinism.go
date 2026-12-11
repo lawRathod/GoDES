@@ -45,7 +45,7 @@ type detRecord struct {
 
 type detEvent struct {
 	Events int
-	Hash   int
+	Hash   uint64
 }
 
 var seamTraceRE = regexp.MustCompile(`^SEAMTRACE events=(\d+) hash=(\d+)`)
@@ -338,7 +338,7 @@ func parseSeamTrace(text string) []detEvent {
 			continue
 		}
 		events, _ := strconv.Atoi(m[1])
-		hash, _ := strconv.Atoi(m[2])
+		hash, _ := strconv.ParseUint(m[2], 10, 64)
 		out = append(out, detEvent{Events: events, Hash: hash})
 	}
 	return out

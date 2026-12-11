@@ -1,6 +1,28 @@
 package main
 
-import "testing"
+import (
+	"fmt"
+	"io"
+	"testing"
+)
+
+// TestParseSeamTraceKeepsFullUint64 is the failing control for the trace
+// hash's width: SEAMTRACE prints a uint64, so a hash above MaxInt64 must
+// survive parsing and must still distinguish two runs.
+func TestParseSeamTraceKeepsFullUint64(t *testing.T) {
+	const high uint64 = 9861140298048889703 // > MaxInt64
+	got := parseSeamTrace(fmt.Sprintf("SEAMTRACE events=36526 hash=%d", high))
+	if len(got) != 1 || got[0].Events != 36526 || got[0].Hash != high {
+		t.Fatalf("parseSeamTrace = %+v, want events=36526 hash=%d", got, high)
+	}
+	runs := [][]detEvent{
+		{{Events: 36526, Hash: high}},
+		{{Events: 36526, Hash: high + 1}},
+	}
+	if err := compareDetEvents(runs, io.Discard); err == nil {
+		t.Fatal("compareDetEvents accepted two hashes that differ above bit 63")
+	}
+}
 
 func TestParseDetSeeds(t *testing.T) {
 	cases := []struct {
