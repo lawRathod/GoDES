@@ -95,8 +95,8 @@ func (ip *Interposer) procOp(node uint32, op uint32, suffix string, flag int, pe
 		if flag&(os.O_WRONLY|os.O_RDWR|os.O_CREATE|os.O_TRUNC|os.O_APPEND) != 0 {
 			return r, 0, 0, 0, 0, true, syscall.EACCES
 		}
-		switch {
-		case suffix == "" || suffix == "fd":
+		switch suffix {
+		case "", "fd":
 			fd, err := openProcContent(nil)
 			if err != nil {
 				return r, 0, 0, 0, 0, true, err
@@ -105,7 +105,7 @@ func (ip *Interposer) procOp(node uint32, op uint32, suffix string, flag int, pe
 				return r, 0, 0, 0, 0, true, err
 			}
 			return fd, 0, 0, 0, 0, true, nil
-		case suffix == "exe":
+		case "exe":
 			return ip.openExe(node, flag, perm)
 		}
 		if _, ok := procFDNumber(suffix); ok {
@@ -127,11 +127,11 @@ func (ip *Interposer) procOp(node uint32, op uint32, suffix string, flag int, pe
 		return fd, 0, 0, 0, 0, true, nil
 	}
 	// stat and lstat
-	switch {
-	case suffix == "" || suffix == "fd":
+	switch suffix {
+	case "", "fd":
 		info := procDirInfo(node, suffix)
 		return r, info.size, uint32(info.mode), info.mtime, info.ino, true, nil
-	case suffix == "exe":
+	case "exe":
 		if op == opLstat {
 			target := ip.exePath(node)
 			return r, int64(len(target)), uint32(fs.ModeSymlink | 0777), now(), procIno("exe:" + target), true, nil
