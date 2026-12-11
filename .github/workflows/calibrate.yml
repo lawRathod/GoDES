@@ -6,10 +6,6 @@ name: cpu-calibration
 # Several full runs are reduced to a median per class so one noisy runner does
 # not set the constants. Weekly and on demand; the artifact keeps every run.
 on:
-  # Temporary branch trigger so the first calibration can run before the
-  # workflow exists on main. Removed in the next commit.
-  push:
-    branches: [phase6e-leftover-leaks]
   workflow_dispatch:
   schedule:
     - cron: '41 4 * * 1'
