@@ -379,6 +379,28 @@ func TestFakeConnCloseSendsBufferedBytesBeforeEOF(t *testing.T) {
 	}
 }
 
+// TestFakeConnAbortDropsQueuedBytesAndReportsEOF pins the crash boundary: an
+// aborted endpoint keeps a dead-transport outcome (EOF, not net.ErrClosed) and
+// never delivers the bytes it had queued.
+func TestFakeConnAbortDropsQueuedBytesAndReportsEOF(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		client, server := NewFakeConnPair("c:1", "s:1", time.Hour)
+		if _, err := client.Write([]byte("stale")); err != nil {
+			t.Fatalf("Write: %v", err)
+		}
+		client.abort()
+
+		buf := make([]byte, 8)
+		n, err := server.Read(buf)
+		if n != 0 || !errors.Is(err, io.EOF) {
+			t.Fatalf("peer read after abort = %d, %v; want 0, EOF", n, err)
+		}
+		if _, err := client.Read(buf); !errors.Is(err, io.EOF) {
+			t.Fatalf("owner read after abort = %v; want EOF, not a local-close error", err)
+		}
+	})
+}
+
 // TestFakeConnCloseUnblocksBlockedRead verifies that Close on one end
 // wakes a Read blocked on the other end, causing it to return io.EOF.
 func TestFakeConnCloseUnblocksBlockedRead(t *testing.T) {

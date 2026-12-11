@@ -346,7 +346,7 @@ func (d *FakeDialer) CloseNode(node string) int {
 		_ = l.Close()
 	}
 	for _, c := range conns {
-		_ = c.Close()
+		c.abort() // a crash is not a graceful close: queued bytes do not cross
 	}
 	return len(listeners) + len(conns)
 }
@@ -431,7 +431,7 @@ func (d *FakeDialer) CloseSilenced(node string) int {
 	}
 	d.mu.Unlock()
 	for _, c := range conns {
-		_ = c.Close()
+		c.abort() // a lost host never delivers the bytes it had queued
 	}
 	return len(conns)
 }

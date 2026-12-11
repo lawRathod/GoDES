@@ -59,6 +59,10 @@ type FakeConn struct {
 	// the buffered bytes and then EOF.
 	selfClosed bool
 
+	// aborted marks a crash or a torn stream: queued and in-flight data must
+	// never reach this endpoint, unlike an orderly close whose bytes do.
+	aborted bool
+
 	readDeadline  time.Time // zero = no read deadline
 	writeDeadline time.Time // zero = no write deadline
 
@@ -420,9 +424,9 @@ func (c *FakeConn) serialDelay(n int, bps uint64) time.Duration {
 
 // tearDown closes BOTH ends of the connection: a stream that lost bytes cannot be resumed, and the only thing a peer can do with it is start over.
 func (c *FakeConn) tearDown() {
-	_ = c.Close()
+	c.abort()
 	if c.peer != nil {
-		_ = c.peer.Close()
+		c.peer.abort()
 	}
 }
 
@@ -585,6 +589,38 @@ func (c *FakeConn) Close() error {
 	return nil
 }
 
+// abort closes both ends without delivering queued data, as a crash or a torn
+// stream does. Close is the orderly path: it sends buffered bytes and then a
+// FIN. An abort keeps the crash boundary, so a restarted peer cannot receive a
+// message the old process had queued when its power was cut.
+func (c *FakeConn) abort() {
+	c.mu.Lock()
+	c.closed = true
+	c.aborted = true
+	// Not selfClosed: a crash is not the owner's orderly close, so its old
+	// goroutines see a dead transport (EOF), as they did before the close
+	// semantics matched a socket.
+	c.signalWakeup()
+	c.mu.Unlock()
+	select {
+	case c.writeCh <- struct{}{}:
+	default:
+	}
+	if c.peer != nil {
+		c.peer.mu.Lock()
+		c.peer.closed = true
+		c.peer.aborted = true
+		c.peer.signalWakeup()
+		c.peer.mu.Unlock()
+		select {
+		case c.peer.writeCh <- struct{}{}:
+		default:
+		}
+		c.peer.stopPump()
+	}
+	c.stopPump()
+}
+
 // deliverFIN queues the peer's FIN behind this connection's already-accepted
 // writes, so an orderly close sends its data before EOF. It runs on the
 // delivery pump; when nothing was ever queued there is no pump, and the FIN is
@@ -672,7 +708,7 @@ func (c *FakeConn) involvesNode(node string) bool {
 func (c *FakeConn) deliverData(data []byte) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.reset || c.silenced {
+	if c.reset || c.silenced || c.aborted {
 		return // the stream is gone; a message still in flight cannot revive it
 	}
 	c.readBuf.Write(data)
