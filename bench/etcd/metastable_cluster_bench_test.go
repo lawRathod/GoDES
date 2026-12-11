@@ -2,6 +2,7 @@ package etcd
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math/rand"
 	"os"
@@ -42,7 +43,11 @@ type clusterWorld struct {
 	TickMs        int    `json:"tick_ms"`
 	ElectionMs    int    `json:"election_ms"`
 	SnapshotCount int    `json:"snapshot_count"`
-	pinErr        string
+	// DeadlineMs is the client's per-attempt deadline: a Put that is not acknowledged within it is
+	// a timeout and the write is retried. A write is goodput only when an attempt is acknowledged
+	// inside this budget. 0 means "wait forever", the pre-deadline behaviour.
+	DeadlineMs int `json:"deadline_ms"`
+	pinErr     string
 }
 
 func clusterWorldFromEnv() clusterWorld {
@@ -64,6 +69,7 @@ func clusterWorldFromEnv() clusterWorld {
 		TickMs:          100,
 		ElectionMs:      4000,
 		SnapshotCount:   10000,
+		DeadlineMs:      500,
 	}
 	w.QuotaBytes = envInt("DST_QUOTA", w.QuotaBytes)
 	w.Rate = envInt("DST_RATE", w.Rate)
@@ -75,6 +81,7 @@ func clusterWorldFromEnv() clusterWorld {
 	w.BurstAtMs = envInt("DST_BURST_AT_MS", 0)
 	w.BurstWindowMs = envInt("DST_BURST_WINDOW_MS", 0)
 	w.Partial = envInt("DST_PARTIAL", 0)
+	w.DeadlineMs = envInt("DST_DEADLINE_MS", w.DeadlineMs)
 	if v := os.Getenv("DST_AUTOCOMPACT"); v != "" {
 		w.AutoCompact = v
 	}
@@ -90,6 +97,9 @@ func clusterWorldFromEnv() clusterWorld {
 	if _, err := runner.ApplyPins(&w); err != nil {
 		w.pinErr = err.Error()
 	}
+	if w.DeadlineMs < 0 {
+		w.pinErr = fmt.Sprintf("deadline_ms=%d must not be negative (0 means no deadline)", w.DeadlineMs)
+	}
 	if w.Workers < 1 {
 		w.Workers = 1
 	}
@@ -103,10 +113,10 @@ func clusterWorldFromEnv() clusterWorld {
 }
 
 func (w clusterWorld) String() string {
-	return fmt.Sprintf("members=3 quota_bytes=%d value_bytes=%d rate=%d keys=%d workers=%d operator_delay_ms=%d poll_ms=%d retry_ms=%d horizon_ms=%d burst=%d@%dms/%dms queue_cap=%d arm=%s order=%s arrival=%s partial_defrags=%d autocompact=%s tick_ms=%d election_ms=%d snapshot_count=%d",
+	return fmt.Sprintf("members=3 quota_bytes=%d value_bytes=%d rate=%d keys=%d workers=%d operator_delay_ms=%d poll_ms=%d retry_ms=%d horizon_ms=%d burst=%d@%dms/%dms queue_cap=%d arm=%s order=%s arrival=%s partial_defrags=%d autocompact=%s tick_ms=%d election_ms=%d snapshot_count=%d deadline_ms=%d",
 		w.QuotaBytes, w.ValueBytes, w.Rate, w.Keys, w.Workers, w.OperatorDelayMs, w.PollMs, w.RetryMs,
 		w.HorizonMs, w.BurstWrites, w.BurstAtMs, w.BurstWindowMs, w.QueueCap, w.Arm, w.Order, w.Arrival, w.Partial,
-		w.AutoCompact, w.TickMs, w.ElectionMs, w.SnapshotCount)
+		w.AutoCompact, w.TickMs, w.ElectionMs, w.SnapshotCount, w.DeadlineMs)
 }
 
 type clusterSecond struct {
@@ -157,8 +167,20 @@ type clusterState struct {
 
 	accepted, refused, dropped atomic.Int64
 	inflight                   atomic.Int64
-	jobs                       chan int
+	jobs                       chan clusterJob
 	shed                       atomic.Int64
+
+	// The open-loop client's account. offered counts every arrival the drivers issued (the
+	// pacer and the burst); goodput counts the arrivals an attempt acknowledged inside the
+	// client deadline measured from the arrival; late counts arrivals acknowledged after that
+	// deadline (the server did the work, the client was too slow to call it goodput); abandoned
+	// counts arrivals that ended without an acknowledgement (the run stopped, or the drop arm
+	// refused to retry); shed counts arrivals the bounded queue refused. errors, timeouts and
+	// retries count ATTEMPTS, not arrivals: a timeout is one failed attempt and the retry that
+	// follows it is counted separately.
+	offered, goodput, late, abandoned atomic.Int64
+	errors, timeouts, retries         atomic.Int64
+	lat                               *latencyHist
 
 	secs     []clusterSecond
 	episodes []clusterEpisode
@@ -174,12 +196,73 @@ type clusterState struct {
 	runDir string
 }
 
+// clusterJob is one arrival: the key to write and the instant it was offered. The client
+// latency of a write is measured from here, so a deep queue shows up in p99 rather than being
+// hidden by the worker's own attempt.
+type clusterJob struct {
+	key int
+	at  time.Time
+}
+
 type clusterSystem struct {
 	members  []*clusterMember
 	cfg      clusterWorld
 	st       *clusterState
 	runStart time.Time
 	samples  []runner.Sample
+}
+
+// latencyBuckets is 10 ms per bucket up to 99.99 s, plus a final bucket for anything slower.
+// Ten milliseconds is the resolution a client SLO of hundreds of milliseconds needs, and the
+// range is what a deep open-loop queue can reach.
+const latencyBuckets = 10001
+
+const latencyBucketMs = 10
+
+// latencyHist is one sampler window's client latencies. The sampler drains it every 100 ms, so
+// the series is the p99 of attempts COMPLETED in that bucket, not a run-long cumulative value
+// that could never come down.
+type latencyHist struct {
+	mu     sync.Mutex
+	counts [latencyBuckets]int64
+	n      int64
+}
+
+func (h *latencyHist) add(d time.Duration) {
+	ms := d.Milliseconds() / latencyBucketMs
+	if ms < 0 {
+		ms = 0
+	}
+	if ms >= latencyBuckets-1 {
+		ms = latencyBuckets - 1
+	}
+	h.mu.Lock()
+	h.counts[ms]++
+	h.n++
+	h.mu.Unlock()
+}
+
+// p99 returns the window's 99th percentile in milliseconds and whether it had any completion to
+// measure, then starts a new window.
+func (h *latencyHist) p99() (float64, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.n == 0 {
+		return 0, false
+	}
+	want := (h.n*99 + 99) / 100 // ceil(0.99 n)
+	var cum int64
+	p := latencyBuckets - 1
+	for i, c := range h.counts {
+		cum += c
+		if cum >= want {
+			p = i
+			break
+		}
+	}
+	h.counts = [latencyBuckets]int64{}
+	h.n = 0
+	return float64(p * latencyBucketMs), true
 }
 
 func TestMetastableCluster(t *testing.T) {
@@ -208,7 +291,7 @@ func TestMetastableCluster(t *testing.T) {
 				TickMs: w.TickMs, ElectionMs: w.ElectionMs, SnapshotCount: w.SnapshotCount,
 				Dirs: func(name string) (string, error) { return e.Mount(name) },
 			})
-			st := &clusterState{world: w, jobs: make(chan int, w.QueueCap), runDir: e.RunDir}
+			st := &clusterState{world: w, jobs: make(chan clusterJob, w.QueueCap), runDir: e.RunDir, lat: &latencyHist{}}
 			s := &clusterSystem{members: members, cfg: w, st: st, runStart: time.Now()}
 			return s, nil
 		},
@@ -221,8 +304,17 @@ func TestMetastableCluster(t *testing.T) {
 		Envelope: func(s *clusterSystem) string { return s.Envelope() },
 		Samples:  func(s *clusterSystem) []runner.Sample { return s.samples },
 		Units:    clusterUnits(),
+		// The burst is this world's trigger, not a faults.Schedule one. Declaring its window lets
+		// the record's regime judge the post-trigger samples: the armed cell's baseline is the
+		// pre-burst run, and the control's baseline is its whole quiet run.
+		PushWindow: func(s *clusterSystem) runner.RegimeWindow {
+			if s.cfg.BurstAtMs <= 0 {
+				return runner.RegimeWindow{}
+			}
+			return runner.RegimeWindow{StartMs: int64(s.cfg.BurstAtMs), EndMs: int64(s.cfg.BurstAtMs + s.cfg.BurstWindowMs)}
+		},
 		Deadlines: func(s *clusterSystem) map[string]int {
-			return map[string]int{"poll": s.cfg.PollMs, "horizon": s.cfg.HorizonMs, "sample": 1000, "retry": s.cfg.RetryMs}
+			return map[string]int{"poll": s.cfg.PollMs, "horizon": s.cfg.HorizonMs, "sample": 100, "retry": s.cfg.RetryMs, "client": s.cfg.DeadlineMs}
 		},
 	})
 }
@@ -238,16 +330,26 @@ func clusterTag(w clusterWorld) string {
 		out += fmt.Sprintf("-partial%d", w.Partial)
 	}
 	out += fmt.Sprintf("-cap%d-poll%dms", w.QueueCap, w.PollMs)
+	if w.DeadlineMs > 0 {
+		out += fmt.Sprintf("-dl%dms", w.DeadlineMs)
+	}
 	return out
 }
 
 func clusterUnits() map[string]string {
 	u := map[string]string{
-		"backlog":  "count",
-		"accepted": "count",
-		"refused":  "count",
-		"leader":   "index",
-		"raiser":   "index",
+		"backlog":       "count",
+		"accepted":      "count",
+		"refused":       "count",
+		"leader":        "index",
+		"raiser":        "index",
+		"offered":       "count",
+		"goodput":       "count",
+		"late":          "count",
+		"errors":        "count",
+		"timeouts":      "count",
+		"retries":       "count",
+		"p99_client_ms": "ms",
 	}
 	for i := 0; i < 3; i++ {
 		u[fmt.Sprintf("m%d_db_size", i)] = "bytes"
@@ -426,15 +528,30 @@ func (s *clusterSystem) Drive() error {
 
 	// ---- the client: ONE queue (cap = world.QueueCap, overflow is a void cell), writes spread over all
 	// three client endpoints ---------------------------------------------------------------------------
+	// The client is open loop: arrivals are paced independently of completion. A write is goodput
+	// when an attempt is acknowledged inside the client deadline; a timed-out attempt is refused
+	// and retried after RetryMs, so a slow member turns one arrival into more attempts. That is
+	// the amplification the 100 ms series reveal.
 	stopLoad := make(chan struct{})
-	var wg sync.WaitGroup
+	var workers sync.WaitGroup
+	var producers sync.WaitGroup
 	var seq atomic.Int64
 	var epCounter atomic.Int64
+	deadline := time.Duration(w.DeadlineMs) * time.Millisecond
 
-	wg.Add(1)
+	enqueue := func(key int) {
+		st.offered.Add(1)
+		select {
+		case st.jobs <- clusterJob{key: key, at: time.Now()}:
+		default:
+			st.shed.Add(1) // the cap was reached: the cell is void, and says so (backlog_cap_not_reached)
+		}
+	}
+	// The pacer and the burst are the two producers. The queue closes only after both have
+	// stopped, so a trigger that overlaps the horizon cannot enqueue into a closed channel.
+	producers.Add(1)
 	go func() {
-		defer wg.Done()
-		defer close(st.jobs) // the ONE close: the workers drain and exit
+		defer producers.Done()
 		pace, stopPace := arrivalPace(w.Arrival, time.Duration(float64(time.Second)/float64(w.Rate)), 1, time.Duration(w.HorizonMs)*time.Millisecond)
 		defer stopPace()
 		for {
@@ -443,42 +560,68 @@ func (s *clusterSystem) Drive() error {
 				return
 			case <-pace:
 			}
-			select {
-			case st.jobs <- int(seq.Add(1) % int64(w.Keys)):
-			default:
-				st.shed.Add(1) // the cap was reached: the cell is void, and says so (backlog_cap_not_reached)
-			}
+			enqueue(int(seq.Add(1) % int64(w.Keys)))
 		}
 	}()
 	for i := 0; i < w.Workers; i++ {
-		wg.Add(1)
+		workers.Add(1)
 		go func(i int) {
-			defer wg.Done()
+			defer workers.Done()
 			rng := rand.New(rand.NewSource(int64(i) + 1))
-			for key := range st.jobs {
+			for job := range st.jobs {
 				st.inflight.Add(1)
+				if deadline > 0 && time.Since(job.at) > deadline {
+					// The write missed its deadline while it sat in the client queue. It is a
+					// client timeout even though no attempt has started yet.
+					st.timeouts.Add(1)
+				}
 				attempts := 0
 			attemptLoop:
 				for {
 					select {
 					case <-stopLoad:
+						st.abandoned.Add(1)
 						st.inflight.Add(-1)
 						return
 					default:
 					}
+					if attempts > 0 {
+						st.retries.Add(1)
+					}
 					// Spread the writes: each attempt goes to the next client endpoint in turn, so a cell
 					// exercises all three members' client paths rather than one.
 					m := s.members[int(epCounter.Add(1))%len(s.members)]
-					_, err := m.cli.Put(ctx, fmt.Sprintf("m%06d", key), val)
+					var err error
+					if deadline > 0 {
+						var cancel context.CancelFunc
+						actx, cancel := context.WithTimeout(ctx, deadline)
+						_, err = m.cli.Put(actx, fmt.Sprintf("m%06d", job.key), val)
+						cancel()
+					} else {
+						_, err = m.cli.Put(ctx, fmt.Sprintf("m%06d", job.key), val)
+					}
+					elapsed := time.Since(job.at)
+					st.lat.add(elapsed)
 					if err == nil {
 						st.accepted.Add(1)
+						if deadline > 0 && elapsed > deadline {
+							st.late.Add(1)
+						} else {
+							st.goodput.Add(1)
+						}
 						break
 					}
 					st.refused.Add(1)
+					if errors.Is(err, context.DeadlineExceeded) {
+						st.timeouts.Add(1)
+					} else {
+						st.errors.Add(1)
+					}
 					attempts++
 					switch w.Arm {
 					case "drop":
 						st.dropped.Add(1)
+						st.abandoned.Add(1)
 						break attemptLoop
 					}
 					delay := time.Duration(w.RetryMs) * time.Millisecond
@@ -491,6 +634,7 @@ func (s *clusterSystem) Drive() error {
 					}
 					select {
 					case <-stopLoad:
+						st.abandoned.Add(1)
 						st.inflight.Add(-1)
 						return
 					case <-time.After(delay):
@@ -503,103 +647,138 @@ func (s *clusterSystem) Drive() error {
 
 	// ---- the transient trigger (T1): X extra writes spread over W, into the same queue ------------------
 	if w.BurstWrites > 0 && w.BurstAtMs > 0 {
+		producers.Add(1)
 		go func() {
+			defer producers.Done()
 			for s.at() < int64(w.BurstAtMs) {
+				select {
+				case <-stopLoad:
+					return
+				default:
+				}
 				time.Sleep(20 * time.Millisecond)
 			}
 			gap := time.Duration(max64(int64(w.BurstWindowMs), 1)) * time.Millisecond / time.Duration(w.BurstWrites)
 			for j := 0; j < w.BurstWrites; j++ {
 				select {
-				case st.jobs <- int(seq.Add(1) % int64(w.Keys)):
+				case <-stopLoad:
+					return
 				default:
-					st.shed.Add(1)
 				}
+				enqueue(int(seq.Add(1) % int64(w.Keys)))
 				time.Sleep(gap)
 			}
 		}()
 	}
 
-	// ---- the sampler: 1 s, every member's own status, the cluster's alarm, and the client's gauges ------
+	// ---- the sampler: 100 ms client buckets; every second, every member's own status and the alarm ---
+	// The client counters are atomics and the latency histogram is a mutex, so a 100 ms tick costs no
+	// RPC. The members' status and alarm reads are the expensive part and keep their one-second
+	// cadence, so the added resolution does not itself load the cluster.
 	lastAlarm := false
 	lastLead := -2
-	lastAccepted, lastRefused := int64(0), int64(0)
+	var lastAccepted, lastRefused, lastOffered, lastGoodput, lastLate, lastErrors, lastTimeouts, lastRetries int64
+	lastMemberAt := int64(-1000)
 	samplerDone := make(chan struct{})
 	stopSampler := make(chan struct{})
 	go func() {
 		defer close(samplerDone)
-		tick := time.NewTicker(time.Second)
+		tick := time.NewTicker(100 * time.Millisecond)
 		defer tick.Stop()
 		for {
 			select {
 			case <-stopSampler:
 				return
 			case <-tick.C:
-				sec := clusterSecond{AtMs: s.at(), LeaderIdx: s.leaderIdx(), Raiser: -1}
-				sec.Backlog = s.backlog()
-				sec.Accepted, sec.Refused = st.accepted.Load(), st.refused.Load()
-				anyAlarm := false
-				maxFile := int64(-1)
-				for i, m := range s.members {
-					stt := m.status()
-					if stt == nil {
-						continue
+				at := s.at()
+				backlog := s.backlog()
+				vals := map[string]float64{"backlog": float64(backlog)}
+				accepted, refused := st.accepted.Load(), st.refused.Load()
+				offered, goodput := st.offered.Load(), st.goodput.Load()
+				late := st.late.Load()
+				errs, timeouts, retries := st.errors.Load(), st.timeouts.Load(), st.retries.Load()
+				vals["accepted"] = float64(accepted - lastAccepted)
+				vals["refused"] = float64(refused - lastRefused)
+				vals["offered"] = float64(offered - lastOffered)
+				vals["goodput"] = float64(goodput - lastGoodput)
+				vals["late"] = float64(late - lastLate)
+				vals["errors"] = float64(errs - lastErrors)
+				vals["timeouts"] = float64(timeouts - lastTimeouts)
+				vals["retries"] = float64(retries - lastRetries)
+				lastAccepted, lastRefused = accepted, refused
+				lastOffered, lastGoodput, lastLate = offered, goodput, late
+				lastErrors, lastTimeouts, lastRetries = errs, timeouts, retries
+				if p, ok := st.lat.p99(); ok {
+					vals["p99_client_ms"] = p
+				}
+				if at-lastMemberAt >= 1000 {
+					lastMemberAt = at
+					sec := clusterSecond{AtMs: at, LeaderIdx: s.leaderIdx(), Raiser: -1}
+					sec.Backlog = backlog
+					sec.Accepted, sec.Refused = accepted, refused
+					anyAlarm := false
+					maxFile := int64(-1)
+					for i, m := range s.members {
+						stt := m.status()
+						if stt == nil {
+							continue
+						}
+						sec.DB[i], sec.InUse[i] = stt.DbSize, stt.DbSizeInUse
+						sec.Term[i], sec.Applied[i] = stt.RaftTerm, stt.RaftAppliedIndex
+						if list, err := m.cli.AlarmList(ctx); err == nil && len(list.Alarms) > 0 {
+							sec.Alarm[i] = true
+							anyAlarm = true
+						}
+						if sec.Alarm[i] && stt.DbSize > maxFile {
+							maxFile, sec.Raiser = stt.DbSize, i
+						}
 					}
-					sec.DB[i], sec.InUse[i] = stt.DbSize, stt.DbSizeInUse
-					sec.Term[i], sec.Applied[i] = stt.RaftTerm, stt.RaftAppliedIndex
-					if list, err := m.cli.AlarmList(ctx); err == nil && len(list.Alarms) > 0 {
-						sec.Alarm[i] = true
-						anyAlarm = true
+					st.mu.Lock()
+					sec.Episodes = len(st.episodes)
+					// Partial-recovery arm: the member the operator skipped is expected to raise the alarm again
+					// once the disarm lets its own file be judged. Record the first second it does.
+					if len(st.episodes) > 0 && w.Partial > 0 && anyAlarm && !st.undefraggedRaised {
+						last := st.episodes[len(st.episodes)-1]
+						if last.Partial && sec.AtMs > last.AlarmMs+last.TookMs && sec.Raiser == last.Undefragged {
+							st.undefraggedRaised, st.undefraggedRaisedAt = true, sec.AtMs
+						}
 					}
-					if sec.Alarm[i] && stt.DbSize > maxFile {
-						maxFile, sec.Raiser = stt.DbSize, i
+					if anyAlarm && !lastAlarm {
+						st.latchRaises = append(st.latchRaises, sec.AtMs)
 					}
-				}
-				st.mu.Lock()
-				sec.Episodes = len(st.episodes)
-				// Partial-recovery arm: the member the operator skipped is expected to raise the alarm again
-				// once the disarm lets its own file be judged. Record the first second it does.
-				if len(st.episodes) > 0 && w.Partial > 0 && anyAlarm && !st.undefraggedRaised {
-					last := st.episodes[len(st.episodes)-1]
-					if last.Partial && sec.AtMs > last.AlarmMs+last.TookMs && sec.Raiser == last.Undefragged {
-						st.undefraggedRaised, st.undefraggedRaisedAt = true, sec.AtMs
+					if !anyAlarm && lastAlarm {
+						st.latchDrops = append(st.latchDrops, sec.AtMs)
 					}
-				}
-				if anyAlarm && !lastAlarm {
-					st.latchRaises = append(st.latchRaises, sec.AtMs)
-				}
-				if !anyAlarm && lastAlarm {
-					st.latchDrops = append(st.latchDrops, sec.AtMs)
-				}
-				if sec.LeaderIdx != lastLead && lastLead != -2 {
-					st.leaderFlips++
-				}
-				st.secs = append(st.secs, sec)
-				st.mu.Unlock()
+					if sec.LeaderIdx != lastLead && lastLead != -2 {
+						st.leaderFlips++
+					}
+					st.secs = append(st.secs, sec)
+					st.mu.Unlock()
+					lastAlarm, lastLead = anyAlarm, sec.LeaderIdx
 
-				vals := map[string]float64{
-					"backlog":  float64(sec.Backlog),
-					"accepted": float64(sec.Accepted - lastAccepted),
-					"refused":  float64(sec.Refused - lastRefused),
-					"leader":   float64(sec.LeaderIdx),
-					"raiser":   float64(sec.Raiser),
+					vals["leader"] = float64(sec.LeaderIdx)
+					vals["raiser"] = float64(sec.Raiser)
+					for i := 0; i < len(s.members); i++ {
+						vals[fmt.Sprintf("m%d_db_size", i)] = float64(sec.DB[i])
+						vals[fmt.Sprintf("m%d_db_in_use", i)] = float64(sec.InUse[i])
+						vals[fmt.Sprintf("m%d_alarm", i)] = boolF(sec.Alarm[i])
+						vals[fmt.Sprintf("m%d_term", i)] = float64(sec.Term[i])
+						vals[fmt.Sprintf("m%d_applied", i)] = float64(sec.Applied[i])
+					}
 				}
-				for i := 0; i < len(s.members); i++ {
-					vals[fmt.Sprintf("m%d_db_size", i)] = float64(sec.DB[i])
-					vals[fmt.Sprintf("m%d_db_in_use", i)] = float64(sec.InUse[i])
-					vals[fmt.Sprintf("m%d_alarm", i)] = boolF(sec.Alarm[i])
-					vals[fmt.Sprintf("m%d_term", i)] = float64(sec.Term[i])
-					vals[fmt.Sprintf("m%d_applied", i)] = float64(sec.Applied[i])
-				}
-				s.samples = append(s.samples, runner.Sample{AtMs: sec.AtMs, Values: vals})
-				lastAlarm, lastLead = anyAlarm, sec.LeaderIdx
-				lastAccepted, lastRefused = sec.Accepted, sec.Refused
+				s.samples = append(s.samples, runner.Sample{AtMs: at, Values: vals})
 			}
 		}
 	}()
 
 	time.Sleep(horizon - 2*time.Second) // virtual
 	close(stopLoad)
-	wg.Wait()
+	producers.Wait()
+	close(st.jobs) // the ONE close: the workers drain and exit
+	workers.Wait()
+	// Arrivals still queued when the load stopped are abandoned, not acknowledged: the accounting
+	// check needs them, and the channel is closed and stable once every producer and worker is done.
+	st.abandoned.Add(int64(len(st.jobs)))
 	close(stopSampler)
 	<-samplerDone
 	s.writeCSV()
@@ -648,6 +827,14 @@ func (s *clusterSystem) Report() map[string]any {
 		"rate":               w.Rate,
 		"horizon_ms":         w.HorizonMs,
 		"queue_cap":          w.QueueCap,
+		"deadline_ms":        w.DeadlineMs,
+		"offered":            s.st.offered.Load(),
+		"goodput":            s.st.goodput.Load(),
+		"late":               s.st.late.Load(),
+		"client_errors":      s.st.errors.Load(),
+		"client_timeouts":    s.st.timeouts.Load(),
+		"retries":            s.st.retries.Load(),
+		"abandoned":          s.st.abandoned.Load(),
 		"shed":               s.st.shed.Load(),
 		"dropped":            s.st.dropped.Load(),
 		"accepted":           s.st.accepted.Load(),
@@ -754,7 +941,13 @@ func (s *clusterSystem) slopeLast(k int) slope {
 }
 
 func (s *clusterSystem) Checks() []runner.Verdict {
-	out := []runner.Verdict{}
+	out := []runner.Verdict{clientBudgetAccounted(s.st.offered.Load(), s.st.goodput.Load(), s.st.late.Load(), s.st.abandoned.Load(), s.st.shed.Load())}
+	state, detail := runner.Pass, fmt.Sprintf("the %d-slot client queue never filled (%d shed)", s.cfg.QueueCap, s.st.shed.Load())
+	if s.st.shed.Load() > 0 {
+		state = runner.Fail
+		detail = fmt.Sprintf("CELL INVALID: the %d-slot client queue filled and shed %d arrivals", s.cfg.QueueCap, s.st.shed.Load())
+	}
+	out = append(out, runner.Verdict{Name: "backlog_cap_not_reached", State: state, Detail: detail})
 	secs := s.st.secs
 	if len(secs) < 12 {
 		return append(out, runner.Verdict{Name: "state_outlasts_the_trigger", State: runner.Na,
@@ -789,12 +982,6 @@ func (s *clusterSystem) Checks() []runner.Verdict {
 			Detail: fmt.Sprintf("not recovered at the horizon: alarm clear for only %d ms, backlog %d, %d episodes (last ended %d ms ago), duty %.3f over the last 300 s, slope %.2f writes/cycle over the last %d",
 				quietFor, last.Backlog, eps, end-lastEp, duty, sl.slope, sl.n)})
 	}
-	state, detail := runner.Pass, fmt.Sprintf("the %d-slot client queue never filled (%d shed)", s.cfg.QueueCap, s.st.shed.Load())
-	if s.st.shed.Load() > 0 {
-		state = runner.Fail
-		detail = fmt.Sprintf("CELL INVALID: the %d-slot client queue filled and shed %d arrivals", s.cfg.QueueCap, s.st.shed.Load())
-	}
-	out = append(out, runner.Verdict{Name: "backlog_cap_not_reached", State: state, Detail: detail})
 	if s.cfg.Partial > 0 {
 		// The brief's partial-recovery arm: did the member the operator skipped raise the alarm again?
 		if s.st.undefraggedRaised {
@@ -814,8 +1001,8 @@ func (s *clusterSystem) Envelope() string {
 	if len(s.st.secs) > 0 {
 		last = s.st.secs[len(s.st.secs)-1]
 	}
-	return fmt.Sprintf("%s db_final=%d/%d/%d applied=%d/%d/%d episodes=%d leader_changes=%d loop=%d/%d/%d accepted=%d refused=%d",
+	return fmt.Sprintf("%s db_final=%d/%d/%d applied=%d/%d/%d episodes=%d leader_changes=%d loop=%d/%d/%d accepted=%d refused=%d offered=%d goodput=%d late=%d timeouts=%d retries=%d",
 		s.cfg.String(), last.DB[0], last.DB[1], last.DB[2], last.Applied[0], last.Applied[1], last.Applied[2],
 		len(s.st.episodes), s.st.leaderFlips, last.DB[0], last.DB[1], last.DB[2],
-		s.st.accepted.Load(), s.st.refused.Load())
+		s.st.accepted.Load(), s.st.refused.Load(), s.st.offered.Load(), s.st.goodput.Load(), s.st.late.Load(), s.st.timeouts.Load(), s.st.retries.Load())
 }

@@ -1,0 +1,40 @@
+# M2's etcd showcase: the 3-member metastable cluster.
+#
+# The shared world of the armed and control arms. The only knob the two shapes
+# differ in is burst_writes: the armed cell issues 1500 extra writes over 10 s at
+# 60 s; the control issues none. Everything here is identical in both.
+#
+# The service time is the disk's: vfs.fsync_mean_ms is a runner-owned pin that
+# gives every member's fsync a seeded exponential latency with this mean, charged
+# on the bubble's virtual clock. One substream per member ("vfs.fsync.<node>").
+#
+# The client is open loop: 6 arrivals/s of 4 KiB values, spread over all three
+# members, with a 500 ms client deadline measured from the arrival. A write
+# acknowledged inside it is goodput; one acknowledged later is late; an attempt
+# that hits it is a timeout and is retried after 250 ms. The quota is 2 MiB, so
+# the control's database (1.57 MiB at 180 s) never raises the alarm while the
+# armed cell's burst pushes it over and the compaction/defrag loop cannot catch
+# up.
+#
+#   go tool godes sweep -spec bench/etcd/experiments/showcase/metastable-pair.json
+vfs.fsync_mean_ms=20
+horizon_ms=180000
+quota_bytes=2097152
+value_bytes=4096
+keys=200
+rate=6
+workers=8
+deadline_ms=500
+retry_ms=250
+arrival=exp
+arm=retryall
+order=followers-first
+queue_cap=4096
+poll_ms=10000
+operator_delay_ms=1000
+auto_compact=1s
+tick_ms=100
+election_ms=4000
+snapshot_count=10000
+burst_at_ms=60000
+burst_window_ms=10000

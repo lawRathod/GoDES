@@ -98,9 +98,15 @@ func TestEveryCheckHasAFailingControl(t *testing.T) {
 				return noAlarm(o)
 			}(),
 		},
+		{
+			name:    "client_budget_accounted",
+			token:   "1 of 5 arrivals are unaccounted",
+			healthy: clientBudgetAccounted(5, 4, 0, 1, 0),
+			broken:  clientBudgetAccounted(5, 3, 0, 1, 0),
+		},
 	}
 
-	const wantChecks = 7
+	const wantChecks = 8
 	if len(cases) != wantChecks {
 		t.Fatalf("the bench has %d checks with controls, want %d: every check needs one", len(cases), wantChecks)
 	}
