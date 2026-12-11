@@ -533,7 +533,8 @@ func (s *clusterSystem) Drive() error {
 	// and retried after RetryMs, so a slow member turns one arrival into more attempts. That is
 	// the amplification the 100 ms series reveal.
 	stopLoad := make(chan struct{})
-	var wg sync.WaitGroup
+	var workers sync.WaitGroup
+	var producers sync.WaitGroup
 	var seq atomic.Int64
 	var epCounter atomic.Int64
 	deadline := time.Duration(w.DeadlineMs) * time.Millisecond
@@ -546,10 +547,11 @@ func (s *clusterSystem) Drive() error {
 			st.shed.Add(1) // the cap was reached: the cell is void, and says so (backlog_cap_not_reached)
 		}
 	}
-	wg.Add(1)
+	// The pacer and the burst are the two producers. The queue closes only after both have
+	// stopped, so a trigger that overlaps the horizon cannot enqueue into a closed channel.
+	producers.Add(1)
 	go func() {
-		defer wg.Done()
-		defer close(st.jobs) // the ONE close: the workers drain and exit
+		defer producers.Done()
 		pace, stopPace := arrivalPace(w.Arrival, time.Duration(float64(time.Second)/float64(w.Rate)), 1, time.Duration(w.HorizonMs)*time.Millisecond)
 		defer stopPace()
 		for {
@@ -562,9 +564,9 @@ func (s *clusterSystem) Drive() error {
 		}
 	}()
 	for i := 0; i < w.Workers; i++ {
-		wg.Add(1)
+		workers.Add(1)
 		go func(i int) {
-			defer wg.Done()
+			defer workers.Done()
 			rng := rand.New(rand.NewSource(int64(i) + 1))
 			for job := range st.jobs {
 				st.inflight.Add(1)
@@ -645,12 +647,24 @@ func (s *clusterSystem) Drive() error {
 
 	// ---- the transient trigger (T1): X extra writes spread over W, into the same queue ------------------
 	if w.BurstWrites > 0 && w.BurstAtMs > 0 {
+		producers.Add(1)
 		go func() {
+			defer producers.Done()
 			for s.at() < int64(w.BurstAtMs) {
+				select {
+				case <-stopLoad:
+					return
+				default:
+				}
 				time.Sleep(20 * time.Millisecond)
 			}
 			gap := time.Duration(max64(int64(w.BurstWindowMs), 1)) * time.Millisecond / time.Duration(w.BurstWrites)
 			for j := 0; j < w.BurstWrites; j++ {
+				select {
+				case <-stopLoad:
+					return
+				default:
+				}
 				enqueue(int(seq.Add(1) % int64(w.Keys)))
 				time.Sleep(gap)
 			}
@@ -759,9 +773,11 @@ func (s *clusterSystem) Drive() error {
 
 	time.Sleep(horizon - 2*time.Second) // virtual
 	close(stopLoad)
-	wg.Wait()
+	producers.Wait()
+	close(st.jobs) // the ONE close: the workers drain and exit
+	workers.Wait()
 	// Arrivals still queued when the load stopped are abandoned, not acknowledged: the accounting
-	// check needs them, and the channel is closed and stable once the pacer's WaitGroup is done.
+	// check needs them, and the channel is closed and stable once every producer and worker is done.
 	st.abandoned.Add(int64(len(st.jobs)))
 	close(stopSampler)
 	<-samplerDone
