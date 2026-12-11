@@ -51,16 +51,16 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	lines := strings.Split(strings.TrimSpace(string(b)), "\n")
-	if len(lines) != 1+2+4 { // meta, two samples, four events
-		t.Fatalf("timeline has %d lines, want 7:\n%s", len(lines), b)
+	if len(lines) != 1+4+4 { // meta, two lanes x two steps, four events
+		t.Fatalf("timeline has %d lines, want 9:\n%s", len(lines), b)
 	}
 	var meta timelineMeta
 	mustLine(t, lines[0], &meta)
 	if meta.Schema != timelineSchema || meta.GridMs != 100 || meta.SpanMs != 200 {
 		t.Fatalf("meta = %+v, want schema %s, 100ms grid, 200ms span", meta, timelineSchema)
 	}
-	if len(meta.Nodes) != 1 || meta.Nodes[0].Name != "m0" || meta.Nodes[0].Index != 1 {
-		t.Fatalf("meta nodes = %+v, want m0 index 1", meta.Nodes)
+	if len(meta.Nodes) != 2 || meta.Nodes[0].Name != "harness" || meta.Nodes[1].Name != "m0" || meta.Nodes[1].Index != 1 {
+		t.Fatalf("meta nodes = %+v, want harness then m0 index 1", meta.Nodes)
 	}
 	for _, sig := range []string{"cpu_busy", "messages", "bytes", "dials", "resets", "fsync"} {
 		if !slices.Contains(meta.Signals, sig) {
@@ -68,17 +68,19 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 		}
 	}
 
-	var s0, s1 timelineSample
-	mustLine(t, lines[1], &s0)
-	mustLine(t, lines[2], &s1)
+	var s0, harness, s1 timelineSample
+	mustLine(t, lines[1], &harness)
+	mustLine(t, lines[2], &s0)
+	mustLine(t, lines[3], &harness)
+	mustLine(t, lines[4], &s1)
 	if s0.AtMs != 0 || s0.Node != "m0" || s0.CPUBusyMs != 2 || s0.Messages != 1 || s0.Bytes != 10 {
-		t.Fatalf("first sample = %+v, want at 0, node m0, 2ms CPU, 1 message of 10 bytes", s0)
+		t.Fatalf("first m0 sample = %+v, want at 0, 2ms CPU, 1 message of 10 bytes", s0)
 	}
-	if s1.AtMs != 100 || s1.Dials != 1 || s1.Resets != 1 || s1.Fsyncs != 1 {
-		t.Fatalf("second sample = %+v, want at 100 with 1 dial, 1 reset, 1 fsync", s1)
+	if s1.AtMs != 100 || s1.Node != "m0" || s1.Dials != 1 || s1.Resets != 1 || s1.Fsyncs != 1 {
+		t.Fatalf("second m0 sample = %+v, want at 100 with 1 dial, 1 reset, 1 fsync", s1)
 	}
 	if len(s1.Links) != 1 || s1.Links[0].Resets != 1 || s1.Links[0].Link != "a:1 -> b:2" {
-		t.Fatalf("second sample links = %+v, want the reset on a:1 -> b:2", s1.Links)
+		t.Fatalf("second m0 sample links = %+v, want the reset on a:1 -> b:2", s1.Links)
 	}
 
 	kinds := map[string]int{}

@@ -122,10 +122,10 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 				Node:      n.Name,
 				NodeIndex: n.Index,
 				CPUBusyMs: busyAt(ledger, n.Index, b),
-				Fsyncs:    at64(syncs[n.Name], b),
+				Fsyncs:    at64(syncs[syncKey(n)], b),
 			}
 			if netObs != nil {
-				netObs.fillSample(&s, b, n.Name)
+				netObs.fillSample(&s, b, n.Name, n.Index)
 			}
 			if err := writeTimelineLine(&buf, s); err != nil {
 				return nil, err
@@ -153,14 +153,17 @@ func writeTimelineLine(buf *bytes.Buffer, v any) error {
 	return nil
 }
 
-// timelineNodes is the record's node table, or one harness lane for a run that
-// declared none. Index 0 is the unlabelled harness the seam already names.
+// timelineNodes is the record's node table with the implicit harness first.
+// Index 0 is the unlabelled goroutines (the bench's own client, for example),
+// and the seam's CPU ledger keeps a row for it, so a timeline that omits it
+// would lose the work that drove the run. A run that declared no nodes is just
+// the harness.
 func timelineNodes(nodes []NodeRecord) []timelineNode {
-	if len(nodes) == 0 {
-		return []timelineNode{{Name: "harness", Index: 0}}
-	}
-	out := make([]timelineNode, 0, len(nodes))
+	out := []timelineNode{{Name: "harness", Index: 0}}
 	for _, n := range nodes {
+		if n.Index == 0 {
+			continue
+		}
 		out = append(out, timelineNode{Name: n.Name, Index: n.Index})
 	}
 	return out
@@ -296,17 +299,26 @@ func at64(s []int64, b int) int64 {
 	return s[b]
 }
 
+// syncKey is the disk lane's key: the harness has no node name and its mount
+// is keyed by the empty string.
+func syncKey(n timelineNode) string {
+	if n.Index == 0 {
+		return ""
+	}
+	return n.Name
+}
+
 // fillSample adds one bucket's transport totals and its per-link detail to a
 // node's sample. The observer's lock covers the whole read, so the file is a
 // consistent view of the finished run.
-func (o *netObserver) fillSample(s *timelineSample, b int, node string) {
+func (o *netObserver) fillSample(s *timelineSample, b int, node string, index uint32) {
 	o.mu.Lock()
 	defer o.mu.Unlock()
 	if m := o.dialSeries[b]; m != nil {
-		s.Dials = m[node]
+		s.Dials = m[nodeNameFor(index, node)]
 	}
 	if m := o.resetSeries[b]; m != nil {
-		s.Resets = m[node]
+		s.Resets = m[nodeNameFor(index, node)]
 	}
 	names := make([]string, 0, len(o.links))
 	for name := range o.links {
@@ -315,7 +327,7 @@ func (o *netObserver) fillSample(s *timelineSample, b int, node string) {
 	sort.Strings(names)
 	for _, name := range names {
 		l := o.links[name]
-		if l.node != node {
+		if !linkOnLane(l.node, node, index) {
 			continue
 		}
 		bc := l.buckets[b]
@@ -330,6 +342,23 @@ func (o *netObserver) fillSample(s *timelineSample, b int, node string) {
 			MaxQueue: bc.maxQueue, Resets: bc.resets,
 		})
 	}
+}
+
+// nodeNameFor is the observer's key for a lane: the runtime stamps "" on the
+// unlabelled harness, while a timeline names that lane "harness".
+func nodeNameFor(index uint32, name string) string {
+	if index == 0 {
+		return ""
+	}
+	return name
+}
+
+// linkOnLane reports whether a link's sender belongs to a timeline lane.
+func linkOnLane(linkNode, lane string, index uint32) bool {
+	if index == 0 {
+		return linkNode == ""
+	}
+	return linkNode == lane
 }
 
 // timelineEvents turns the record's phases into start and end lines. A crash
