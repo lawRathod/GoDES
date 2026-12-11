@@ -4,6 +4,7 @@ package overlaycheck
 
 import (
 	"fmt"
+	"math"
 	"os"
 	"reflect"
 	"runtime"
@@ -222,36 +223,220 @@ func ptrMapOrder(size int) (string, int) {
 	return digest(b.String()), bad
 }
 
-// ptrStructKey is the shape the overlay does not cover yet: a struct key whose
-// bytes include a pointer. The compiler-generated hasher hashes those bytes,
-// so the order still follows the address. Phase 6 owns the fix.
+// ptrStructKey is a struct key whose bytes include a pointer. The compiler
+// hashes such a type with one memhash over the whole value, so the order
+// follows the address unless the seam rehashes the pointer field by its
+// virtual identity.
 type ptrStructKey struct {
 	p *ptrMapObj
 	n uint32
 }
 
-// ptrStructMapOrder returns the iteration order of a struct-keyed map and the
-// number of failed lookups. It is the leak scoreboard's witness for
-// pointer_struct_key_order; the lookups must succeed even while the order
-// leaks.
+// ptrFastKey is the eight-byte shape: the compiler's fast64 assign path sees
+// one pointer word and hashes it without calling the type's hasher.
+type ptrFastKey struct{ p *ptrMapObj }
+
+// ptrStructMixedKey is a pointer, a string, a float, an empty interface and an
+// integer. Only the pointer and the interface's dynamic pointer are address
+// dependent; the string must still hash by content and -0 must equal +0.
+type ptrStructMixedKey struct {
+	p *ptrMapObj
+	s string
+	f float64
+	e any
+	n int
+}
+
+// ptrStructNestedKey is a nested struct carrying an array of pointers.
+type ptrStructNestedKey struct {
+	inner struct {
+		a [4]*ptrMapObj
+		n uint32
+	}
+	s string
+}
+
+// ptrStructArrayKey is an array of pointers under a struct key.
+type ptrStructArrayKey struct {
+	a [8]*ptrMapObj
+	n uint32
+}
+
+// ptrStructMapOrder builds maps whose keys are structs containing pointers in
+// several shapes: a plain pointer field (both the 16-byte generic path and the
+// eight-byte fast64 path), a nested struct with an array of pointers, a mixed
+// pointer/string/float/interface key, and the same structs as interface keys
+// (the typehash path). Every map grows past its small form, and the mixed map
+// stores a -0.0 key and looks it up as +0.0. The digest is iteration order
+// (values only, never addresses); bad counts any lookup that did not find the
+// value it inserted.
 func ptrStructMapOrder(size int) (string, int) {
+	objs := make([]*ptrMapObj, size)
+	for i := range objs {
+		objs[i] = &ptrMapObj{index: i}
+	}
+	bad := 0
+	var b strings.Builder
+
+	// The generic 16-byte struct path: insert, grow, delete and re-insert.
 	m := make(map[ptrStructKey]int)
 	keys := make([]ptrStructKey, size)
 	for i := range keys {
-		keys[i] = ptrStructKey{p: &ptrMapObj{index: i}, n: uint32(i)}
+		keys[i] = ptrStructKey{p: objs[i], n: uint32(i)}
 		m[keys[i]] = i
 	}
-	bad := 0
 	for i, k := range keys {
-		v, ok := m[k]
-		if !ok || v != i {
+		if v, ok := m[k]; !ok || v != i {
 			bad++
 		}
 	}
-	var b strings.Builder
-	for _, v := range m {
-		fmt.Fprintf(&b, "s%d,", v)
+	for i := 0; i < size; i += 3 {
+		delete(m, keys[i])
 	}
+	for i := 0; i < size; i += 2 {
+		m[keys[i]] = size + i
+	}
+	for i, k := range keys {
+		v, ok := m[k]
+		switch {
+		case i%2 == 0:
+			if !ok || v != size+i {
+				bad++
+			}
+		case i%3 == 0:
+			if ok {
+				bad++
+			}
+		case !ok || v != i:
+			bad++
+		}
+	}
+	for _, v := range m {
+		fmt.Fprintf(&b, "g%d,", v)
+	}
+	b.WriteByte('|')
+
+	// The eight-byte fast64 path: a struct whose only field is a pointer.
+	fm := make(map[ptrFastKey]int)
+	for i, o := range objs {
+		fm[ptrFastKey{p: o}] = i
+	}
+	for i, o := range objs {
+		if v, ok := fm[ptrFastKey{p: o}]; !ok || v != i {
+			bad++
+		}
+	}
+	for _, v := range fm {
+		fmt.Fprintf(&b, "f%d,", v)
+	}
+	b.WriteByte('|')
+
+	// A nested struct with an array of pointers.
+	nm := make(map[ptrStructNestedKey]int)
+	nk := make([]ptrStructNestedKey, size)
+	for i := range nk {
+		nk[i].s = "n"
+		nk[i].inner.n = uint32(i)
+		for j := range nk[i].inner.a {
+			nk[i].inner.a[j] = objs[(i+j)%size]
+		}
+		nm[nk[i]] = i
+	}
+	for i := range nk {
+		if v, ok := nm[nk[i]]; !ok || v != i {
+			bad++
+		}
+	}
+	for _, v := range nm {
+		fmt.Fprintf(&b, "n%d,", v)
+	}
+	b.WriteByte('|')
+
+	// An array of pointers directly under a struct key.
+	am := make(map[ptrStructArrayKey]int)
+	for i := 0; i < size; i++ {
+		k := ptrStructArrayKey{n: uint32(i)}
+		for j := range k.a {
+			k.a[j] = objs[(i+j)%size]
+		}
+		am[k] = i
+	}
+	for i := 0; i < size; i++ {
+		k := ptrStructArrayKey{n: uint32(i)}
+		for j := range k.a {
+			k.a[j] = objs[(i+j)%size]
+		}
+		if v, ok := am[k]; !ok || v != i {
+			bad++
+		}
+	}
+	for _, v := range am {
+		fmt.Fprintf(&b, "a%d,", v)
+	}
+	b.WriteByte('|')
+
+	// Mixed fields: the pointer and the interface's dynamic pointer take the
+	// identity path; the string is hashed by content; -0.0 and +0.0 are one
+	// key, as equality says.
+	mm := make(map[ptrStructMixedKey]int)
+	for i := 0; i < size; i++ {
+		mm[ptrStructMixedKey{p: objs[i], s: strings.Repeat("s", i%5), f: float64(i), e: any(objs[(i+1)%size]), n: i}] = i
+	}
+	for i := 0; i < size; i++ {
+		k := ptrStructMixedKey{p: objs[i], s: string([]byte(strings.Repeat("s", i%5))), f: float64(i), e: any(objs[(i+1)%size]), n: i}
+		if v, ok := mm[k]; !ok || v != i {
+			bad++
+		}
+	}
+	z := ptrStructMixedKey{p: objs[0], s: "z", f: 0, e: "v", n: -1}
+	neg := z
+	neg.f = math.Copysign(0, -1)
+	mm[z] = 90
+	if v, ok := mm[neg]; !ok || v != 90 {
+		bad++
+	}
+	mm[neg] = 91
+	if v, ok := mm[z]; !ok || v != 91 {
+		bad++
+	}
+	for _, v := range mm {
+		fmt.Fprintf(&b, "m%d,", v)
+	}
+	b.WriteByte('|')
+
+	// The same struct as an interface key: nilinterhash calls typehash, which
+	// is the other entry point into the identity hash.
+	im := make(map[any]int)
+	for i, k := range keys {
+		im[any(k)] = i
+	}
+	for i, k := range keys {
+		if v, ok := im[any(k)]; !ok || v != i {
+			bad++
+		}
+	}
+	for i := 0; i < size; i += 4 {
+		delete(im, any(keys[i]))
+	}
+	for _, v := range im {
+		fmt.Fprintf(&b, "i%d,", v)
+	}
+	b.WriteByte('|')
+
+	// An array dynamic type holding pointers takes typehash's array branch.
+	imap := make(map[any]int)
+	for i := 0; i < size; i++ {
+		imap[any([2]*ptrMapObj{objs[i], objs[(i+1)%size]})] = i
+	}
+	for i := 0; i < size; i++ {
+		if v, ok := imap[any([2]*ptrMapObj{objs[i], objs[(i+1)%size]})]; !ok || v != i {
+			bad++
+		}
+	}
+	for _, v := range imap {
+		fmt.Fprintf(&b, "t%d,", v)
+	}
+
 	return digest(b.String()), bad
 }
 
@@ -265,6 +450,9 @@ func TestChildPointerMapOrder(t *testing.T) {
 	order, bad := ptrMapOrder(2048)
 	fmt.Printf("PTRMAP %s\n", order)
 	fmt.Printf("PTRMAPBAD %d\n", bad)
+	sorder, sbad := ptrStructMapOrder(256)
+	fmt.Printf("PTRSTRUCT %s\n", sorder)
+	fmt.Printf("PTRSTRUCTBAD %d\n", sbad)
 }
 
 // TestContractPointerMapHashCrossProcess proves that a map keyed by a pointer
@@ -299,7 +487,11 @@ func TestContractPointerMapHashCrossProcess(t *testing.T) {
 				t.Fatalf("seed %s process %d: %s keys did not hash consistently across insert, lookup, grow and delete\n%s",
 					seed, proc, bad, out)
 			}
-			perSeed[seed] = append(perSeed[seed], field(t, out, "PTRMAP"))
+			if bad := field(t, out, "PTRSTRUCTBAD"); bad != "0" {
+				t.Fatalf("seed %s process %d: %s struct keys did not hash consistently across insert, lookup, grow and delete\n%s",
+					seed, proc, bad, out)
+			}
+			perSeed[seed] = append(perSeed[seed], field(t, out, "PTRMAP")+":"+field(t, out, "PTRSTRUCT"))
 		}
 	}
 	if err := compareProbe("ptrmap", seeds, perSeed, true); err != nil {
