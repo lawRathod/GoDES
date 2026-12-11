@@ -170,6 +170,14 @@ backwards: fix a violation rather than listing it.
   `torn` on `write` (the first half takes effect), and `enospc` on `write`. Profiles `lostfsync`,
   `tornwrite` and `enospc` declare the single-fault versions. They act only on a mounted disk, so a
   bench that declares one and never calls `Env.Mount` is refused.
+- The Temporal downstream arm (`TestBenchZombie`) records per-100 ms `offered` (workflow starts),
+  `goodput` (workflows completed successfully) and `attempts` (activity attempts, retries included)
+  buckets beside `downstream_inflight`, `zombie_slots` and `downstream_p99_ms`. `ds_service=exp`
+  draws each service time from the run seed's `temporal.downstream.service` substream with the
+  in-flight latency as the mean; the default is exact. The instrument windows (`TEMPORAL_RUN_MS`,
+  `TEMPORAL_DRAIN_MS`, `TEMPORAL_SAMPLE_MS`, `TEMPORAL_STORE_SETTLE_MS`) are captured before the
+  synctest bubble, because inside it `os.Getenv` sees only the node's environment (empty for the
+  harness).
 - A fault may name `Node` and, at a link site, `Peer`. The machine and disk planes judge the calling
   goroutine's node, the transport judges the sender's, and an untargeted fault acts on every node.
   Declare the names with `faults.NewFor(seed, t0, names, fs...)` (or `Bench.NodeNames`); a target the
