@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/faults"
-	rtseam "github.com/lawRathod/GoDES/internal/seam"
 	"github.com/lawRathod/GoDES/runner"
 )
 
@@ -175,12 +174,6 @@ func (s *partitionSystem) drive(t *testing.T) error {
 	s.d.Kept = len(want) - len(lost)
 
 	s.checks = s.verdicts()
-	// The drive is the window this bench owns. etcd's Close stops its server
-	// contexts by iterating a map, and the last stop can release two HTTP
-	// server chains in either order; that teardown tail is the system's, not
-	// the partition's, so the compared trace ends here. The record, checks and
-	// Stop still run in full.
-	rtseam.SeamTraceDisable()
 	return nil
 }
 
