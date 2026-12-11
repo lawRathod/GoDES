@@ -137,8 +137,13 @@ func TestTimelineSpanUsesTheRunNotTheLedgersCapacity(t *testing.T) {
 	}
 	rec.CPU.HorizonMs = 61_000
 	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger)
-	if !truncated || buckets != netMaxBuckets || span != netMaxBuckets*netBucketMs {
-		t.Fatalf("long run = %dms in %d bucket(s), truncated=%v; want a stated %d-bucket cap", span, buckets, truncated, netMaxBuckets)
+	if truncated || buckets != 610 || span != 61_000 {
+		t.Fatalf("61s run = %dms in %d bucket(s), truncated=%v; want the timeline's own 100ms grid", span, buckets, truncated)
+	}
+	rec.CPU.HorizonMs = 201_000
+	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger)
+	if !truncated || buckets != timelineMaxBuckets || span != timelineMaxBuckets*netBucketMs {
+		t.Fatalf("201s run = %dms in %d bucket(s), truncated=%v; want a stated %d-bucket cap", span, buckets, truncated, timelineMaxBuckets)
 	}
 }
 

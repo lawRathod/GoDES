@@ -129,7 +129,8 @@ backwards: fix a violation rather than listing it.
 
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `timeline.ndjson` is one line per node per 100 ms virtual-time step plus a meta line and event
-  lines. A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
+  lines; it runs to the run's span or 200 s, whichever is shorter. Its `cpu_span_ms` states where
+  the CPU ledger's own 600-bucket (60 s) table ends when the run outlives it. A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
   `dials`, `resets` and `fsyncs`; an event carries a fault-window, crash, restart, pause or phase
   boundary. It is filled only from hooks that already run in the bubble (the CPU ledger, the
   transport observer, the disk's sync observer), so it adds no goroutine or timer and is outside

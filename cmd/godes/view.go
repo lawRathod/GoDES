@@ -113,6 +113,7 @@ type viewMeta struct {
 	Profile   string `json:"profile"`
 	GridMs    int64  `json:"grid_ms"`
 	SpanMs    int64  `json:"span_ms"`
+	CPUSpanMs int64  `json:"cpu_span_ms,omitempty"`
 	Truncated bool   `json:"truncated,omitempty"`
 	Nodes     []struct {
 		Name  string `json:"name"`

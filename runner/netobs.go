@@ -12,6 +12,11 @@ import (
 const (
 	netBucketMs   = 100
 	netMaxBuckets = 600
+	// timelineMaxBuckets is the timeline's own cap: 200 s at 100 ms, enough
+	// for the shipped 180 s showcase and its teardown. The record's network
+	// series keeps its 600 buckets; only the viewer-facing timeline may run
+	// longer.
+	timelineMaxBuckets = 2000
 )
 
 // netObserver is a fake.TransportObserver, fake.DropObserver, fake.DialObserver
@@ -30,9 +35,12 @@ type netObserver struct {
 	series [netMaxBuckets]netBucketCounters
 	// dial and reset series are sparse per node: a bucket with no connect churn
 	// holds no map, and the build sorts names before writing.
-	dialSeries  [netMaxBuckets]map[string]int64
-	resetSeries [netMaxBuckets]map[string]int64
+	dialSeries  [timelineMaxBuckets]map[string]int64
+	resetSeries [timelineMaxBuckets]map[string]int64
 	folded      int64
+	// lastTimelineBucket is the last bucket any timeline event landed in, so
+	// a run longer than the record's 600-bucket series still has a span.
+	lastTimelineBucket int
 }
 
 // netLink is one link's counters: a labelled endpoint pair.
@@ -86,7 +94,7 @@ func (l *netLink) bucketFor(b int) *netLinkBucket {
 
 // addNode counts one event against a node in a sparse per-bucket map. The
 // caller holds the lock.
-func addNode(series *[netMaxBuckets]map[string]int64, b int, node string) {
+func addNode(series *[timelineMaxBuckets]map[string]int64, b int, node string) {
 	if series[b] == nil {
 		series[b] = map[string]int64{}
 	}
@@ -105,6 +113,24 @@ func (o *netObserver) linkFor(conn, peer string) *netLink {
 	return l
 }
 
+// timelineBucket is the viewer's busier slot for now: 180 s at 100 ms. It is
+// separate from the record's 600-bucket series, so extending the timeline does
+// not change record.json or its fingerprint.
+func (o *netObserver) timelineBucket() int {
+	ms := o.now()
+	if ms < 0 {
+		ms = 0
+	}
+	b := int(ms / netBucketMs)
+	if b >= timelineMaxBuckets {
+		b = timelineMaxBuckets - 1
+	}
+	if b > o.lastTimelineBucket {
+		o.lastTimelineBucket = b
+	}
+	return b
+}
+
 // bucket is the series slot for now. A run beyond the cap folds into the last bucket, which the record
 // reports rather than hiding.
 func (o *netObserver) bucket() int {
@@ -121,6 +147,7 @@ func (o *netObserver) bucket() int {
 
 // OnWrite implements fake.TransportObserver.
 func (o *netObserver) OnWrite(w fake.WriteObs) {
+	tb := o.timelineBucket()
 	b := o.bucket()
 	o.mu.Lock()
 	l := o.linkFor(w.Conn, w.Peer)
@@ -132,7 +159,7 @@ func (o *netObserver) OnWrite(w fake.WriteObs) {
 	if int64(w.Queued) > l.maxQueue {
 		l.maxQueue = int64(w.Queued)
 	}
-	lb := l.bucketFor(b)
+	lb := l.bucketFor(tb)
 	lb.messages++
 	lb.bytes += int64(w.Len)
 	if int64(w.Queued) > lb.maxQueue {
@@ -174,7 +201,7 @@ func (o *netObserver) OnLatency(l fake.LatencyObs) {
 }
 
 func (o *netObserver) OnDrop(d fake.DropObs) {
-	b := o.bucket()
+	b := o.timelineBucket()
 	o.mu.Lock()
 	l := o.linkFor(d.Conn, d.Peer)
 	l.drops++
@@ -185,7 +212,7 @@ func (o *netObserver) OnDrop(d fake.DropObs) {
 // OnDial implements fake.DialObserver: one count per connect attempt, in the
 // dialing node's lane.
 func (o *netObserver) OnDial(d fake.DialObs) {
-	b := o.bucket()
+	b := o.timelineBucket()
 	o.mu.Lock()
 	addNode(&o.dialSeries, b, d.Node)
 	o.mu.Unlock()
@@ -194,7 +221,7 @@ func (o *netObserver) OnDial(d fake.DialObs) {
 // OnReset implements fake.ResetObserver: one count per reset pair, in the
 // resetting endpoint's lane, and in the link's own row.
 func (o *netObserver) OnReset(r fake.ResetObs) {
-	b := o.bucket()
+	b := o.timelineBucket()
 	o.mu.Lock()
 	l := o.linkForFrom(r.Link)
 	if l.node == "" {

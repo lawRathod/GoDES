@@ -26,14 +26,17 @@ const timelineSchema = "godes.timeline.v1"
 // timelineMeta is the first line: the run's identity, its node table and the
 // signals this file carries.
 type timelineMeta struct {
-	Type      string         `json:"type"`
-	Schema    string         `json:"schema"`
-	Bench     string         `json:"bench"`
-	Seed      int64          `json:"seed"`
-	Arm       string         `json:"arm"`
-	Profile   string         `json:"profile"`
-	GridMs    int64          `json:"grid_ms"`
-	SpanMs    int64          `json:"span_ms"`
+	Type    string `json:"type"`
+	Schema  string `json:"schema"`
+	Bench   string `json:"bench"`
+	Seed    int64  `json:"seed"`
+	Arm     string `json:"arm"`
+	Profile string `json:"profile"`
+	GridMs  int64  `json:"grid_ms"`
+	SpanMs  int64  `json:"span_ms"`
+	// CPUSpanMs is where the CPU ledger's evidence ends when the run outlives
+	// its 600 buckets. Omitted when the ledger covers the whole span.
+	CPUSpanMs int64          `json:"cpu_span_ms,omitempty"`
 	Truncated bool           `json:"truncated,omitempty"`
 	Nodes     []timelineNode `json:"nodes"`
 	Signals   []string       `json:"signals"`
@@ -94,6 +97,13 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 	buckets, spanMs, truncated := timelineSpan(r, netObs, disk, ledger)
 
 	signals := timelineSignals(netObs, disk, ledger)
+	cpuSpanMs := int64(0)
+	if ledger.BucketNs > 0 && ledger.Buckets > 0 {
+		cpuSpanMs = min(spanMs, int64(ledger.Buckets)*ledger.BucketNs/1e6)
+	}
+	if cpuSpanMs >= spanMs {
+		cpuSpanMs = 0
+	}
 	var buf bytes.Buffer
 	meta := timelineMeta{
 		Type:      "meta",
@@ -104,6 +114,7 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 		Profile:   r.Profile,
 		GridMs:    netBucketMs,
 		SpanMs:    spanMs,
+		CPUSpanMs: cpuSpanMs,
 		Truncated: truncated,
 		Nodes:     nodes,
 		Signals:   signals,
@@ -200,13 +211,8 @@ func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CP
 		}
 	}
 	if netObs != nil {
-		for i := netMaxBuckets - 1; i >= 0; i-- {
-			if netObs.series[i].messages > 0 || netObs.series[i].maxQueue > 0 {
-				if int64(i+1)*netBucketMs > spanMs {
-					spanMs = int64(i+1) * netBucketMs
-				}
-				break
-			}
+		if end := int64(netObs.lastTimelineBucket+1) * netBucketMs; end > spanMs {
+			spanMs = end
 		}
 	}
 	if disk != nil {
@@ -220,8 +226,8 @@ func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CP
 	if buckets < 1 {
 		buckets = 1
 	}
-	if buckets > netMaxBuckets {
-		buckets, spanMs, truncated = netMaxBuckets, netMaxBuckets*netBucketMs, true
+	if buckets > timelineMaxBuckets {
+		buckets, spanMs, truncated = timelineMaxBuckets, timelineMaxBuckets*netBucketMs, true
 	}
 	return buckets, spanMs, truncated
 }

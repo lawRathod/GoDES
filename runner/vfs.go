@@ -231,8 +231,8 @@ func (a *armDisk) noteSync(node string) {
 		ms = 0
 	}
 	b := int(ms / netBucketMs)
-	if b >= netMaxBuckets {
-		b = netMaxBuckets - 1
+	if b >= timelineMaxBuckets {
+		b = timelineMaxBuckets - 1
 	}
 	a.syncMu.Lock()
 	s := a.syncs[node]
