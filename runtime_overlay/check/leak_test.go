@@ -85,6 +85,7 @@ var scoreboardSources = []scoreboardSource{
 	{name: "proc_self"},
 	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
+	{name: "pointer_map_order"},
 }
 
 // scoreboardPerNodeKeys are the values every virtualised row reports for each
@@ -105,6 +106,8 @@ type scoreboardProcess struct {
 	verdicts map[string]string
 	details  map[string]string
 	mapOrder string
+	ptrOrder string
+	ptrBad   string
 }
 
 func readRawClock() (syscall.Timespec, error) {
@@ -450,6 +453,9 @@ func TestChildLeakScoreboard(t *testing.T) {
 		order = append(order, byte(k))
 	}
 	fmt.Fprintf(&out, "MAPORDER %x\n", order)
+	ptrOrder, ptrBad := ptrMapOrder(256)
+	fmt.Fprintf(&out, "PTRORDER %s\n", ptrOrder)
+	fmt.Fprintf(&out, "PTRORDERBAD %d\n", ptrBad)
 	fmt.Print(out.String())
 }
 
@@ -536,18 +542,28 @@ func TestLeakScoreboard(t *testing.T) {
 	// hash key from DSTSEED, so the three fresh processes must iterate one map
 	// in the same order.
 	mapOrders := map[string]bool{}
+	ptrOrders := map[string]bool{}
 	for _, p := range procs {
 		mapOrders[p.mapOrder] = true
+		ptrOrders[p.ptrOrder] = true
+		if p.ptrBad != "0" {
+			t.Fatalf("pointer-keyed map lookups failed in one process (%s keys did not hash consistently): %v",
+				p.ptrBad, p.details["pointer_map_order"])
+		}
 	}
 	mapLeaks := len(mapOrders) > 1
+	ptrLeaks := len(ptrOrders) > 1
 
 	// Every child must agree on every verdict, and the table must match.
 	for name, want := range expected {
 		first := ""
 		for i, p := range procs {
 			got := p.verdicts[name]
-			if got == "" && name == "map_hash_seed" {
+			switch {
+			case got == "" && name == "map_hash_seed":
 				got = verdict(mapLeaks)
+			case got == "" && name == "pointer_map_order":
+				got = verdict(ptrLeaks)
 			}
 			if got == "" {
 				t.Fatalf("process %d reported no verdict for %s:\n%s", i+1, name, p.details[name])
@@ -674,6 +690,16 @@ func parseScoreboard(t *testing.T, out string) scoreboardProcess {
 				t.Fatalf("bad MAPORDER line %q", line)
 			}
 			p.mapOrder = fields[1]
+		case "PTRORDER":
+			if len(fields) != 2 {
+				t.Fatalf("bad PTRORDER line %q", line)
+			}
+			p.ptrOrder = fields[1]
+		case "PTRORDERBAD":
+			if len(fields) != 2 {
+				t.Fatalf("bad PTRORDERBAD line %q", line)
+			}
+			p.ptrBad = fields[1]
 		}
 	}
 	if len(p.nodes) != len(scoreboardNodes) {
@@ -681,6 +707,9 @@ func parseScoreboard(t *testing.T, out string) scoreboardProcess {
 	}
 	if p.mapOrder == "" {
 		t.Fatalf("child reported no MAPORDER:\n%s", out)
+	}
+	if p.ptrOrder == "" || p.ptrBad == "" {
+		t.Fatalf("child reported no PTRORDER/PTRORDERBAD:\n%s", out)
 	}
 	return p
 }
