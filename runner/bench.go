@@ -3,6 +3,7 @@ package runner
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"github.com/lawRathod/GoDES/faults"
 	rtseam "github.com/lawRathod/GoDES/internal/seam"
@@ -177,7 +178,12 @@ func (e Env) NodeWith(name string, cfg NodeConfig, fn func()) {
 type Bench[S any] struct {
 	// Name labels the run in a budget abort and in the report line.
 	Name string
-	Exp  string
+	// TestName is the Go test that called Run, for a bench that is a user's
+	// godes test rather than a TestBench. It is the test itself, including any
+	// enclosing subtests but not the seed subtest, so the record can print and
+	// replay a selector for it. Empty for a bench.
+	TestName string
+	Exp      string
 	// Seeds are the runs. One seed is one world: it draws the config and the fault schedule.
 	Seeds []int64
 	// Budget is the wall-clock limit for one seed. A wedged bubble cannot advance virtual time, so
@@ -258,6 +264,11 @@ type Bench[S any] struct {
 	// a no_wedge verdict of NA instead of FAIL, and a deadlock before the
 	// checks does not fail the test.
 	ExpectsStall bool
+	// OnRecord, when set, receives every arm's row after the arm finishes.
+	// godes.Run uses it to keep a failing seed's record for its replay
+	// command; the record is otherwise written only when DST_RECORD names a
+	// root.
+	OnRecord func(Record)
 }
 
 const defaultSettle = 5 * time.Millisecond
@@ -441,7 +452,7 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 	if err != nil {
 		t.Fatalf("runner: %s: %v", b.Name, err)
 	}
-	sched, err := scheduleFor(runSeed, profile, b.NodeFaults, b.NodeNames)
+	sched, err := scheduleForRun(runSeed, profile, b.NodeFaults, b.NodeNames)
 	if err != nil {
 		t.Fatalf("runner: %s: fault schedule: %v", b.Name, err)
 	}
@@ -452,9 +463,16 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 		t.Fatalf("runner: %s: %v", b.Name, err)
 	}
 
+	recordOut := func(r Record) {
+		emit(t, r)
+		if b.OnRecord != nil {
+			b.OnRecord(r)
+		}
+	}
+
 	if sched == nil {
 		first := runArm(t, b, runSeed, profile, "quiet", nil, RegimeWindow{})
-		emit(t, first)
+		recordOut(first)
 		if b.OneBubblePerProcess {
 			t.Logf("runner: %s@seed%d: one arm per process -- this target keeps process-global state that "+
 				"adopts the first bubble, so the pair and the determinism check are taken across runs and "+
@@ -468,7 +486,7 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 				return
 			}
 			again := runArm(t, b, runSeed, profile, "quiet-again", nil, RegimeWindow{})
-			emit(t, again)
+			recordOut(again)
 			if again.Fingerprint != first.Fingerprint {
 				t.Errorf("runner: %s@seed%d: the instrument is not deterministic -- two identical runs "+
 					"produced different evidence (%s vs %s). Every other row of this sweep is void until "+
@@ -481,7 +499,7 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 	if b.OneBubblePerProcess {
 		// Only the armed arm: the control is another run of the same seed with no profile, and the join
 		// is the analysis's. Running both here would be a second bubble in this process.
-		emit(t, runArm(t, b, runSeed, profile, "armed", sched, RegimeWindow{}))
+		recordOut(runArm(t, b, runSeed, profile, "armed", sched, RegimeWindow{}))
 		t.Logf("runner: %s@seed%d: one arm per process -- the control is a separate run of this seed "+
 			"with DSTFAULTS=quiet, joined on (bench, seed)", b.Name, runSeed)
 		return
@@ -494,8 +512,8 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 		t.Logf("%s@seed%d: %s", b.Name, runSeed, diff.Line())
 	}
 	armed.FingerprintControl = control.Fingerprint
-	emit(t, armed)
-	emit(t, control)
+	recordOut(armed)
+	recordOut(control)
 
 	if armed.Fingerprint == control.Fingerprint {
 		t.Logf("runner: %s@seed%d: the fault fired %d time(s) and the evidence is identical to the "+
@@ -508,7 +526,7 @@ func runSeed[S any](t *testing.T, b Bench[S], runSeed int64) {
 			return
 		}
 		again := runArm(t, b, runSeed, profile, "control-again", nil, episode)
-		emit(t, again)
+		recordOut(again)
 		if again.Fingerprint != control.Fingerprint {
 			t.Errorf("runner: %s@seed%d: the instrument is not deterministic -- two identical runs "+
 				"produced different evidence (%s vs %s). Every other row of this sweep is void until "+
@@ -685,6 +703,46 @@ func applyOverrides(fs []faults.Fault) ([]faults.Fault, error) {
 	return fs, nil
 }
 
+// resolvedFaultsEnv carries a record's resolved schedule into a replay. It is
+// the record's fault list, not a profile name: replay must not re-derive the
+// schedule from a profile whose definition could differ.
+const resolvedFaultsEnv = "DSTFAULTS_RESOLVED"
+
+// scheduleForRun is scheduleFor with the replay override: when the
+// environment names a resolved schedule, that schedule is built verbatim
+// (targets included) instead of resolving the profile and its overrides.
+func scheduleForRun(runSeed int64, name string, extra []faults.Fault, nodes []string) (*faults.Schedule, error) {
+	raw := os.Getenv(resolvedFaultsEnv)
+	if raw == "" {
+		return scheduleFor(runSeed, name, extra, nodes)
+	}
+	var in []FaultInput
+	if err := json.Unmarshal([]byte(raw), &in); err != nil {
+		return nil, fmt.Errorf("%s: %w", resolvedFaultsEnv, err)
+	}
+	if len(in) == 0 {
+		return nil, nil
+	}
+	names := append([]string(nil), nodes...)
+	fs := make([]faults.Fault, 0, len(in))
+	for i, row := range in {
+		f, err := row.Fault()
+		if err != nil {
+			return nil, fmt.Errorf("%s: fault %d: %w", resolvedFaultsEnv, i, err)
+		}
+		fs = append(fs, f)
+		names = append(names, f.Node, f.Peer)
+	}
+	s, err := faults.NewFor(uint64(runSeed), 0, names, fs...)
+	if err != nil {
+		return nil, fmt.Errorf("runner: %s: %w", resolvedFaultsEnv, err)
+	}
+	if err := validateDiskFaults(s); err != nil {
+		return nil, err
+	}
+	return s, nil
+}
+
 func scheduleFor(runSeed int64, name string, extra []faults.Fault, nodes []string) (*faults.Schedule, error) {
 	profile, only, err := splitProfile(name)
 	if err != nil {
@@ -804,6 +862,12 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			t.Fatalf("runner: %s: %v", label, err)
 		}
 	}
+	// The bubble's node environment hides the host's build-identity names, so
+	// read them before it starts; an abort row is written inside it.
+	recTags := os.Getenv("DST_RECORD_TAGS")
+	recOverlay := os.Getenv("DST_RECORD_OVERLAY")
+	recDirty := os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true"
+	renv := captureRunEnv()
 	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
 	phase := &atomic.Value{}
 	opts := Options{
@@ -819,7 +883,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		Budget:       budgetOf(b),
 		Schedule:     sched,
 		Episode:      episode,
-		Pinned:       PinNames(),
+		Pinned:       renv.pinNames,
 		ExpectsStall: b.ExpectsStall,
 		// A nil schedule here is the runner's own decision that this arm is fault-free (the control, or a
 		// quiet cell), so Drive must not go behind it and read DSTFAULTS. See Options.Unfaulted.
@@ -829,6 +893,17 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 				return ""
 			}
 			return b.Describe(sys)
+		},
+		OnFail: func() {
+			row := abortRecord(b, runSeed, arm, profile, sched, runDir, recTags, recOverlay, recDirty, renv)
+			if b.OnRecord != nil {
+				b.OnRecord(row)
+			}
+			if row.RunDir != "" {
+				if err := writeRecordFile(row.RunDir, row); err != nil {
+					fmt.Fprintf(os.Stderr, "runner: %s: %v\n", label, err)
+				}
+			}
 		},
 	}
 	wedged := Drive(t, opts, func(bt *testing.T) error {
@@ -1005,7 +1080,13 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	}
 
 	r := recordOf(b, runSeed, arm, profile, outcome, desc, details, deadlines, wedge, envelope, sched,
-		verdicts, regime, time.Since(wallStart))
+		verdicts, regime, time.Since(wallStart), renv)
+	r.Inputs = inputsOf(b, runSeed, arm, profile, sched, r.Nodes, renv)
+	if r.Inputs != nil {
+		var evs []rtseam.TraceEvent
+		r.Inputs.Trace, evs = traceSnapshot()
+		r.traceEvents = evs
+	}
 	r.Series = seriesOf(samples, b.Units)
 	r.Samples = b.SamplesNote
 	r.CPU = cpuBlock(cpuSpan.Milliseconds())
@@ -1128,7 +1209,7 @@ func expOf[S any](b Bench[S], profile string) string {
 
 func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string, details any,
 	deadlines map[string]int, wedge *Wedge, envelope string, sched *faults.Schedule, verdicts []Verdict,
-	regime *Regime, wall time.Duration) Record {
+	regime *Regime, wall time.Duration, env runEnv) Record {
 	r := Record{
 		Bench: b.Name,
 		// The schema this row was written against. Bumped only when a reader would otherwise misread an
@@ -1151,7 +1232,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		Pointer:       pointerRecord(),
 		Sched:         schedBlock(),
 
-		Pinned: PinNames(),
+		Pinned: env.pinNames,
 	}
 	r.Clocks = clockRecords(sched)
 	if b.World != nil {

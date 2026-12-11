@@ -69,8 +69,6 @@ func seamGateMask() uint64 { return 0 }
 
 func seamSeedValue() uint64 { return 0 }
 
-func seamReplayOverflow() uint64 { return 0 }
-
 func seamSwitchDelayK() uint32 { return 0 }
 
 func seamIdentReset() {}

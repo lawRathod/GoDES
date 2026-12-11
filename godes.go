@@ -175,22 +175,45 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 		seen[s] = true
 		t.Run(fmt.Sprintf("seed=%d", s), func(st *testing.T) {
 			st.Helper()
+			var (
+				records []runner.Record
+				childIn string
+			)
 			st.Cleanup(func() {
-				if st.Failed() {
-					st.Logf("rerun this seed:\n  %s", rerunCommand(st.Name(), s))
+				if !st.Failed() {
+					return
 				}
+				path := ""
+				if inChild {
+					if p, err := writeReplayRecord(records); err != nil {
+						st.Logf("godes: seed %d: no replay record: %v", s, err)
+					} else {
+						path = p
+						// The parent process owns the user-facing line; this
+						// process's output is only its log.
+						fmt.Fprintf(os.Stdout, "%s %s\n", replayRecordMarker, path)
+						return
+					}
+				} else if p := markerPath(childIn); p != "" {
+					path = p
+				}
+				if path != "" {
+					st.Logf("rerun this seed:\n  go tool godes replay %s", shellQuote(path))
+					return
+				}
+				st.Logf("rerun this seed: no record was written (the seed failed before the runner produced a row)")
 			})
 			if inChild {
 				// This process is already one seed's: a rerun named it, or
 				// godes.Run is running inside the child that did.
-				runSeed(st, opts, fn, s)
+				runSeed(st, opts, fn, s, func(r runner.Record) { records = append(records, r) })
 				return
 			}
 			// A world is reproducible only when it is the first one this
 			// process runs: the runtime's pointer identities, map hash key and
 			// goroutine stamps survive a bubble. Run it in a fresh test binary,
 			// exactly as a bench runs one seed per process.
-			runSeedChild(st, s)
+			childIn = runSeedChild(st, s)
 		})
 	}
 }
@@ -205,11 +228,54 @@ func hasGlobalSeed() bool {
 	return ok
 }
 
+// replayRecordMarker is the one machine-readable line a seed child prints when
+// its record is worth replaying. The parent reads it and owns the human rerun
+// line, so the user sees one command rather than the child's log copy too.
+const replayRecordMarker = "GODESRECORD"
+
+// markerPath is the last record path a child announced, or "".
+func markerPath(output string) string {
+	path := ""
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, replayRecordMarker+" ") {
+			path = strings.TrimSpace(strings.TrimPrefix(line, replayRecordMarker+" "))
+		}
+	}
+	return path
+}
+
+// writeReplayRecord keeps one failing seed's record in a fresh directory and
+// returns its path. The nominal arm (quiet or armed) is the one whose rerun
+// reproduces the seed; the control arms are the same world without the faults.
+func writeReplayRecord(records []runner.Record) (string, error) {
+	if len(records) == 0 {
+		return "", errors.New("the runner produced no row")
+	}
+	pick := records[0]
+	for _, r := range records {
+		if r.Arm == "quiet" || r.Arm == "armed" {
+			pick = r
+			break
+		}
+	}
+	pick.Outcome = "test-failed"
+	pick.Failure = "the seed's test assertions failed"
+	if pick.Inputs != nil {
+		pick.Inputs.TestFailed = true
+	}
+	dir, err := os.MkdirTemp("", "godes-replay-")
+	if err != nil {
+		return "", err
+	}
+	return runner.WriteRecord(dir, pick)
+}
+
 // runSeedChild runs one seed in a fresh copy of this test binary, with DSTSEED
 // set, and reports the child's output as this subtest's log. The child has the
 // same build, working directory and flags, so its trace is the one a
-// `godes test -seed N` rerun produces.
-func runSeedChild(t *testing.T, s int64) {
+// `godes test -seed N` rerun produces. It returns the child's combined output.
+func runSeedChild(t *testing.T, s int64) string {
 	t.Helper()
 	exe, err := os.Executable()
 	if err != nil {
@@ -224,6 +290,7 @@ func runSeedChild(t *testing.T, s int64) {
 	if runErr != nil {
 		t.Errorf("godes: seed %d failed: %v", s, runErr)
 	}
+	return string(out)
 }
 
 // runPattern turns a test's full name into a go test -run pattern that selects
@@ -280,11 +347,13 @@ func childEnv(s int64) []string {
 // runSeed is one seed's world, as one runner arm. The runner owns the bubble,
 // the seam, the fault schedule and the disk; godes only adapts the user's
 // world function to its Build/Drive pair.
-func runSeed(t *testing.T, opts Options, fn func(*World), s int64) {
+func runSeed(t *testing.T, opts Options, fn func(*World), s int64, onRecord func(runner.Record)) {
 	t.Helper()
 
 	b := runner.Bench[*World]{
 		Name:         t.Name(),
+		TestName:     t.Name(),
+		OnRecord:     onRecord,
 		Seeds:        []int64{s},
 		Budget:       budgetOf(opts.Budget),
 		Profile:      opts.Faults,
@@ -404,23 +473,6 @@ func (w *World) fail(err error) {
 	w.mu.Lock()
 	w.errs = append(w.errs, err)
 	w.mu.Unlock()
-}
-
-// rerunCommand is the line a failing seed prints. The test binary's working
-// directory is the package directory, so "." names the same package. The
-// pattern keeps every enclosing subtest, not just the top-level function, and
-// -seed makes the named seed the only one that runs.
-func rerunCommand(testName string, s int64) string {
-	parts := strings.Split(testName, "/")
-	seedPart := fmt.Sprintf("seed=%d", s)
-	if n := len(parts); n > 0 && parts[n-1] == seedPart {
-		parts = parts[:n-1]
-	}
-	for i, p := range parts {
-		parts[i] = "^" + regexp.QuoteMeta(p) + "$"
-	}
-	parts = append(parts, "^"+seedPart+"$")
-	return fmt.Sprintf("go tool godes test . -run %s -seed %d", shellQuote(strings.Join(parts, "/")), s)
 }
 
 // shellQuote makes a value safe to paste into a POSIX shell. The values here

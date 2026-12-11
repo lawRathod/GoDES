@@ -58,6 +58,11 @@ type Options struct {
 	RecordOverlay string
 	Report        func() string
 	Script        func() *Director
+	// OnFail is called from the bubble's defer when the body failed and
+	// synctest.Test is about to end the test outside the bubble, which skips
+	// the normal record path. It runs while the arm's counters still belong
+	// to it, so a user assertion failure can still leave a replayable row.
+	OnFail func()
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -198,9 +203,13 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 			r := recover()
 			if r == nil {
 				// synctest.Test calls t.FailNow outside the bubble when the
-				// body failed, which skips the evidence below. Print it here,
-				// while this run's counters are still its own.
+				// body failed, which skips the evidence below. Keep the row
+				// and print the evidence here, while this run's counters are
+				// still its own.
 				if t.Failed() {
+					if o.OnFail != nil {
+						o.OnFail()
+					}
 					printSeamEvidence()
 				}
 				return

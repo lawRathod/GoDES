@@ -171,9 +171,6 @@ func dstSeedValue() uint64
 //go:linkname dstMapAESProbe runtime.dstMapAESProbe
 func dstMapAESProbe() bool
 
-//go:linkname dstReplayOverflow runtime.dstReplayOverflow
-func dstReplayOverflow() uint64
-
 // Test-facing probes for runtime-internal draws (see _seam/base.go).
 //
 //go:linkname dstCheapRandProbe runtime.dstCheapRandProbe

@@ -254,8 +254,6 @@ const (
 	seamGateTrace
 )
 
-const seamGateReplayShift = 8
-
 func SeamFeatureWrite(w io.Writer) (int, error) {
 	if !SeamPresent() {
 		return 0, nil
@@ -267,10 +265,9 @@ func SeamFeatureWrite(w io.Writer) (int, error) {
 		}
 		return 0
 	}
-	return fmt.Fprintf(w, "SEAMFEAT seed=%d reach=%d locks=%d ident=%d esc=%d trace=%d replay=%d sweep=%d replay_over=%d\n",
+	return fmt.Fprintf(w, "SEAMFEAT seed=%d reach=%d locks=%d ident=%d esc=%d trace=%d sweep=%d\n",
 		seamSeedValue(), bit(seamGateReach), bit(seamGateLocks), bit(seamGateIdent),
-		bit(seamGateEsc), bit(seamGateTrace), (m>>seamGateReplayShift)&3,
-		seamSwitchDelayK(), seamReplayOverflow())
+		bit(seamGateEsc), bit(seamGateTrace), seamSwitchDelayK())
 }
 
 func SeamIdentReset() { seamIdentReset() }
@@ -371,6 +368,33 @@ func SeamTraceDisable() { seamTraceDisable() }
 
 // SeamTraceStats returns the recorded event count and the order-sensitive hash over every recorded event.
 func SeamTraceStats() (events, hash uint64) { return seamTraceStats() }
+
+// TraceEvent is one schedule-trace event: what happened, whose seed the event
+// belongs to, the goroutine, and the site. A spawn's and a ready's site is the
+// parent or waker goroutine; a park's site is the caller PC.
+type TraceEvent struct {
+	Kind   uint8
+	Actor  uint64
+	Goid   uint64
+	Parent uint64
+}
+
+// SeamTraceEvents returns the verbatim event prefix the runtime kept: at most
+// seamTraceBuf events. The hash from SeamTraceStats covers every event,
+// including the ones beyond this prefix.
+func SeamTraceEvents() []TraceEvent {
+	events, _ := seamTraceStats()
+	n := events
+	if n > seamTraceBuf {
+		n = seamTraceBuf
+	}
+	out := make([]TraceEvent, 0, n)
+	for i := uint64(0); i < n; i++ {
+		kind, actor, goid, parent := seamTraceAt(i)
+		out = append(out, TraceEvent{Kind: kind, Actor: actor, Goid: goid, Parent: parent})
+	}
+	return out
+}
 
 func SeamTraceWrite(w io.Writer) (uint64, error) {
 	events, _ := seamTraceStats()

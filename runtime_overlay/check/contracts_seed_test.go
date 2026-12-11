@@ -172,8 +172,8 @@ func TestChildGateDump(t *testing.T) {
 		}
 		return 0
 	}
-	fmt.Printf("GATES reach=%d locks=%d ident=%d esc=%d trace=%d replay=%d sweep=%d\n",
-		bit(1<<0), bit(1<<1), bit(1<<2), bit(1<<3), bit(1<<4), (m>>8)&3, dstSwitchDelayK())
+	fmt.Printf("GATES reach=%d locks=%d ident=%d esc=%d trace=%d sweep=%d\n",
+		bit(1<<0), bit(1<<1), bit(1<<2), bit(1<<3), bit(1<<4), dstSwitchDelayK())
 }
 
 func TestChildSwitchDelay(t *testing.T) {
@@ -328,9 +328,6 @@ func TestContractFeatureGates(t *testing.T) {
 			t.Errorf("default %s=%d, want 1", k, def[k])
 		}
 	}
-	if def["replay"] != 1 {
-		t.Errorf("default replay=%d, want 1", def["replay"])
-	}
 
 	for _, spec := range []struct{ env, field string }{
 		{"DSTREACH", "reach"}, {"DSTLOCKS", "locks"}, {"DSTIDENT", "ident"},
@@ -350,12 +347,6 @@ func TestContractFeatureGates(t *testing.T) {
 		}
 	}
 
-	replay := parse(mustChild(t, "TestChildGateDump", map[string]string{
-		"OVERLAY_CHILD_GATES": "1", "DSTREPLAY": "2",
-	}, 30*time.Second))
-	if replay["replay"] != 2 {
-		t.Errorf("DSTREPLAY=2 -> replay=%d", replay["replay"])
-	}
 	sweep := parse(mustChild(t, "TestChildGateDump", map[string]string{
 		"OVERLAY_CHILD_GATES": "1", "DSSWEEP": "3",
 	}, 30*time.Second))
