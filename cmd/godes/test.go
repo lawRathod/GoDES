@@ -32,6 +32,11 @@ godes flags:
 Everything else is passed to go test; -overlay, -modfile and -mod are refused
 because godes test supplies them. Run from inside the module under test.
 
+A module needs GoDES as a requirement (a local replace is fine) and
+  tool github.com/lawRathod/GoDES/cmd/godes
+in its go.mod, one line added with "go get -tool" or by hand. godes test
+never writes the module's go.mod or go.sum.
+
 The generated modfile is a copy of the module's go.mod and go.sum with
   replace golang.org/x/sys => <GoDES checkout>/third_party/x-sys
 added. It is named .godes-*.mod beside go.mod and removed when the command

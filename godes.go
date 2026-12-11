@@ -156,6 +156,9 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 	}
 	seen := map[int64]bool{}
 	for _, s := range seeds {
+		if s <= 0 {
+			t.Fatalf("godes: seed %d: want a positive seed", s)
+		}
 		if seen[s] {
 			continue
 		}
@@ -248,7 +251,7 @@ func childArgs(args []string, pattern string) []string {
 }
 
 // childEnv is this process's environment with DSTSEED naming the child's seed
-// and the stale per-run selectors removed.
+// and the parent's own seed removed.
 func childEnv(s int64) []string {
 	out := make([]string, 0, len(os.Environ())+1)
 	for _, kv := range os.Environ() {
