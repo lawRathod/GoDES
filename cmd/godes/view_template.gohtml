@@ -736,7 +736,23 @@
     };
     const offered = (sOffer.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
     const goodput = (sGood.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-    const pairs = offered.map(p => ({t: p.at_ms, x: p.v, y: interp(goodput, p.at_ms)})).filter(p => p.y !== null);
+    const gridMs = (tl.meta && tl.meta.grid_ms) || 100;
+    const phaseRate = (unit) => (!unit || /^count$/i.test(unit)) ? 1000 / gridMs : 1;
+    const rateO = phaseRate(sOffer.unit), rateG = phaseRate(sGood.unit);
+    const rawPairs = offered.map(p => ({t: p.at_ms, x: p.v * rateO, y: interp(goodput, p.at_ms) * rateG})).filter(p => p.y !== null);
+    // One-second means keep the branch visible instead of drawing every
+    // 100 ms zero/count flip as a zig-zag. The legend says so.
+    const smoothPairs = (list, win) => {
+      const bins = new Map();
+      for (const p of list) {
+        const b = Math.floor(p.t / win);
+        const a = bins.get(b) || {t: b * win + win / 2, x: 0, y: 0, n: 0};
+        a.x += p.x; a.y += p.y; a.n++;
+        bins.set(b, a);
+      }
+      return [...bins.values()].sort((a, b) => a.t - b.t).map(a => ({t: a.t, x: a.x / a.n, y: a.y / a.n}));
+    };
+    const pairs = smoothPairs(rawPairs, 1000);
     if (pairs.length < 1) return;
     let ctlPairs = [];
     if (ctl && ctl.record) {
@@ -745,7 +761,8 @@
       if (co && cg) {
         const coPts = (co.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
         const cgPts = (cg.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-        ctlPairs = coPts.map(p => ({t: p.at_ms, x: p.v, y: interp(cgPts, p.at_ms)})).filter(p => p.y !== null);
+        const crO = phaseRate(co.unit), crG = phaseRate(cg.unit);
+        ctlPairs = smoothPairs(coPts.map(p => ({t: p.at_ms, x: p.v * crO, y: interp(cgPts, p.at_ms) * crG})).filter(p => p.y !== null), 1000);
       }
     }
     $("phase-card").hidden = false;
@@ -780,8 +797,9 @@
     svgEl("line", {x1: ml, x2: ml, y1: mt, y2: PH - mb, stroke: "#8b98a8", "stroke-width": 1.2}, s);
     if (minY < 0) svgEl("line", {x1: ml, x2: PW - mr, y1: py(0), y2: py(0), stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
     if (minX < 0) svgEl("line", {x1: px(0), x2: px(0), y1: mt, y2: PH - mb, stroke: "#cbd5e1", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
-    txt(s, (ml + PW - mr) / 2, PH - 12, "offered load" + (sOffer.unit ? " (" + sOffer.unit + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
-    const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (sGood.unit ? " (" + sGood.unit + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    const axisUnit = (unit, rate) => unit ? (rate !== 1 ? unit + "/s" : unit) : (rate !== 1 ? "per s" : "");
+    txt(s, (ml + PW - mr) / 2, PH - 12, "offered load" + (axisUnit(sOffer.unit, rateO) ? " (" + axisUnit(sOffer.unit, rateO) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (axisUnit(sGood.unit, rateG) ? " (" + axisUnit(sGood.unit, rateG) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
     yl.setAttribute("transform", `rotate(-90 16 ${(mt + PH - mb) / 2})`);
 
     if (ctlPairs.length) {
@@ -813,7 +831,7 @@
       label(last, "end · " + fmtMs(last.t), 16);
     }
     // HTML side: the time legend and the reading
-    $("phase-hint").textContent = "Offered load against goodput, coloured by time; the control is dashed grey.";
+    $("phase-hint").textContent = "Offered load against goodput, coloured by time (1 s means); the control is dashed grey.";
     const copy = $("phase-copy");
     copy.textContent = "";
     const p1 = document.createElement("p");
