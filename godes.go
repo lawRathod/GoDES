@@ -11,29 +11,36 @@
 //			w.Node("server", godes.NodeOptions{}, func() {
 //				ln, err := net.Listen("tcp", "127.0.0.1:0")
 //				if err != nil {
-//					t.Error(err)
+//					w.T().Error(err)
 //					return
 //				}
 //				defer ln.Close()
 //				address <- ln.Addr().String()
 //				conn, err := ln.Accept()
 //				if err != nil {
-//					t.Error(err)
+//					w.T().Error(err)
 //					return
 //				}
-//				fmt.Fprintln(conn, "hello")
-//				conn.Close()
+//				defer conn.Close()
+//				if _, err := bufio.NewReader(conn).ReadString('\n'); err != nil {
+//					w.T().Error(err)
+//					return
+//				}
+//				fmt.Fprintln(conn, "pong")
+//				// The client closes after reading the reply.
+//				io.Copy(io.Discard, conn)
 //			})
 //			w.Node("client", godes.NodeOptions{}, func() {
 //				conn, err := net.Dial("tcp", <-address)
 //				if err != nil {
-//					t.Error(err)
+//					w.T().Error(err)
 //					return
 //				}
 //				defer conn.Close()
+//				fmt.Fprintln(conn, "ping")
 //				line, err := bufio.NewReader(conn).ReadString('\n')
-//				if err != nil || line != "hello\n" {
-//					t.Errorf("read %q, %v", line, err)
+//				if err != nil || line != "pong\n" {
+//					w.T().Errorf("read %q, %v", line, err)
 //				}
 //			})
 //		})
@@ -395,12 +402,20 @@ func (w *World) fail(err error) {
 }
 
 // rerunCommand is the line a failing seed prints. The test binary's working
-// directory is the package directory, so "." names the same package; the
-// regex selects the seed's subtest and -seed makes it the only one that runs.
+// directory is the package directory, so "." names the same package. The
+// pattern keeps every enclosing subtest, not just the top-level function, and
+// -seed makes the named seed the only one that runs.
 func rerunCommand(testName string, s int64) string {
-	parent, _, _ := strings.Cut(testName, "/")
-	return fmt.Sprintf("go tool godes test . -run %s -seed %d",
-		shellQuote("^"+parent+"$/^seed="+fmt.Sprint(s)+"$"), s)
+	parts := strings.Split(testName, "/")
+	seedPart := fmt.Sprintf("seed=%d", s)
+	if n := len(parts); n > 0 && parts[n-1] == seedPart {
+		parts = parts[:n-1]
+	}
+	for i, p := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(p) + "$"
+	}
+	parts = append(parts, "^"+seedPart+"$")
+	return fmt.Sprintf("go tool godes test . -run %s -seed %d", shellQuote(strings.Join(parts, "/")), s)
 }
 
 // shellQuote makes a value safe to paste into a POSIX shell. The values here
