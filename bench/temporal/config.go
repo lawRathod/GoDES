@@ -48,6 +48,13 @@ func windowMs(env string, def int64) int64 {
 	return n
 }
 
+// windowEnv captures the instrument's four windows once. It must be called before the run enters
+// its synctest bubble: inside the bubble os.Getenv sees only the node's environment, which is empty
+// for the harness, so a window read there would silently fall back to its default.
+func windowEnv() (runMs, drainMs, sampleMs, settleMs int64) {
+	return runWindowMs(), drainWindowMs(), sampleEveryMs(), storeSettleMs()
+}
+
 // Restart is one worker restart inside a run: the worker's process dies at AtMs and a new one starts PauseMs later, while the CALLER stays connected.
 type Restart struct {
 	AtMs int64

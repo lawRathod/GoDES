@@ -138,8 +138,7 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 	envPins, pinErr := PinsFromEnv(os.Getenv)
 	// The instrument's windows are read here, before the runner enters its synctest bubble: inside
 	// the bubble os.Getenv is the node's environment, which is empty for the harness.
-	runMs, drainMs := runWindowMs(), drainWindowMs()
-	sampleMs, settleMs := sampleEveryMs(), storeSettleMs()
+	runMs, drainMs, sampleMs, settleMs := windowEnv()
 	world := func(seed int64) Config {
 		cfg := SampleConfig(seed)
 		cfg.RunMs, cfg.DrainMs = runMs, drainMs
