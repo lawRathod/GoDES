@@ -59,7 +59,7 @@ var fileTruncate = Case{
 		if err != nil {
 			return []string{Fact("open", Kind(err))}
 		}
-		defer f.Close()
+		defer closeLater(f)
 		shrinkErr := f.Truncate(3)
 		shrunk, shrunkErr := os.ReadFile(path)
 		growErr := f.Truncate(6)
@@ -138,7 +138,7 @@ var fileFsyncUnderFault = Case{
 		if err != nil {
 			return []string{Fact("open", Kind(err))}
 		}
-		defer f.Close()
+		defer closeLater(f)
 		_, writeErr := f.Write([]byte("data"))
 		syncErr := f.Sync()
 		return []string{Fact("write", Kind(writeErr)), Fact("sync", Kind(syncErr))}
@@ -156,7 +156,7 @@ var fileFsyncSucceeds = Case{
 		if err != nil {
 			return []string{Fact("open", Kind(err))}
 		}
-		defer f.Close()
+		defer closeLater(f)
 		_, writeErr := f.Write([]byte("data"))
 		syncErr := f.Sync()
 		return []string{Fact("write", Kind(writeErr)), Fact("sync", Kind(syncErr))}
@@ -199,7 +199,7 @@ var fileRemoveOpen = Case{
 		if err != nil {
 			return []string{Fact("open", Kind(err))}
 		}
-		defer f.Close()
+		defer closeLater(f)
 		removeErr := os.Remove(path)
 		_, statErr := os.Stat(path)
 		buf := make([]byte, 4)
@@ -256,13 +256,13 @@ var fileOAppend = Case{
 		if err != nil {
 			return []string{Fact("open-first", Kind(err))}
 		}
-		defer first.Close()
+		defer closeLater(first)
 		_, err1 := first.Write([]byte("one"))
 		second, err := os.OpenFile(path, os.O_WRONLY|os.O_APPEND, 0o644)
 		if err != nil {
 			return []string{Fact("open-second", Kind(err))}
 		}
-		defer second.Close()
+		defer closeLater(second)
 		_, err2 := second.Write([]byte("two"))
 		_, err3 := first.Write([]byte("three"))
 		_ = first.Close()

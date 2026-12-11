@@ -250,3 +250,6 @@ func (g *goNode) start(fn func()) {
 }
 
 func (g *goNode) wait() { g.wg.Wait() }
+
+// closeLater is a deferred Close whose error is not part of a transcript.
+func closeLater(c io.Closer) { _ = c.Close() }

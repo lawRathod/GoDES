@@ -26,13 +26,13 @@ func startTCPServer(env Env, node string, handler func(net.Conn) []string) *tcpS
 			return
 		}
 		lnCh <- ln
-		defer ln.Close()
+		defer closeLater(ln)
 		c, err := ln.Accept()
 		if err != nil {
 			done <- []string{Fact("accept", Kind(err))}
 			return
 		}
-		defer c.Close()
+		defer closeLater(c)
 		done <- handler(c)
 	})
 	return &tcpServer{ln: <-lnCh, done: done}
@@ -72,7 +72,7 @@ var tcpReset = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		serverConn := <-connCh
 
 		read := make(chan error, 1)
@@ -103,7 +103,7 @@ var tcpEOFOnClose = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		data, err := io.ReadAll(c)
 		facts = []string{Fact("data", string(data)), Fact("readall", Kind(err))}
 		buf := make([]byte, 1)
@@ -160,7 +160,7 @@ var tcpReadDeadlineExpiry = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		if err := c.SetReadDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
 			return []string{Fact("set-deadline", Kind(err))}
 		}
@@ -188,7 +188,7 @@ var tcpReadDeadlineExtension = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		if err := c.SetReadDeadline(time.Now().Add(20 * time.Millisecond)); err != nil {
 			return []string{Fact("set-deadline", Kind(err))}
 		}
@@ -217,7 +217,7 @@ var tcpReadDeadlineInThePast = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		if err := c.SetReadDeadline(time.Now().Add(-time.Second)); err != nil {
 			return []string{Fact("set-deadline", Kind(err))}
 		}
@@ -245,7 +245,7 @@ var tcpWriteDeadlineExpiry = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		if err := c.SetWriteDeadline(time.Now().Add(30 * time.Millisecond)); err != nil {
 			return []string{Fact("set-deadline", Kind(err))}
 		}
@@ -298,7 +298,7 @@ var tcpBackpressure = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		done := make(chan struct {
 			n   int
 			err error
@@ -388,7 +388,7 @@ var tcpHalfClose = Case{
 		if c == nil {
 			return facts
 		}
-		defer c.Close()
+		defer closeLater(c)
 		cw, ok := c.(interface{ CloseWrite() error })
 		if !ok {
 			_ = c.Close()
