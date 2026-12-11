@@ -19,14 +19,14 @@
     {
       "name": "armed",
       "env": {
-        "TEMPORAL_PINS": "workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=3,ds_variant=zombie,ds_service=exp",
+        "TEMPORAL_PINS": "workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=12,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=4,ds_variant=zombie,ds_service=exp",
         "TEMPORAL_ZOMBIE_EXP": "storm-armed-s1"
       }
     },
     {
       "name": "control",
       "env": {
-        "TEMPORAL_PINS": "workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=3,ds_variant=aware,ds_service=exp",
+        "TEMPORAL_PINS": "workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=12,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=4,ds_variant=aware,ds_service=exp",
         "TEMPORAL_ZOMBIE_EXP": "storm-control-s1"
       }
     }
