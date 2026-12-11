@@ -197,6 +197,12 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		defer func() {
 			r := recover()
 			if r == nil {
+				// synctest.Test calls t.FailNow outside the bubble when the
+				// body failed, which skips the evidence below. Print it here,
+				// while this run's counters are still its own.
+				if t.Failed() {
+					printSeamEvidence()
+				}
 				return
 			}
 			if !isDeadlock(r) {
@@ -230,27 +236,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		cpuCalReport(o.BenchArm, cal)
 	}()
 	if rtseam.SeamPresent() {
-		// What the run carried, first: a reader otherwise has to assume the defaults held, and
-		// "the instrument was on" is not a thing to assume.
-		_, _ = rtseam.SeamFeatureWrite(os.Stdout)
-		_, _ = rtseam.SeamLockWrite(os.Stdout)
-		_, _ = rtseam.SeamReachWrite(os.Stdout)
-		_, _ = rtseam.SeamIOWrite(os.Stdout)
-		events, hash := rtseam.SeamTraceStats()
-		fmt.Printf("SEAMTRACE events=%d hash=%d\n", events, hash)
-		if st := rtseam.SeamPointerStats(); st != nil && st.Overflow > 0 {
-			fmt.Printf("SEAMPTR overflow=%d limit=%d used=%d\n", st.Overflow, st.Limit, st.Used)
-		}
-		if path := os.Getenv("DST_SCHED_TRACE"); path != "" {
-			if fi, err := os.Stat(path); err == nil && fi.IsDir() {
-				path = filepath.Join(path, fmt.Sprintf("run-%d.trace", os.Getpid()))
-			}
-			if err := rtseam.SeamTraceDump(path); err != nil {
-				fmt.Printf("SEAMTRACE dump_error=%q\n", err.Error())
-			}
-		}
-		// The fidelity certificate: 0 means no socket reached the kernel through the re-entrancy guard.
-		fmt.Printf("SEAMNET hook_skips=%d\n", rtseam.SeamNetSkips())
+		printSeamEvidence()
 	}
 	// Engagement, not just the declaration: armed > 0 with reached == 0 is the state,
 	// and it has to be visible on the run's own evidence surface. Silent when nothing is armed.
@@ -258,6 +244,33 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		fmt.Println(line)
 	}
 	return wedged
+}
+
+// printSeamEvidence writes the run's seam counters and trace digest. It runs
+// once per arm: after the bubble on a healthy run, or from the bubble's defer
+// when a failed body made synctest.Test end the test before the normal path.
+func printSeamEvidence() {
+	// What the run carried, first: a reader otherwise has to assume the defaults held, and
+	// "the instrument was on" is not a thing to assume.
+	_, _ = rtseam.SeamFeatureWrite(os.Stdout)
+	_, _ = rtseam.SeamLockWrite(os.Stdout)
+	_, _ = rtseam.SeamReachWrite(os.Stdout)
+	_, _ = rtseam.SeamIOWrite(os.Stdout)
+	events, hash := rtseam.SeamTraceStats()
+	fmt.Printf("SEAMTRACE events=%d hash=%d\n", events, hash)
+	if st := rtseam.SeamPointerStats(); st != nil && st.Overflow > 0 {
+		fmt.Printf("SEAMPTR overflow=%d limit=%d used=%d\n", st.Overflow, st.Limit, st.Used)
+	}
+	if path := os.Getenv("DST_SCHED_TRACE"); path != "" {
+		if fi, err := os.Stat(path); err == nil && fi.IsDir() {
+			path = filepath.Join(path, fmt.Sprintf("run-%d.trace", os.Getpid()))
+		}
+		if err := rtseam.SeamTraceDump(path); err != nil {
+			fmt.Printf("SEAMTRACE dump_error=%q\n", err.Error())
+		}
+	}
+	// The fidelity certificate: 0 means no socket reached the kernel through the re-entrancy guard.
+	fmt.Printf("SEAMNET hook_skips=%d\n", rtseam.SeamNetSkips())
 }
 
 // stall invokes the run's stall callback when it has one.

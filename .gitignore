@@ -69,3 +69,7 @@ out/
 .amp/portals/
 
 !docs/overrides/**/*.html
+
+# godes test generated -modfile (never committed)
+.godes-*.mod
+.godes-*.sum

@@ -184,6 +184,12 @@ type Bench[S any] struct {
 	// only a real timer ends it.
 	Budget time.Duration
 	Faults bool
+	// Profile is the fault profile a caller chose in code: "quiet", "degraded",
+	// "adversarial", "slowlink" or one of their @N narrowings. DSTFAULTS still
+	// wins, because the command line owns the run. It replaces the Faults bool's
+	// "adversarial or quiet" choice, so a bench or a godes test can name any
+	// profile without an environment variable.
+	Profile string
 	// Sched selects the run-queue policy: "fifo" (the default), "seeded",
 	// "lifo", "priority" or "pct:K" (PCT-style, K levels). DSTSCHED overrides
 	// it for one process, which is how `godes bench -sched` and a sweep cell
@@ -383,6 +389,9 @@ func splitProfile(name string) (base string, only int, err error) {
 func profileFor[S any](b Bench[S]) (string, error) {
 	switch v := os.Getenv("DSTFAULTS"); v {
 	case "":
+		if b.Profile != "" {
+			return b.Profile, nil
+		}
 		if b.Faults {
 			return faults.ProfileAdversarial, nil
 		}

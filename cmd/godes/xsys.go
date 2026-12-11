@@ -434,22 +434,22 @@ func sha256Hex(b []byte) string {
 // godes bench/check/build; a plain go build or go vet uses the committed replace
 // and needs no godes.
 func checkBenchXSysDir(root, dir string) error {
-	metaPath := filepath.Join(root, "runtime_overlay", "patch", "overlay.meta.json")
-	raw, err := os.ReadFile(metaPath)
+	versions, copyRel, err := xsysOverlayMeta(root)
 	if err != nil {
-		return nil // overlayFor reports the missing overlay with its own message
+		return err
 	}
-	var meta overlayMeta
-	if err := json.Unmarshal(raw, &meta); err != nil {
-		return fmt.Errorf("overlay metadata %s is malformed: %w", metaPath, err)
-	}
-	versions := meta.Modules[xsysModule]
 	if len(versions) == 0 {
 		return nil
 	}
-	copyRel := meta.ModuleRoots[xsysModule]
-	if copyRel == "" {
-		return fmt.Errorf("overlay metadata names %s versions but no module root; run `go tool godes overlay gen`", xsysModule)
+	require, err := moduleXSysVersion(dir)
+	if err != nil {
+		return err
+	}
+	if require == "" {
+		return nil
+	}
+	if !containsString(versions, require) {
+		return unsupportedXSysError("bench "+dir, require, versions)
 	}
 	cmd := exec.Command("go", "mod", "edit", "-json")
 	cmd.Dir = dir
@@ -459,10 +459,6 @@ func checkBenchXSysDir(root, dir string) error {
 		return fmt.Errorf("bench %s: go mod edit -json: %w", dir, err)
 	}
 	var mod struct {
-		Require []struct {
-			Path    string
-			Version string
-		}
 		Replace []struct {
 			Old struct{ Path string }
 			New struct {
@@ -473,26 +469,6 @@ func checkBenchXSysDir(root, dir string) error {
 	}
 	if err := json.Unmarshal(out, &mod); err != nil {
 		return fmt.Errorf("bench %s: go mod edit -json printed no usable JSON: %w", dir, err)
-	}
-	var require *struct {
-		Path    string
-		Version string
-	}
-	for i := range mod.Require {
-		if mod.Require[i].Path == xsysModule {
-			require = &mod.Require[i]
-			break
-		}
-	}
-	if require == nil {
-		return nil
-	}
-	supported := strings.Join(versions, ", ")
-	if !containsString(versions, require.Version) {
-		return fmt.Errorf("bench %s: requires %s %s, but this checkout supports %s.\n"+
-			"       Go refuses -overlay entries beneath GOMODCACHE, so x/sys is built from a tracked copy.\n"+
-			"       Pin %s %s, or add this version to runtime_overlay/mkpatch.py's MODULE_SPECS with its recipes and run `go tool godes xsys copy -version %s`",
-			dir, xsysModule, require.Version, supported, xsysModule, versions[0], require.Version)
 	}
 	var replace *struct {
 		Old struct{ Path string }
@@ -510,8 +486,8 @@ func checkBenchXSysDir(root, dir string) error {
 	if replace == nil || replace.New.Version != "" {
 		return fmt.Errorf("bench %s: requires %s %s but has no directory replace for it.\n"+
 			"       Add `replace %s => %s` to its go.mod: Go refuses -overlay entries beneath GOMODCACHE, so x/sys must build from the tracked copy.\n"+
-			"       A user's own module needs the same replace to get x/sys virtualised; automatic handling is Phase 6",
-			dir, xsysModule, require.Version, xsysModule, filepath.Join(root, copyRel))
+			"       A module run with `go tool godes test` gets that replace from a generated -modfile instead",
+			dir, xsysModule, require, xsysModule, filepath.Join(root, copyRel))
 	}
 	got := replace.New.Path
 	if !filepath.IsAbs(got) {
@@ -523,6 +499,63 @@ func checkBenchXSysDir(root, dir string) error {
 			dir, xsysModule, replace.New.Path, filepath.Join(root, copyRel), xsysModule, filepath.Join(root, copyRel))
 	}
 	return nil
+}
+
+// xsysOverlayMeta is the generated overlay's statement of which x/sys versions
+// the tracked copy covers and where that copy lives, relative to the checkout.
+// No metadata means no overlay has been generated, which its own caller reports.
+func xsysOverlayMeta(root string) (versions []string, copyRel string, err error) {
+	metaPath := filepath.Join(root, "runtime_overlay", "patch", "overlay.meta.json")
+	raw, err := os.ReadFile(metaPath)
+	if err != nil {
+		return nil, "", nil
+	}
+	var meta overlayMeta
+	if err := json.Unmarshal(raw, &meta); err != nil {
+		return nil, "", fmt.Errorf("overlay metadata %s is malformed: %w", metaPath, err)
+	}
+	versions, copyRel = meta.Modules[xsysModule], meta.ModuleRoots[xsysModule]
+	if len(versions) > 0 && copyRel == "" {
+		return nil, "", fmt.Errorf("overlay metadata names %s versions but no module root; run `go tool godes overlay gen`", xsysModule)
+	}
+	return versions, copyRel, nil
+}
+
+// moduleXSysVersion is the module's golang.org/x/sys requirement, or "" when it
+// names none.
+func moduleXSysVersion(dir string) (string, error) {
+	cmd := exec.Command("go", "mod", "edit", "-json")
+	cmd.Dir = dir
+	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": "local"})
+	out, err := cmd.Output()
+	if err != nil {
+		return "", fmt.Errorf("module %s: go mod edit -json: %w", dir, err)
+	}
+	var mod struct {
+		Require []struct {
+			Path    string
+			Version string
+		}
+	}
+	if err := json.Unmarshal(out, &mod); err != nil {
+		return "", fmt.Errorf("module %s: go mod edit -json printed no usable JSON: %w", dir, err)
+	}
+	for _, r := range mod.Require {
+		if r.Path == xsysModule {
+			return r.Version, nil
+		}
+	}
+	return "", nil
+}
+
+// unsupportedXSysError is the one refusal both a bench and `godes test` give: a
+// requirement the tracked copy cannot satisfy must never build silently.
+func unsupportedXSysError(where, got string, versions []string) error {
+	supported := strings.Join(versions, ", ")
+	return fmt.Errorf("%s: requires %s %s, but this checkout supports %s.\n"+
+		"       Go refuses -overlay entries beneath GOMODCACHE, so x/sys is built from a tracked copy.\n"+
+		"       Pin %s %s, or add this version to runtime_overlay/mkpatch.py's MODULE_SPECS with its recipes and run `go tool godes xsys copy -version %s`",
+		where, xsysModule, got, supported, xsysModule, versions[0], got)
 }
 
 func containsString(list []string, s string) bool {
