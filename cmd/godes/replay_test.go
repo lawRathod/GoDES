@@ -1,0 +1,187 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/lawRathod/GoDES/runner"
+)
+
+// replayJSON builds a record that would replay from this checkout. The rerun
+// fields are the ones identity checking reads; the body is deliberately tiny.
+func replayJSON(t *testing.T, root string) map[string]any {
+	t.Helper()
+	overlay, err := overlayFor(root, "dstseam,dstfault")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return map[string]any{
+		"bench":       "workerpool",
+		"seed":        1,
+		"arm":         "quiet",
+		"profile":     "quiet",
+		"outcome":     "ran",
+		"commit":      runner.HeadCommit(root),
+		"dirty":       false,
+		"toolchain":   currentToolchain(),
+		"tags":        "dstseam,dstfault",
+		"overlay":     runner.OverlayDigest(overlay),
+		"xsys":        runner.XSysVersion(root),
+		"fingerprint": "b7ce3709ecb926df",
+		"inputs": map[string]any{
+			"kind":    "bench",
+			"target":  "./examples/workerpool",
+			"dir":     root,
+			"arm":     "quiet",
+			"seed":    1,
+			"profile": "quiet",
+			"sched":   map[string]any{"policy": "fifo"},
+			"trace":   map[string]any{"events": 0, "hash": "0"},
+		},
+	}
+}
+
+func writeReplayJSON(t *testing.T, rec map[string]any) string {
+	t.Helper()
+	b, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(t.TempDir(), "record.json")
+	if err := os.WriteFile(path, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// TestReplayRefusesChangedIdentity is the refusal promise: a record from a
+// different toolchain, overlay, x/sys version, commit or dirty tree is not
+// rerun, and the message names the field that differs.
+func TestReplayRefusesChangedIdentity(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runner.DirtyWorktree(root) {
+		t.Skip("the checkout has tracked modifications; replay refuses a dirty tree by design")
+	}
+	tests := []struct {
+		field string
+		value any
+		want  string
+	}{
+		{"toolchain", "go1.0.0", "toolchain:"},
+		{"overlay", "000000000000", "overlay:"},
+		{"xsys", "v0.0.0", "x/sys:"},
+		{"commit", "deadbee", "commit:"},
+		{"dirty", true, "dirty:"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.field, func(t *testing.T) {
+			rec := replayJSON(t, root)
+			rec[tt.field] = tt.value
+			path := writeReplayJSON(t, rec)
+			var out, errOut bytes.Buffer
+			err := runReplay([]string{path}, &out, &errOut)
+			if err == nil {
+				t.Fatalf("replay accepted a record with %s=%v:\n%s", tt.field, tt.value, out.String())
+			}
+			if msg := err.Error() + out.String() + errOut.String(); !strings.Contains(msg, tt.want) {
+				t.Fatalf("refusal did not name %q:\n%s", tt.want, msg)
+			}
+		})
+	}
+}
+
+func TestReplayRefusesRecordWithoutInputs(t *testing.T) {
+	path := writeReplayJSON(t, map[string]any{
+		"bench": "workerpool", "seed": 1, "arm": "quiet", "profile": "quiet",
+	})
+	var out, errOut bytes.Buffer
+	err := runReplay([]string{path}, &out, &errOut)
+	if err == nil || !strings.Contains(err.Error(), "predates replay inputs") {
+		t.Fatalf("replay of a row without inputs = %v, want the predates-inputs refusal", err)
+	}
+}
+
+// TestFirstTraceDivergenceNamesIndexKindGoroutineSite is the divergence
+// report's contract: the first event where the two streams differ, named by
+// the four fields a reader needs. It parses the same EV format the runner
+// writes.
+func TestFirstTraceDivergenceNamesIndexKindGoroutineSite(t *testing.T) {
+	dir := t.TempDir()
+	wantDir := filepath.Join(dir, "want")
+	gotDir := filepath.Join(dir, "got")
+	for _, d := range []string{wantDir, gotDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantBody := "EV 0 kind=1 actor=7 goid=11 parent=9\nEV 1 kind=2 actor=7 goid=12 parent=11\nEV 2 kind=3 actor=8 goid=13 parent=42\n"
+	gotBody := "EV 0 kind=1 actor=7 goid=11 parent=9\nEV 1 kind=2 actor=7 goid=12 parent=11\nEV 2 kind=2 actor=8 goid=14 parent=43\n"
+	if err := os.WriteFile(filepath.Join(wantDir, "trace.events"), []byte("# events=3 hash=1 stored=3\n"+wantBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(gotDir, "trace.events"), []byte("# events=3 hash=2 stored=3\n"+gotBody), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	msg := firstTraceDivergence(wantDir, gotDir, runner.TraceRecord{Events: 3, Hash: "1"}, runner.TraceRecord{Events: 3, Hash: "2"})
+	for _, want := range []string{"index=2", "kind=ready", "goroutine=14", "site=43", "record: kind=park", "goroutine=13"} {
+		if !strings.Contains(msg, want) {
+			t.Errorf("divergence message %q does not contain %q", msg, want)
+		}
+	}
+	if strings.Contains(msg, "index=0") || strings.Contains(msg, "index=1") {
+		t.Errorf("divergence message named an event before the first difference: %q", msg)
+	}
+}
+
+func TestFirstTraceDivergenceFallsBackToTheHash(t *testing.T) {
+	dir := t.TempDir()
+	msg := firstTraceDivergence(dir, dir, runner.TraceRecord{Events: 4, Hash: "1"}, runner.TraceRecord{Events: 4, Hash: "2"})
+	if !strings.Contains(msg, "event streams are unavailable") {
+		t.Fatalf("missing trace files = %q, want the stated reason", msg)
+	}
+}
+
+// TestReplayRerunArgsCarryTheRecordedWorld pins the command and environment a
+// record produces: the selectors come from the record, not the shell.
+func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
+	rec := replayRecord{
+		Bench: "workerpool", Seed: 3, Arm: "armed", Profile: "degraded",
+		Inputs: &runner.Inputs{
+			Kind: "bench", Target: "./examples/workerpool", Dir: t.TempDir(),
+			Arm: "armed", Seed: 3, Profile: "degraded", BudgetMs: 120000,
+			Sched:  runner.SchedInput{Policy: "pct", K: 4},
+			Pins:   []string{"workers=1", "cpu.dispatch_ps=1000"},
+			Faults: []runner.FaultInput{{Site: "machine.io", Kind: "delay", Rate: 1000, Scale: 2000}},
+			Trace:  runner.TraceRecord{Events: 7, Hash: "9"},
+			TestFn: "^TestBench$",
+		},
+	}
+	args := strings.Join(rerunArgs(rec, "/tmp/records"), " ")
+	for _, want := range []string{
+		"tool godes bench ./examples/workerpool", "-seed 3", "-faults degraded",
+		"-sched pct:4", "-budget 2m0s", "-record /tmp/records", "-run ^TestBench$",
+	} {
+		if !strings.Contains(args, want) {
+			t.Errorf("rerun args %q do not contain %q", args, want)
+		}
+	}
+	env := strings.Join(replayEnv(rec), "\n")
+	if !strings.Contains(env, "DSTPIN=workers=1,cpu.dispatch_ps=1000") {
+		t.Errorf("replay env does not carry the recorded pins:\n%s", env)
+	}
+	if !strings.Contains(env, "DSTFAULTS_RESOLVED=") {
+		t.Errorf("an armed record's env does not carry the resolved schedule:\n%s", env)
+	}
+	rec.Inputs.Arm = "control"
+	if env := strings.Join(replayEnv(rec), "\n"); strings.Contains(env, "DSTFAULTS_RESOLVED=") {
+		t.Errorf("a control record's env forced a resolved schedule:\n%s", env)
+	}
+}
