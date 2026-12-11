@@ -282,23 +282,18 @@ func (s *scheduledSystem) drive(t *testing.T) error {
 		s.d.VFSDigest = digest
 	}
 	s.d.Members = memberViews(s.members)
+	total := s.d.AckedBefore + s.d.AckedDuring
 	s.checks = []runner.Verdict{
-		check("node_window_reached", reachedFired(s.env.Schedule, s.kind, "m0"),
-			fmt.Sprintf("%s on m0 reached and fired at %dms", s.kind, s.d.FiredAtMs)),
-		check("leader_changed", s.d.LeaderAfter != "" && s.d.LeaderAfter != s.d.LeaderBefore,
-			fmt.Sprintf("%s term %d -> %s term %d", s.d.LeaderBefore, s.d.TermBefore, orNone(s.d.LeaderAfter), s.d.TermAfter)),
-		check("no_two_leaders_same_term", len(s.d.Twins) == 0,
-			fmt.Sprintf("twins=%v", s.d.Twins)),
-		check("acked_keys_kept", len(lost) == 0,
-			fmt.Sprintf("%d of %d acknowledged key(s) survived", s.d.Kept, len(acked))),
+		scheduledWindowVerdict(s.env.Schedule, s.kind, s.d.FiredAtMs),
+		scheduledLeaderChanged(s.d),
+		scheduledNoTwoLeaders(s.d),
+		scheduledKeysKept(s.d, total),
 	}
 	switch s.kind {
 	case faults.CrashHost:
-		s.checks = append(s.checks, check("old_leader_rejoined", s.d.OldLeaderRejoined,
-			"m0 restarted over its durable image and caught up"))
+		s.checks = append(s.checks, scheduledOldLeaderRejoined(s.d))
 	case faults.Pause:
-		s.checks = append(s.checks, check("old_leader_stepped_down", s.d.OldLeaderSteppedDown,
-			"m0 resumed and reports the new leader"))
+		s.checks = append(s.checks, scheduledOldLeaderSteppedDown(s.d))
 	}
 	rtseam.SeamTraceDisable()
 	return nil
@@ -325,6 +320,53 @@ func reachedFired(s *faults.Schedule, kind faults.Kind, node string) bool {
 		}
 	}
 	return false
+}
+
+// The scheduled cells' verdicts are separate functions so each has a failing
+// control in scheduled_node_checks_test.go. A check that cannot name its own
+// broken input is an assertion, not a measurement.
+
+func scheduledWindowVerdict(s *faults.Schedule, kind faults.Kind, firedAt int64) runner.Verdict {
+	reached := reachedFired(s, kind, "m0")
+	detail := fmt.Sprintf("%s on m0 did not reach or fire (at %dms)", kind, firedAt)
+	if reached {
+		detail = fmt.Sprintf("%s on m0 reached and fired at %dms", kind, firedAt)
+	}
+	return check("node_window_reached", reached, detail)
+}
+
+func scheduledLeaderChanged(d scheduledDetails) runner.Verdict {
+	return check("leader_changed", d.LeaderAfter != "" && d.LeaderAfter != d.LeaderBefore,
+		fmt.Sprintf("%s term %d -> %s term %d", d.LeaderBefore, d.TermBefore, orNone(d.LeaderAfter), d.TermAfter))
+}
+
+func scheduledNoTwoLeaders(d scheduledDetails) runner.Verdict {
+	return check("no_two_leaders_same_term", len(d.Twins) == 0,
+		fmt.Sprintf("twins=%v", d.Twins))
+}
+
+func scheduledKeysKept(d scheduledDetails, total int) runner.Verdict {
+	detail := fmt.Sprintf("%d of %d acknowledged key(s) survived", d.Kept, total)
+	if len(d.Lost) > 0 {
+		detail = fmt.Sprintf("%d key(s) lost: %s", len(d.Lost), strings.Join(d.Lost, ", "))
+	}
+	return check("acked_keys_kept", len(d.Lost) == 0, detail)
+}
+
+func scheduledOldLeaderRejoined(d scheduledDetails) runner.Verdict {
+	detail := "m0 did not restart over its durable image or catch up"
+	if d.OldLeaderRejoined {
+		detail = "m0 restarted over its durable image and caught up"
+	}
+	return check("old_leader_rejoined", d.OldLeaderRejoined, detail)
+}
+
+func scheduledOldLeaderSteppedDown(d scheduledDetails) runner.Verdict {
+	detail := fmt.Sprintf("m0 resumed and still reports leader %d", d.OldLeaderReports)
+	if d.OldLeaderSteppedDown {
+		detail = "m0 resumed and reports the new leader"
+	}
+	return check("old_leader_stepped_down", d.OldLeaderSteppedDown, detail)
 }
 
 // waitLeaderAmong polls only the named members, so a paused leader's HTTP
