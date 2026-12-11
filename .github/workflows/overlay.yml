@@ -86,6 +86,11 @@ jobs:
       - name: Build every module
         run: make build build-modules
 
+      # Both modes on every supported release: a plain host test and the same
+      # bodies through godes.Run over the simulated transport, mount and clock.
+      - name: Host and simulation conformance
+        run: make check-conformance
+
       - name: Overlay contracts
         run: make check-overlay
 

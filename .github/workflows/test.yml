@@ -92,6 +92,12 @@ jobs:
           GOMAXPROCS: 1
         run: make test-all
 
+      # The same bodies on the host and inside a godes world. The host half is
+      # a plain go test; the simulated half supplies the overlay, tags and a
+      # node mount. Both must produce the same transcript.
+      - name: Host and simulation conformance
+        run: make check-conformance
+
       # Whole-record digests for workerpool and etcd, on the primary toolchain.
       # The probe digests run in the overlay workflow on every supported toolchain.
       - name: Record goldens (workerpool, etcd)
