@@ -22,7 +22,7 @@ import _ "unsafe" // for go:linkname
 // slot 0 and is counted separately.
 const (
 	dstCPUNodes    = 64
-	dstCPUBuckets  = 600
+	dstCPUBuckets  = 2000
 	dstCPUBucketNs = 100 * 1000 * 1000
 	// dstCPUBubbleStart is synctestBaseTime: every bubble starts at this
 	// instant, so a bucket is a fixed slice of a run's virtual time.

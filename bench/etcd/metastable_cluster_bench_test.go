@@ -313,6 +313,17 @@ func TestMetastableCluster(t *testing.T) {
 			}
 			return runner.RegimeWindow{StartMs: int64(s.cfg.BurstAtMs), EndMs: int64(s.cfg.BurstAtMs + s.cfg.BurstWindowMs)}
 		},
+		// The burst is bench load, not a faults window, so it needs a bench phase
+		// for the viewer to shade and to name the before/burst/after regions.
+		Phases: func(s *clusterSystem) []runner.Phase {
+			if s.cfg.BurstAtMs <= 0 || s.cfg.BurstWrites <= 0 || s.cfg.BurstWindowMs <= 0 {
+				return nil
+			}
+			return []runner.Phase{{
+				Name: "burst", StartMs: int64(s.cfg.BurstAtMs),
+				EndMs: int64(s.cfg.BurstAtMs + s.cfg.BurstWindowMs),
+			}}
+		},
 		Deadlines: func(s *clusterSystem) map[string]int {
 			return map[string]int{"poll": s.cfg.PollMs, "horizon": s.cfg.HorizonMs, "sample": 100, "retry": s.cfg.RetryMs, "client": s.cfg.DeadlineMs}
 		},
