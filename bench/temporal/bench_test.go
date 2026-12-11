@@ -136,8 +136,13 @@ func r5Verdict(s *System, expect string) runner.Verdict {
 // benchFor builds the declaration for one arm.
 func benchFor(name string, pins *Pins) runner.Bench[*System] {
 	envPins, pinErr := PinsFromEnv(os.Getenv)
+	// The instrument's windows are read here, before the runner enters its synctest bubble: inside
+	// the bubble os.Getenv is the node's environment, which is empty for the harness.
+	runMs, drainMs, sampleMs, settleMs := windowEnv()
 	world := func(seed int64) Config {
 		cfg := SampleConfig(seed)
+		cfg.RunMs, cfg.DrainMs = runMs, drainMs
+		cfg.SampleMs, cfg.StoreSettleMs = sampleMs, settleMs
 		cfg.Pins = envPins
 		cfg = cfg.WithPins()
 		if pins != nil {
@@ -150,11 +155,11 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 		Name:    name,
 		Seeds:   []int64{1},
 		Budget:  2 * time.Minute,
-		Horizon: time.Duration(runWindowMs()+drainWindowMs()) * time.Millisecond,
+		Horizon: time.Duration(runMs+drainMs) * time.Millisecond,
 		Phases: func(s *System) []runner.Phase {
 			out := []runner.Phase{
-				{Name: "offering", StartMs: 0, EndMs: runWindowMs()},
-				{Name: "drain", StartMs: runWindowMs(), EndMs: runWindowMs() + drainWindowMs()},
+				{Name: "offering", StartMs: 0, EndMs: s.cfg.runWindowMs()},
+				{Name: "drain", StartMs: s.cfg.runWindowMs(), EndMs: s.cfg.runWindowMs() + s.cfg.drainWindowMs()},
 			}
 			for i, r := range s.cfg.Restarts {
 				out = append(out, runner.Phase{
@@ -185,8 +190,8 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 		Samples: func(s *System) []runner.Sample { return s.Samples() },
 		Deadlines: func(s *System) map[string]int {
 			return map[string]int{
-				"offering":              int(runWindowMs()),
-				"drain":                 int(drainWindowMs()),
+				"offering":              int(s.cfg.runWindowMs()),
+				"drain":                 int(s.cfg.drainWindowMs()),
 				"start_timeout":         startTimeoutMs,
 				"workflow_task_timeout": int(s.cfg.workflowTaskTimeoutMs()),
 			}
@@ -316,8 +321,8 @@ func TestBenchZombie(t *testing.T) {
 	}
 	b.Phases = func(s *System) []runner.Phase {
 		out := []runner.Phase{
-			{Name: "offering", StartMs: 0, EndMs: runWindowMs()},
-			{Name: "drain", StartMs: runWindowMs(), EndMs: runWindowMs() + drainWindowMs()},
+			{Name: "offering", StartMs: 0, EndMs: s.cfg.runWindowMs()},
+			{Name: "drain", StartMs: s.cfg.runWindowMs(), EndMs: s.cfg.runWindowMs() + s.cfg.drainWindowMs()},
 		}
 		w := s.cfg.Downstream.withDefaults()
 		if w.SlowAtMs > 0 {
@@ -333,6 +338,8 @@ func TestBenchZombie(t *testing.T) {
 		"started":             "count",
 		"completed":           "count",
 		"goodput":             "count",
+		"offered":             "count",
+		"attempts":            "count",
 		"throughput":          "count",
 		"zombie_slots":        "count",
 		"downstream_inflight": "count",

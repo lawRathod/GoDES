@@ -207,6 +207,9 @@ type System struct {
 	prevTotal      uint64
 	prevAtMs       int64
 	havePrev       bool
+	prevStarted    int
+	prevSuccesses  int
+	prevAttempts   int
 
 	runs                []sdkclient.WorkflowRun
 	callerMu            sync.Mutex
@@ -217,6 +220,9 @@ type System struct {
 	callerPending       int
 	callerByGen         []int
 	callerExecs         []callerExec
+	// successes counts workflows whose completion RPC returned successfully: the goodput the
+	// state series reports as a per-sample bucket.
+	successes int
 	// done carries one outcome per finished run; finished counts the ones already FOLDED into
 	// s.outcomes, which is how the drain knows what is still in flight even after a fold.
 	done     chan runOutcome
@@ -263,7 +269,7 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	// The downstream arm's service is reset here with the ledger, for the same reason: one bubble per process
 	// means the hub is this run's, and a late attempt from the previous run must find a token that is not its own.
 	if cfg.Workload == workloadDownstream {
-		downstreamHub = newDownstreamSim(token, cfg.Downstream.withDefaults())
+		downstreamHub = newDownstreamSim(token, cfg.Downstream.withDefaults(), e.Seed)
 	}
 
 	spec, err := storeDSN(e.Seed, cfg.StoreOnDisk, token)
@@ -631,7 +637,7 @@ func newServerWith(base *config.Config, cfg Config, capture *metricstest.Capture
 	dc[dynamicconfig.ForceSearchAttributesCacheRefreshOnRead.Key()] = true
 	if _, pinned := cfg.DynamicConfig["matching.backlogMetricsEmitInterval"]; !pinned {
 		dc[dynamicconfig.MakeKey("matching.backlogMetricsEmitInterval")] =
-			time.Duration(sampleEveryMs()) * time.Millisecond
+			time.Duration(cfg.sampleEveryMs()) * time.Millisecond
 	}
 	if cfg.WorkflowTaskTimeoutMs > 0 {
 		dc[dynamicconfig.MakeKey("history.defaultWorkflowTaskTimeout")] =
@@ -912,7 +918,7 @@ func (s *System) maxRuns() int {
 func (s *System) Drive(t *testing.T) error {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(context.Background(),
-		time.Duration(runWindowMs()+drainWindowMs()+30_000)*time.Millisecond)
+		time.Duration(s.cfg.runWindowMs()+s.cfg.drainWindowMs()+30_000)*time.Millisecond)
 	defer cancel()
 	s.res = &Result{
 		StatusAtEnd:  map[string]int{},
@@ -945,9 +951,9 @@ func (s *System) Drive(t *testing.T) error {
 		go s.runServerRestart(runsCtx)
 	}
 
-	stopAt := time.Now().Add(time.Duration(runWindowMs()) * time.Millisecond)
+	stopAt := time.Now().Add(time.Duration(s.cfg.runWindowMs()) * time.Millisecond)
 	s.stopAt = stopAt
-	midAt := stopAt.Add(-time.Duration(runWindowMs()/2) * time.Millisecond)
+	midAt := stopAt.Add(-time.Duration(s.cfg.runWindowMs()/2) * time.Millisecond)
 	next := time.Now()
 	paceUntil := func(at time.Time) {
 		for {
@@ -955,8 +961,8 @@ func (s *System) Drive(t *testing.T) error {
 			if d <= 0 {
 				return
 			}
-			if d > time.Duration(sampleEveryMs())*time.Millisecond {
-				d = time.Duration(sampleEveryMs()) * time.Millisecond
+			if d > time.Duration(s.cfg.sampleEveryMs())*time.Millisecond {
+				d = time.Duration(s.cfg.sampleEveryMs()) * time.Millisecond
 			}
 			time.Sleep(d)
 			s.sample(time.Since(s.runStart).Milliseconds())
@@ -1029,9 +1035,9 @@ func (s *System) Drive(t *testing.T) error {
 		s.retryFailed(ctx, runsCtx)
 	}
 
-	drainUntil := time.Now().Add(time.Duration(drainWindowMs()) * time.Millisecond)
+	drainUntil := time.Now().Add(time.Duration(s.cfg.drainWindowMs()) * time.Millisecond)
 	for time.Now().Before(drainUntil) && s.inFlight() > 0 {
-		time.Sleep(time.Duration(sampleEveryMs()) * time.Millisecond)
+		time.Sleep(time.Duration(s.cfg.sampleEveryMs()) * time.Millisecond)
 		s.foldDone()
 		s.sample(time.Since(s.runStart).Milliseconds())
 	}
@@ -1177,7 +1183,7 @@ func (s *System) retryFailed(ctx context.Context, runsCtx context.Context) {
 	if s.cfg.RetryPatienceMs > 0 {
 		until := time.Now().Add(time.Duration(s.cfg.RetryPatienceMs) * time.Millisecond)
 		for time.Now().Before(until) && s.inFlight() > 0 {
-			time.Sleep(time.Duration(sampleEveryMs()) * time.Millisecond)
+			time.Sleep(time.Duration(s.cfg.sampleEveryMs()) * time.Millisecond)
 			s.sample(time.Since(s.runStart).Milliseconds())
 		}
 		s.foldDone()
@@ -1223,7 +1229,7 @@ func (s *System) retryFailed(ctx context.Context, runsCtx context.Context) {
 			s.retryRuns = append(s.retryRuns, run)
 			go s.collectAs(runsCtx, run, done)
 		}
-		genCtx, cancelGen := context.WithTimeout(runsCtx, time.Duration(drainWindowMs())*time.Millisecond)
+		genCtx, cancelGen := context.WithTimeout(runsCtx, time.Duration(s.cfg.drainWindowMs())*time.Millisecond)
 		var next []string
 		for i := 0; i < busy; i++ {
 			select {
@@ -1275,6 +1281,7 @@ func (s *System) collect(ctx context.Context, run sdkclient.WorkflowRun) {
 	switch {
 	case err == nil:
 		out.measured = measured
+		s.noteSuccess()
 	case ctx.Err() != nil:
 		out.class = classCancelled
 	default:
@@ -1444,7 +1451,7 @@ func (s *System) reconcile(ctx context.Context) {
 	s.store = s.readStore()
 	// The settle read: a row still there after the settle is one the store is not going to delete
 	// on its own, which is the difference between a lagging ack manager and a leak.
-	if ms := storeSettleMs(); ms > 0 {
+	if ms := s.cfg.storeSettleMs(); ms > 0 {
 		time.Sleep(time.Duration(ms) * time.Millisecond)
 		s.storeSettled = s.readStore()
 		s.settleUsed = true

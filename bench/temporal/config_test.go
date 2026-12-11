@@ -94,6 +94,28 @@ func TestSampleConfigDeterministic(t *testing.T) {
 	}
 }
 
+// TestWindowEnvCapturesBeforeBubble pins the bug the M3 showcase exposed: the instrument windows are
+// read before the bubble, because inside it os.Getenv is the node's empty environment. A cell that
+// asks for 195s must really run 195s, not silently fall back to the 10s default.
+func TestWindowEnvCapturesBeforeBubble(t *testing.T) {
+	t.Setenv("TEMPORAL_RUN_MS", "195000")
+	t.Setenv("TEMPORAL_DRAIN_MS", "20000")
+	t.Setenv("TEMPORAL_SAMPLE_MS", "250")
+	t.Setenv("TEMPORAL_STORE_SETTLE_MS", "1000")
+	runMs, drainMs, sampleMs, settleMs := windowEnv()
+	if runMs != 195000 || drainMs != 20000 {
+		t.Fatalf("windows = %d/%d ms, want 195000/20000", runMs, drainMs)
+	}
+	if sampleMs != 250 || settleMs != 1000 {
+		t.Fatalf("sample/settle = %d/%d ms, want 250/1000", sampleMs, settleMs)
+	}
+	c := Config{RunMs: runMs, DrainMs: drainMs, SampleMs: sampleMs, StoreSettleMs: settleMs}
+	if c.runWindowMs() != runMs || c.drainWindowMs() != drainMs ||
+		c.sampleEveryMs() != sampleMs || c.storeSettleMs() != settleMs {
+		t.Fatalf("Config did not carry the captured windows: %+v", c)
+	}
+}
+
 func TestGenerateProgramHonoursVocabulary(t *testing.T) {
 	r := seed.NewSubstreamRNG(1, "temporal.test.program")
 	prog := generateProgram(r, []OpKind{OpActivity}, 20, 10)

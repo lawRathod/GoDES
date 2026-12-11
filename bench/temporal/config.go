@@ -48,6 +48,13 @@ func windowMs(env string, def int64) int64 {
 	return n
 }
 
+// windowEnv captures the instrument's four windows once. It must be called before the run enters
+// its synctest bubble: inside the bubble os.Getenv sees only the node's environment, which is empty
+// for the harness, so a window read there would silently fall back to its default.
+func windowEnv() (runMs, drainMs, sampleMs, settleMs int64) {
+	return runWindowMs(), drainWindowMs(), sampleEveryMs(), storeSettleMs()
+}
+
 // Restart is one worker restart inside a run: the worker's process dies at AtMs and a new one starts PauseMs later, while the CALLER stays connected.
 type Restart struct {
 	AtMs int64
@@ -242,7 +249,9 @@ type Pins struct {
 	DownstreamSlowMs      *int64
 	DownstreamSlowFactor  *float64
 	DownstreamVariant     *string
-	DownstreamKillAtMs    *int64
+	// DownstreamService fixes the service-time model: fixed (default) or exp (mean = latency).
+	DownstreamService  *string
+	DownstreamKillAtMs *int64
 	// ActivityMaxAttempts is the activity RetryPolicy's MaximumAttempts; zero leaves the server's default.
 	ActivityMaxAttempts *int32
 	Pollers             *int
@@ -387,6 +396,46 @@ type Config struct {
 	// Gap is the pause in offering this world has, if any.
 	Gap    *Gap
 	NoWait bool
+	// RunMs, DrainMs, SampleMs and StoreSettleMs are the instrument's windows, captured from the
+	// environment BEFORE the run enters its synctest bubble. Inside the bubble os.Getenv sees only
+	// the node's own environment (empty for the harness), so reading a window there would silently
+	// fall back to the default and a 195s cell would really run 10s.
+	RunMs         int64
+	DrainMs       int64
+	SampleMs      int64
+	StoreSettleMs int64
+}
+
+// runWindowMs is the offering window this world runs, with the package default as the fallback.
+func (c Config) runWindowMs() int64 {
+	if c.RunMs > 0 {
+		return c.RunMs
+	}
+	return runWindowMs()
+}
+
+// drainWindowMs is the drain window this world runs.
+func (c Config) drainWindowMs() int64 {
+	if c.DrainMs > 0 {
+		return c.DrainMs
+	}
+	return drainWindowMs()
+}
+
+// sampleEveryMs is this world's state sampling cadence.
+func (c Config) sampleEveryMs() int64 {
+	if c.SampleMs > 0 {
+		return c.SampleMs
+	}
+	return sampleEveryMs()
+}
+
+// storeSettleMs is how long this world waits before re-reading the durable store.
+func (c Config) storeSettleMs() int64 {
+	if c.StoreSettleMs > 0 {
+		return c.StoreSettleMs
+	}
+	return storeSettleMs()
 }
 
 // WithPins applies the world's pins to the drawn values.
@@ -570,6 +619,9 @@ func (c Config) WithPins() Config {
 	}
 	if v := c.Pins.DownstreamVariant; v != nil {
 		c.Downstream.Variant = *v
+	}
+	if v := c.Pins.DownstreamService; v != nil {
+		c.Downstream.Service = *v
 	}
 	if v := c.Pins.ActivityMaxAttempts; v != nil {
 		c.Downstream.MaxAttempts = *v
@@ -977,20 +1029,20 @@ func (c Config) Validate() error {
 		return fmt.Errorf("temporal: wft_conc=%d is negative", c.WorkflowTaskConcurrency)
 	}
 	if c.Gap != nil {
-		if c.Gap.AtMs <= 0 || c.Gap.AtMs >= runWindowMs() {
-			return fmt.Errorf("temporal: gap at %dms is outside the %dms offering window", c.Gap.AtMs, runWindowMs())
+		if c.Gap.AtMs <= 0 || c.Gap.AtMs >= c.runWindowMs() {
+			return fmt.Errorf("temporal: gap at %dms is outside the %dms offering window", c.Gap.AtMs, c.runWindowMs())
 		}
-		if c.Gap.PauseMs <= 0 || c.Gap.AtMs+c.Gap.PauseMs > runWindowMs() {
+		if c.Gap.PauseMs <= 0 || c.Gap.AtMs+c.Gap.PauseMs > c.runWindowMs() {
 			return fmt.Errorf("temporal: gap of %dms from %dms ends outside the %dms offering window",
-				c.Gap.PauseMs, c.Gap.AtMs, runWindowMs())
+				c.Gap.PauseMs, c.Gap.AtMs, c.runWindowMs())
 		}
 	}
 	if c.ServerRestart != nil {
 		if !c.StoreOnDisk {
 			return fmt.Errorf("temporal: a server restart needs store=disk (an in-memory store dies with the server it restarts)")
 		}
-		if c.ServerRestart.AtMs <= 0 || c.ServerRestart.AtMs >= runWindowMs() {
-			return fmt.Errorf("temporal: server restart at %dms is outside the %dms offering window", c.ServerRestart.AtMs, runWindowMs())
+		if c.ServerRestart.AtMs <= 0 || c.ServerRestart.AtMs >= c.runWindowMs() {
+			return fmt.Errorf("temporal: server restart at %dms is outside the %dms offering window", c.ServerRestart.AtMs, c.runWindowMs())
 		}
 		if c.ServerRestart.PauseMs < 0 {
 			return fmt.Errorf("temporal: server restart pause %dms is negative", c.ServerRestart.PauseMs)
@@ -1014,8 +1066,8 @@ func (c Config) Validate() error {
 		for i, w := range c.CapacityWindows {
 			// A window may start after the offering ends: the drain is when a recovery remedy has to act, and it
 			// runs on the same clock. The bound is the offering + drain window.
-			if w.AtMs < 0 || w.AtMs > runWindowMs()+drainWindowMs() {
-				return fmt.Errorf("temporal: conc_window %d at %dms is outside the %dms run (offering + drain)", i, w.AtMs, runWindowMs()+drainWindowMs())
+			if w.AtMs < 0 || w.AtMs > c.runWindowMs()+c.drainWindowMs() {
+				return fmt.Errorf("temporal: conc_window %d at %dms is outside the %dms run (offering + drain)", i, w.AtMs, c.runWindowMs()+c.drainWindowMs())
 			}
 			if w.DurMs <= 0 {
 				return fmt.Errorf("temporal: conc_window %d lasts %dms, which is not positive", i, w.DurMs)
@@ -1031,8 +1083,8 @@ func (c Config) Validate() error {
 	}
 	var prevPoller int64
 	for i, w := range c.PollerWindows {
-		if w.AtMs < 0 || w.AtMs > runWindowMs()+drainWindowMs() {
-			return fmt.Errorf("temporal: pollers_window %d at %dms is outside the %dms run (offering + drain)", i, w.AtMs, runWindowMs()+drainWindowMs())
+		if w.AtMs < 0 || w.AtMs > c.runWindowMs()+c.drainWindowMs() {
+			return fmt.Errorf("temporal: pollers_window %d at %dms is outside the %dms run (offering + drain)", i, w.AtMs, c.runWindowMs()+c.drainWindowMs())
 		}
 		if w.DurMs <= 0 {
 			return fmt.Errorf("temporal: pollers_window %d lasts %dms, which is not positive", i, w.DurMs)
@@ -1047,8 +1099,8 @@ func (c Config) Validate() error {
 	}
 	var prevEnd int64
 	for i, r := range c.Restarts {
-		if r.AtMs <= 0 || r.AtMs >= runWindowMs() {
-			return fmt.Errorf("temporal: restart %d at %dms is outside the %dms offering window", i, r.AtMs, runWindowMs())
+		if r.AtMs <= 0 || r.AtMs >= c.runWindowMs() {
+			return fmt.Errorf("temporal: restart %d at %dms is outside the %dms offering window", i, r.AtMs, c.runWindowMs())
 		}
 		if r.PauseMs < 0 {
 			return fmt.Errorf("temporal: restart %d pauses for %dms, which is negative", i, r.PauseMs)
@@ -1224,6 +1276,11 @@ func PinsFromEnv(getenv func(string) string) (Pins, error) {
 				return p, fmt.Errorf("temporal: %s: ds_variant=%q is not %q or %q", PinsEnv, val, variantZombie, variantAware)
 			}
 			p.DownstreamVariant = &val
+		case "ds_service":
+			if val != serviceFixed && val != serviceExp {
+				return p, fmt.Errorf("temporal: %s: ds_service=%q is not %q or %q", PinsEnv, val, serviceFixed, serviceExp)
+			}
+			p.DownstreamService = &val
 		case "act_max_attempts":
 			// The activity RetryPolicy's MaximumAttempts: 1 is the P6 remedy "no retry at all"; 0 is the
 			// server's default (unlimited), written out explicitly so the world says which it means.

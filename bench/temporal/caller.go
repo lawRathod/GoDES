@@ -296,6 +296,22 @@ func (s *System) runCount() int {
 	return n
 }
 
+// noteSuccess records one workflow that completed successfully, for the goodput series.
+func (s *System) noteSuccess() {
+	s.callerMu.Lock()
+	s.successes++
+	s.callerMu.Unlock()
+}
+
+// progress reads the two counters the offered and goodput buckets are differenced from in one
+// critical section, so a start or completion cannot fall between them.
+func (s *System) progress() (started, successes int) {
+	s.callerMu.Lock()
+	started, successes = len(s.runs), s.successes
+	s.callerMu.Unlock()
+	return started, successes
+}
+
 // runsSnapshot copies the started executions, so a reader can iterate without holding the lock.
 func (s *System) runsSnapshot() []sdkclient.WorkflowRun {
 	s.callerMu.Lock()
