@@ -154,6 +154,7 @@ func TestFirstTraceDivergenceFallsBackToTheHash(t *testing.T) {
 func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	rec := replayRecord{
 		Bench: "workerpool", Seed: 3, Arm: "armed", Profile: "degraded",
+		Tags: "custom,dstseam,dstfault",
 		Inputs: &runner.Inputs{
 			Kind: "bench", Target: "./examples/workerpool", Dir: t.TempDir(),
 			Arm: "armed", Seed: 3, Profile: "degraded", BudgetMs: 120000,
@@ -172,6 +173,14 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 		if !strings.Contains(args, want) {
 			t.Errorf("rerun args %q do not contain %q", args, want)
 		}
+	}
+	if strings.Contains(args, " -tags ") {
+		t.Errorf("a bench rerun passed -tags, which godes bench does not accept: %q", args)
+	}
+	rec.Inputs.Kind = "test"
+	args = strings.Join(rerunArgs(rec, "/tmp/records"), " ")
+	if !strings.Contains(args, "-tags custom,dstseam,dstfault") {
+		t.Errorf("a test rerun did not carry its recorded build tags: %q", args)
 	}
 	env := strings.Join(replayEnv(rec), "\n")
 	if !strings.Contains(env, "DSTPIN=workers=1,cpu.dispatch_ps=1000") {

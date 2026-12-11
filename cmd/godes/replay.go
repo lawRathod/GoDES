@@ -291,6 +291,11 @@ func rerunArgs(rec replayRecord, recordDir string) []string {
 	if in.TestFn != "" {
 		args = append(args, "-run", in.TestFn)
 	}
+	// A test's build tags are part of the code that ran. A bench's tags come
+	// from its registered build, and `godes bench` has no -tags flag.
+	if in.Kind == "test" && rec.Tags != "" && rec.Tags != "stock" {
+		args = append(args, "-tags", rec.Tags)
+	}
 	return append(args, "--", "-timeout", rerunTestTimeout(in.BudgetMs))
 }
 
