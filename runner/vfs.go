@@ -97,32 +97,68 @@ func (e Env) Mount(node string) (string, error) {
 // image is the durable state at the instant the freeze returned, and the later restore replaces
 // it. The node's addresses are released in step 2, so a fresh server can bind them again.
 func (e Env) Crash(node string, stop func()) error {
+	return e.crashNode(node, stop, "Crash",
+		func(node string) (*vfs.Snapshot, error) { return e.disk.freeze(node) },
+		func(node string) { e.Net.CrashNode(node) })
+}
+
+// CrashProcess is crash.process: the process dies but its host does not, so the
+// OS page cache keeps every unsynced write. The live image is captured first,
+// then the stop callback runs and its own writes and syncs are discarded by the
+// restore. Peers get ECONNRESET on every established connection. The mount
+// stays down until [Env.Restart].
+func (e Env) CrashProcess(node string, stop func()) error {
+	return e.crashNode(node, stop, "CrashProcess",
+		func(node string) (*vfs.Snapshot, error) { return e.disk.freezeLive(node) },
+		func(node string) { e.Net.CrashNodeReset(node) })
+}
+
+// CrashHost is crash.host: the host is lost, so the disk rolls back to its
+// durable image and peers hear nothing on old connections (no FIN, no RST)
+// until their own timeouts. The stop callback's writes and syncs are discarded
+// by the restore. The mount stays down until [Env.Restart].
+func (e Env) CrashHost(node string, stop func()) error {
+	return e.crashNode(node, stop, "CrashHost",
+		func(node string) (*vfs.Snapshot, error) { return e.disk.freeze(node) },
+		func(node string) { e.Net.CrashNodeSilence(node) })
+}
+
+// crashNode is the shared sequence behind the three crash kinds. freeze is the
+// durability boundary; cut is the transport effect.
+func (e Env) crashNode(node string, stop func(), name string,
+	freeze func(string) (*vfs.Snapshot, error), cut func(string)) error {
 	if e.disk == nil {
-		return fmt.Errorf("runner: Env.Crash(%q): this Env was not made by the runner", node)
+		return fmt.Errorf("runner: Env.%s(%q): this Env was not made by the runner", name, node)
 	}
 	if e.Net == nil {
-		return fmt.Errorf("runner: Env.Crash(%q): no net seam; a crash needs the simulated transport", node)
+		return fmt.Errorf("runner: Env.%s(%q): no net seam; a crash needs the simulated transport", name, node)
 	}
 	if node == "" {
-		return fmt.Errorf("runner: Env.Crash: the unlabelled harness has no node to crash")
+		return fmt.Errorf("runner: Env.%s: the unlabelled harness has no node to crash", name)
 	}
-	snap, err := e.disk.freeze(node)
+	snap, err := freeze(node)
 	if err != nil {
 		return err
 	}
-	e.Net.CrashNode(node)
+	cut(node)
 	if stop != nil {
 		stop()
 	}
 	return e.disk.restore(node, snap)
 }
 
-// Restart brings node back after [Env.Crash]: the durable image becomes the live baseline
+// Restart brings node back after a crash: the durable image becomes the live baseline
 // again, and the node's goroutines may bind their addresses and open its files. The bench
 // starts the fresh server itself, over the same mount.
 func (e Env) Restart(node string) error {
 	if e.disk == nil {
 		return fmt.Errorf("runner: Env.Restart(%q): this Env was not made by the runner", node)
+	}
+	if e.Net != nil {
+		// A crash.host leaves its addresses marked down until the host is back;
+		// the fresh server's bind would clear them anyway, and clearing here
+		// also covers a start that binds a different address.
+		e.Net.ResumeNode(node)
 	}
 	return e.disk.restart(node)
 }
@@ -208,6 +244,31 @@ func (a *armDisk) freeze(node string) (*vfs.Snapshot, error) {
 		return nil, fmt.Errorf("runner: freeze %q: this run mounted no disk", node)
 	}
 	return a.disk.Freeze(node)
+}
+
+// freezeLive captures node's live image for a process crash and makes its later
+// syncs no-ops.
+func (a *armDisk) freezeLive(node string) (*vfs.Snapshot, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return nil, fmt.Errorf("runner: freeze live %q: this run mounted no disk", node)
+	}
+	return a.disk.FreezeLive(node)
+}
+
+// mounted reports whether node has a mount, without creating one.
+func (a *armDisk) mounted(node string) bool {
+	if a == nil {
+		return false
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.disk == nil {
+		return false
+	}
+	_, err := a.disk.Lookup(node)
+	return err == nil
 }
 
 // restore puts a frozen image back and leaves the mount down.

@@ -46,11 +46,24 @@ const (
 	// Bandwidth serializes a link at a fixed byte rate: bytes per second, queued in
 	// virtual time, FIFO per connection. A Bandwidth fault carries the rate in Fault.Bandwidth.
 	Bandwidth Kind = "bandwidth"
+	// CrashProcess stops one node's process for its window and restarts it at the
+	// window's end. The operating system's page cache survives a process crash, so
+	// the node's unsynced writes are still there when it comes back, and peers see
+	// ECONNRESET on every established connection.
+	CrashProcess Kind = "crash.process"
+	// CrashHost loses one node's host for its window and restarts it at the window's
+	// end. The disk rolls back to the durable image, and peers hear nothing on old
+	// connections (no FIN, no RST) until their own timeouts expire.
+	CrashHost Kind = "crash.host"
+	// Pause freezes one node's goroutines for its window with no restart: the run
+	// queue does not run them, and a timer that fires for them waits until the
+	// window ends. Other nodes keep running and virtual time keeps advancing.
+	Pause Kind = "pause"
 )
 
 // Kinds returns the primitives in a fixed order — for validation messages, tests and docs.
 func Kinds() []Kind {
-	return []Kind{Delay, Drop, Fail, Torn, NoSpace, Duplicate, Reorder, Stall, Skew, Collapse, Overload, Reset, Bandwidth}
+	return []Kind{Delay, Drop, Fail, Torn, NoSpace, Duplicate, Reorder, Stall, Skew, Collapse, Overload, Reset, Bandwidth, CrashProcess, CrashHost, Pause}
 }
 
 // knownKind reports whether k is one of the primitives.
@@ -88,6 +101,11 @@ const (
 	// SiteRand is entropy: collapse makes independent sources identical.
 	SiteRand Site = "machine.rand"
 
+	// SiteNode is one simulated node's process or host: crash.process, crash.host
+	// and pause. It is served by the runner's node director, with the runtime
+	// holding a paused node's goroutines.
+	SiteNode Site = "node"
+
 	// SiteDial is connection establishment.
 	SiteDial Site = "transport.dial"
 	// SiteWrite is a message on an established connection.
@@ -106,6 +124,10 @@ func (s Site) IsMachine() bool { return strings.HasPrefix(string(s), "machine.")
 
 // IsDisk reports whether this site is served by the VFS plane (the simulated disk).
 func (s Site) IsDisk() bool { return s == SiteDisk }
+
+// IsNode reports whether this site is served by the node plane (one node's
+// process or host), not by a runtime slot or the transport.
+func (s Site) IsNode() bool { return s == SiteNode }
 
 // IsLink reports whether this site has two ends: a sender and a destination. Only a
 // link site may name a Peer.
@@ -319,13 +341,37 @@ var (
 	// ErrBadReset is a reset fault whose shape is not the one instantaneous event it
 	// expresses: a drawing, counted, scaled or anchored reset.
 	ErrBadReset = errors.New("faults: reset is one unanchored instant at its window's start, Rate 1000")
+	// ErrBadNodeFault is a node fault whose shape the node plane cannot express:
+	// a missing node, a drawing or counted window, or no finite end to restart at.
+	ErrBadNodeFault = errors.New("faults: a node fault names one node and one finite window")
 )
 
 // checkKindSite keeps a primitive at the site that can express it, and refuses a
 // shape the site cannot honour. A kind with no site that serves it would be
 // armed and silently inert, which is the failure this rule exists to prevent.
 func checkKindSite(f Fault) error {
+	if f.Site == SiteNode {
+		switch f.Kind {
+		case CrashProcess, CrashHost, Pause:
+		default:
+			return fmt.Errorf("%w: %s is not a node event", ErrBadNodeFault, f.Kind)
+		}
+		if f.Node == "" {
+			return fmt.Errorf("%w: %s names no node", ErrBadNodeFault, f.Kind)
+		}
+		if f.End == 0 {
+			return fmt.Errorf("%w: %s needs an End to restart or resume at", ErrBadNodeFault, f.Kind)
+		}
+		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 {
+			return fmt.Errorf("%w: %s must take its whole window (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter/Repeat): got rate=%d count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d",
+				ErrBadNodeFault, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat)
+		}
+	}
 	switch f.Kind {
+	case CrashProcess, CrashHost, Pause:
+		if f.Site != SiteNode {
+			return fmt.Errorf("%w: %s acts on a node, so declare it at %s, not %s", ErrBadNodeFault, f.Kind, SiteNode, f.Site)
+		}
 	case Reset:
 		if f.Site != SiteConn {
 			return fmt.Errorf("%w: %s ends a connection, so declare it at %s, not %s", ErrBadKindSite, f.Kind, SiteConn, f.Site)
@@ -551,6 +597,13 @@ func Selftest() error {
 		{Site: SiteConn, Kind: Reset, Node: "n1", Peer: "n2", Rate: 1000, Start: 250 * time.Millisecond},
 		{Site: SiteWrite, Kind: Bandwidth, Node: "n1", Peer: "n2", Rate: 1000, Bandwidth: 1 << 20},
 		{Site: SiteWrite, Kind: Bandwidth, Rate: 1000, Bandwidth: 4096, Start: 100 * time.Millisecond, End: 200 * time.Millisecond},
+		// The node site's three events: two crash kinds and a pause, each a
+		// whole finite window on one named node. An anchored node window is
+		// allowed; the runner resolves it when the anchor is marked.
+		{Site: SiteNode, Kind: CrashProcess, Node: "n1", Rate: 1000, Start: time.Second, End: 2 * time.Second},
+		{Site: SiteNode, Kind: CrashHost, Node: "n1", Rate: 1000, Start: time.Second, End: 2 * time.Second},
+		{Site: SiteNode, Kind: Pause, Node: "n1", Rate: 1000, Start: time.Second, End: 2 * time.Second},
+		{Site: SiteNode, Kind: CrashHost, Node: "n1", Rate: 1000, Anchor: "arm", End: 2 * time.Second},
 		{Site: "rpc.AddActivityTask", Kind: Fail, Rate: 10}, // a bench's own site
 	}
 	invalid := []struct {
@@ -591,6 +644,16 @@ func Selftest() error {
 		{Fault{Site: SiteWrite, Kind: Bandwidth, Rate: 500, Bandwidth: 1 << 20}, ErrBadBandwidth},
 		{Fault{Site: SiteConn, Kind: Bandwidth, Rate: 1000, Bandwidth: 1 << 20}, ErrBadKindSite},
 		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Bandwidth: 1 << 20}, ErrBadBandwidth},
+		// The node site's refusals: a missing target, a kind that is not a node
+		// event, a window with no end, and a drawn or scaled node event.
+		{Fault{Site: SiteNode, Kind: CrashHost, Rate: 1000, End: time.Second}, ErrBadNodeFault},
+		{Fault{Site: SiteNode, Kind: Drop, Node: "n1", Rate: 1000, End: time.Second}, ErrBadNodeFault},
+		{Fault{Site: SiteNode, Kind: CrashProcess, Node: "n1", Rate: 1000}, ErrBadNodeFault},
+		{Fault{Site: SiteNode, Kind: Pause, Node: "n1", Rate: 500, End: time.Second}, ErrBadNodeFault},
+		{Fault{Site: SiteNode, Kind: Pause, Node: "n1", Rate: 1000, Scale: 2000, End: time.Second}, ErrBadNodeFault},
+		{Fault{Site: SiteNode, Kind: CrashProcess, Node: "n1", Rate: 1000, Start: time.Second, End: time.Second}, ErrBadWindow},
+		{Fault{Site: SiteNode, Kind: CrashProcess, Node: "n1", Peer: "n2", Rate: 1000, End: time.Second}, ErrBadPeer},
+		{Fault{Site: SiteTimer, Kind: Pause, Node: "n1", Rate: 1000, End: time.Second}, ErrBadNodeFault},
 	}
 	var failures []string
 	for i, f := range valid {

@@ -110,6 +110,17 @@ check-crash-proofs: overlay
 	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
 		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3 \
 		-run '^TestCrashCluster$$' -budget 20m -record out/determinism/crash-cluster
+	# A scheduled crash.host of the elected leader, then a pause longer than
+	# the election timeout. The registered etcd bench carries dstfault on quiet
+	# cells because the pause is enforced by the patched run queue.
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism etcd -n 3 -seeds 1,2,3 \
+		-run '^TestScheduledLeaderCrashHost$$' -budget 20m -record out/determinism/node-crash-host
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism etcd -n 3 -seeds 1,2,3 \
+		-run '^TestScheduledLeaderPause$$' -budget 20m -record out/determinism/node-pause
+	$(GO) tool godes record check out/determinism/node-crash-host
+	$(GO) tool godes record check out/determinism/node-pause
 
 # The transport's link faults through plain net.Conn calls: a directed
 # partition (A->B dropped, B->A delivered, a dial times out), a connection reset

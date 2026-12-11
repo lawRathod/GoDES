@@ -1,6 +1,9 @@
 package runtime
 
-import _ "unsafe" // for go:linkname
+import (
+	"internal/runtime/atomic"
+	"unsafe" // for go:linkname and guintptr
+)
 
 const (
 	dstFaultKindClock uint32 = iota + 1
@@ -190,6 +193,8 @@ func dstFaultNow() int64 {
 }
 
 // dstFaultInit adopts the registered slots, on the first hook call after an installation.
+//
+//go:linkname dstFaultInit
 func dstFaultInit() {
 	if dstFaultInited {
 		return
@@ -768,6 +773,143 @@ func dstFaultReset() {
 	for i := range dstFaultWinFired {
 		dstFaultWinFired[i] = 0
 	}
+}
+
+// ---- node pause ----
+//
+// A node.pause window freezes one node's goroutines without stopping its
+// process: they stay runnable or blocked in the program's eyes, but the
+// runtime does not run them until the window closes. The runner flips the
+// node's frozen bit at the window's start and back at its end; this file holds
+// the goroutines.
+//
+// Three places can reach a paused goroutine:
+//
+//   - gopark: the goroutine is about to block, so it waits on the pause gate
+//     first and performs its real park only after the window closes.
+//   - goready: a timer, channel or netpoll wake would make it runnable; the
+//     wake is deferred and the goroutine is put on the held list instead.
+//   - schedule: a goroutine already on a run queue is about to run; it is
+//     moved to the held list and the scheduler picks another.
+//
+// Held goroutines have the wait reason "node paused", which synctest treats as
+// idle. That is what keeps a bubble whose only work is paused from being
+// called a deadlock: the pause's thaw timer is the next event, and the thaw
+// wakes every held goroutine.
+//
+// A goroutine that is running user code when the window opens is not stopped:
+// with one P and async preemption off, the next scheduling point is the first
+// instant the runtime may intervene, which is the same rule the stock runtime
+// gives a cooperative goroutine.
+
+var (
+	dstNodeHeld  [dstFaultNodeCap]uint32
+	dstNodeHeldN uint32
+	dstPauseHead [dstFaultNodeCap]guintptr
+	dstPauseLock uint32
+)
+
+//go:nosplit
+func dstNodeFrozen(gp *g) bool {
+	if gp == nil || gp.bubble == nil || gp.dstNode == 0 || gp.dstNode >= dstFaultNodeCap {
+		return false
+	}
+	if atomic.Load(&dstNodeHeldN) == 0 {
+		return false
+	}
+	return atomic.Load(&dstNodeHeld[gp.dstNode]) != 0
+}
+
+//go:linkname dstNodeFreeze
+func dstNodeFreeze(index uint32) {
+	if index == 0 || index >= dstFaultNodeCap {
+		return
+	}
+	if atomic.Cas(&dstNodeHeld[index], 0, 1) {
+		atomic.Xadd(&dstNodeHeldN, 1)
+	}
+}
+
+// dstNodeThaw clears index's frozen bit and makes every held goroutine
+// runnable. Clearing before taking the list matters: a concurrent push
+// re-checks the bit under dstPauseLock, so it either lands in the list this
+// call takes or sees the cleared bit and lets the goroutine run.
+//
+//go:linkname dstNodeThaw
+func dstNodeThaw(index uint32) {
+	if index == 0 || index >= dstFaultNodeCap {
+		return
+	}
+	if atomic.Cas(&dstNodeHeld[index], 1, 0) {
+		atomic.Xadd(&dstNodeHeldN, -1)
+	}
+	for {
+		gp := dstPauseTakeAll(index)
+		if gp == nil {
+			return
+		}
+		for gp != nil {
+			next := gp.dstPauseNext.ptr()
+			gp.dstPauseNext = 0
+			gp.dstPauseHeld = 0
+			goready(gp, 0)
+			gp = next
+		}
+	}
+}
+
+// dstPausePush puts gp on node's held list when node is still frozen. It
+// reports whether the goroutine is now held; a false answer means the thaw
+// already cleared the bit, so the caller must let gp run.
+func dstPausePush(gp *g, node uint32) bool {
+	for !atomic.Cas(&dstPauseLock, 0, 1) {
+		osyield()
+	}
+	if atomic.Load(&dstNodeHeld[node]) == 0 {
+		atomic.Store(&dstPauseLock, 0)
+		return false
+	}
+	if gp.dstPauseHeld == 0 {
+		gp.dstPauseNext = dstPauseHead[node]
+		dstPauseHead[node] = guintptr(unsafe.Pointer(gp))
+		gp.dstPauseHeld = 1
+	}
+	atomic.Store(&dstPauseLock, 0)
+	return true
+}
+
+// dstPauseTakeAll detaches one node's held list.
+func dstPauseTakeAll(node uint32) *g {
+	for !atomic.Cas(&dstPauseLock, 0, 1) {
+		osyield()
+	}
+	gp := dstPauseHead[node]
+	dstPauseHead[node] = 0
+	atomic.Store(&dstPauseLock, 0)
+	return gp.ptr()
+}
+
+// dstPauseHoldRunnable is called from schedule before execute. It reports true
+// when gp was moved to the held list, so the scheduler must pick again. Every
+// way a goroutine can become runnable -- a timer, a channel, netpoll, a
+// goready, or a run queue head -- reaches this point before user code runs, so
+// this one gate is the pause.
+func dstPauseHoldRunnable(gp *g) bool {
+	if gp == nil {
+		return false
+	}
+	if gp.dstPauseHeld != 0 {
+		return true
+	}
+	if !dstNodeFrozen(gp) {
+		return false
+	}
+	if !dstPausePush(gp, gp.dstNode) {
+		return false
+	}
+	gp.waitreason = waitReasonNodePaused
+	casgstatus(gp, _Grunnable, _Gwaiting)
+	return true
 }
 
 var dstTrapHits uint64

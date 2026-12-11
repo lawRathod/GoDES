@@ -15,3 +15,8 @@
 	if gp != nil && dstFaultSelect(dstFaultKindStrand, gp.dstSeed) {
 		return
 	}
+
+@@ before		execute(gp, inheritTime)
+	if dstPauseHoldRunnable(gp) {
+		goto top
+	}

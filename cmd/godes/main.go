@@ -89,7 +89,7 @@ type benchSpec struct {
 }
 
 var benches = []benchSpec{
-	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam", FaultTags: "dstseam,dstfault", Toolchain: "host"},
+	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host"},
 	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
 }
 

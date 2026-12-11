@@ -132,6 +132,9 @@ type Faults struct {
 	Decisions uint64       `json:"decisions,omitempty"`
 	Transport Plane        `json:"transport"`
 	Machine   MachinePlane `json:"machine"`
+	// Node is one node crash or pause's engagement. Absent when the run
+	// declared no node fault, so an untargeted row is unchanged.
+	Node *Plane `json:"node,omitempty"`
 	// VFS is the simulated disk's engagement. Absent when the run declared no disk fault, so a
 	// record from a run that never armed one is unchanged.
 	VFS   *Plane   `json:"vfs,omitempty"`
@@ -770,10 +773,23 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 
 	var (
 		tArmed, tReached, tFired uint64
+		nArmed, nReached, nFired uint64
 		vArmed, vReached, vFired uint64
 		unreached, noPlane       []string
 	)
 	for _, c := range s.Coverage() {
+		// The node plane is the runner's director, so the schedule's own
+		// coverage is its account. It is neither a transport nor a disk fault.
+		if c.Fault.Site.IsNode() {
+			nArmed++
+			if c.Reached {
+				nReached++
+			} else {
+				unreached = append(unreached, fmt.Sprintf("%s/%s", c.Fault.Site, c.Fault.Kind))
+			}
+			nFired += c.Fired
+			continue
+		}
 		// A machine-owned site's row in this ledger can never move, so it is neither a transport count
 		// nor evidence of an unreached fault.
 		if machine.Owns(c.Fault.Site) {
@@ -806,9 +822,9 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 
 	f := Faults{
 		Armed:     armedOf(s),
-		Declared:  tArmed + mArmed + vArmed,
-		Reached:   tReached + mReached + vReached,
-		Fired:     tFired + mFired + vFired,
+		Declared:  tArmed + mArmed + vArmed + nArmed,
+		Reached:   tReached + mReached + vReached + nReached,
+		Fired:     tFired + mFired + vFired + nFired,
 		Decisions: s.Decisions(),
 		Transport: Plane{Declared: tArmed, Reached: tReached, Fired: tFired},
 		Machine:   MachinePlane{Plane: Plane{Declared: mArmed, Reached: mReached, Fired: mFired}},
@@ -816,12 +832,18 @@ func coverageOf(s *faults.Schedule, netPlane bool) (Faults, string) {
 		NoPlane:   noPlane,
 		Unreached: unreached,
 	}
+	if nArmed > 0 {
+		f.Node = &Plane{Declared: nArmed, Reached: nReached, Fired: nFired}
+	}
 	if vArmed > 0 {
 		f.VFS = &Plane{Declared: vArmed, Reached: vReached, Fired: vFired}
 	}
 
 	out := fmt.Sprintf("faults=%d/%d/%d transport=%d/%d/%d machine=%d/%d/%d",
 		f.Declared, f.Reached, f.Fired, tArmed, tReached, tFired, mArmed, mReached, mFired)
+	if f.Node != nil {
+		out += fmt.Sprintf(" node=%d/%d/%d", nArmed, nReached, nFired)
+	}
 	if f.VFS != nil {
 		out += fmt.Sprintf(" vfs=%d/%d/%d", vArmed, vReached, vFired)
 	}

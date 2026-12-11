@@ -138,6 +138,17 @@ backwards: fix a violation rather than listing it.
   Declare the names with `faults.NewFor(seed, t0, names, fs...)` (or `Bench.NodeNames`); a target the
   run did not declare, or a `Peer` at a site with no destination, fails at schedule construction.
   `record.json`'s `faults.targeted` has one armed/reached/fired row per targeted fault.
+- The `node` site carries three windowed events on one named node: `crash.process` keeps the
+  unsynced data (the page cache survives the process) and gives peers `ECONNRESET`; `crash.host`
+  rolls the disk back to the durable image and leaves peers silent (no FIN, no RST) until their own
+  timeouts; `pause` freezes the node's goroutines with no restart, holding runnable work off the run
+  queue and making timers that fire in the window wait until it closes. All three need a finite
+  `End` and `Rate: 1000`; crashes also need `Bench.NodeControl` (`Stop`/`Start`, the 4E callbacks)
+  and a mounted disk, while a pause needs neither. `Env.CrashProcess` and `Env.CrashHost` are the
+  runner's crash primitives; `Env.Restart` closes a host crash's silent endpoints and releases its
+  addresses. Windows may be anchored, and the record's `faults.node` plus `faults.targeted` rows
+  state armed/reached/fired. A paused node is reported by the wedge detector only if a real
+  deadlock remains after its thaw.
 - A directed partition is a node/peer-targeted `drop` at `transport.write`; the reverse direction is
   not affected. A targeted `drop` at `transport.dial` drops the SYN and the dial waits out its
   context, as a real blackholed connect does (an untargeted drop there stays inert). `transport.conn`
@@ -168,8 +179,12 @@ backwards: fix a violation rather than listing it.
 - `make check-record-goldens` checks the record table. The probe digests run in the overlay workflow;
   `make goldens` is the deliberate way to change either table, and the diff must be reviewed.
 - `make check-crash-proofs` runs the two etcd crash/restart proofs in 3 processes for each of seeds
-  1, 2 and 3, comparing records and traces; the `crash-proofs` CI job executes it. A crash cell's
-  `details.vfs_digest` is the per-seed disk state, so the cross-process comparison covers it.
+  1, 2 and 3, comparing records and traces; the `crash-proofs` CI job executes it. It also runs the
+  scheduled node cells on the registered `etcd` bench (which carries `dstfault` even for quiet):
+  `crash.host` of the elected leader and a pause longer than the election timeout, each requiring
+  the window reached and fired, leadership to move, every acknowledged key to survive, and (for the
+  pause) the resumed leader to step down. A crash cell's `details.vfs_digest` is the per-seed disk
+  state, so the cross-process comparison covers it.
 - `make check-net-faults` runs the transport's directed-partition, reset and bandwidth contracts
   through plain `net.Conn` calls, plus the same cells in 3 processes per seed. It needs the overlay
   because the node labels come from the seam.
