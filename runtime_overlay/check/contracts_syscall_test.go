@@ -562,7 +562,9 @@ func TestContractSyscallStockOutsideBubble(t *testing.T) {
 // TestContractSyscallUnknownReport proves an unvirtualised trap lands in the
 // record the runner writes, by running a real probe bench and reading its
 // record.json. The probe calls getcwd, which the seam deliberately does not
-// virtualise.
+// virtualise, and mmap/munmap, which it reports apart as host address-space
+// bookkeeping: those must not appear among the system under test's unknown
+// syscalls and must not be charged to its CPU.
 func TestContractSyscallUnknownReport(t *testing.T) {
 	declareContract(t, recipeSyscallFunnel)
 
@@ -577,6 +579,14 @@ func TestContractSyscallUnknownReport(t *testing.T) {
 			var buf [64]byte
 			if _, _, errno := syscall.Syscall(syscall.SYS_GETCWD, uintptr(unsafe.Pointer(&buf[0])), uintptr(len(buf)), 0); errno != 0 {
 				return nil, errno
+			}
+			mem, err := syscall.Mmap(-1, 0, 4096, syscall.PROT_READ|syscall.PROT_WRITE,
+				syscall.MAP_PRIVATE|syscall.MAP_ANON)
+			if err != nil {
+				return nil, err
+			}
+			if err := syscall.Munmap(mem); err != nil {
+				return nil, err
 			}
 			return &struct{}{}, nil
 		},
@@ -604,12 +614,18 @@ func TestContractSyscallUnknownReport(t *testing.T) {
 	}
 	var rec struct {
 		Syscalls *struct {
-			Unknown  uint64 `json:"unknown"`
-			ByNumber []struct {
+			Unknown       uint64 `json:"unknown"`
+			RuntimeMemory uint64 `json:"runtime_memory"`
+			ByNumber      []struct {
 				Number uintptr `json:"nr"`
 				Count  uint64  `json:"count"`
 			} `json:"by_number"`
 		} `json:"syscalls"`
+		CPU *struct {
+			Unattributed struct {
+				Syscalls uint64 `json:"syscalls"`
+			} `json:"unattributed"`
+		} `json:"cpu"`
 	}
 	if err := json.Unmarshal(b, &rec); err != nil {
 		t.Fatalf("decoding %s: %v", path, err)
@@ -625,8 +641,22 @@ func TestContractSyscallUnknownReport(t *testing.T) {
 		if c.Number == uintptr(syscall.SYS_GETCWD) && c.Count > 0 {
 			found = true
 		}
+		if c.Number == uintptr(syscall.SYS_MMAP) || c.Number == uintptr(syscall.SYS_MUNMAP) {
+			t.Errorf("record counts address-space syscall %d among the system under test's unknown syscalls: %+v",
+				c.Number, rec.Syscalls.ByNumber)
+		}
 	}
 	if !found {
 		t.Fatalf("record's by_number has no SYS_GETCWD=%d: %+v", syscall.SYS_GETCWD, rec.Syscalls.ByNumber)
+	}
+	if rec.Syscalls.RuntimeMemory < 2 {
+		t.Errorf("record's runtime_memory = %d, want the probe's mmap and munmap reported apart", rec.Syscalls.RuntimeMemory)
+	}
+	if rec.CPU == nil {
+		t.Fatalf("record has no cpu ledger:\n%s", b)
+	}
+	if got := rec.CPU.Unattributed.Syscalls; got != 1 {
+		t.Errorf("cpu.unattributed.syscalls = %d, want 1 (getcwd only): address-space bookkeeping must not be charged\n%s",
+			got, b)
 	}
 }

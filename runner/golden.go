@@ -38,6 +38,18 @@ var volatileRecordFields = []VolatileField{
 	{Path: "inputs.trace", Why: "schedule-trace digest; park sites are caller PCs, so it moves with the binary's layout and is replay's evidence, not a behaviour golden"},
 }
 
+// hostOnlyRecordFields are observations that describe the machine, not the
+// run. They stay in record.json for diagnosis, but the canonical digest leaves
+// them out: pinning them would pin the host, not the behaviour under test.
+// This is separate from volatileRecordFields, which names fields the moment or
+// the build changes; a field here is a real count the seam reports on purpose.
+var hostOnlyRecordFields = []VolatileField{
+	{
+		Path: "syscalls.runtime_memory",
+		Why:  "address-space management calls (mmap, munmap, ...); an allocator trims its own mapping alignment, so the call count follows the address the host kernel returned, not a decision the run made",
+	},
+}
+
 // VolatileRecordFields returns the committed exclusion list for the record
 // goldens. The list is copied so a caller cannot change what the digest covers.
 func VolatileRecordFields() []VolatileField {
@@ -46,8 +58,9 @@ func VolatileRecordFields() []VolatileField {
 
 // CanonicalRecordDigest hashes one record.json's meaning: every field it
 // carries, including checks, details, regime, series and measurements, minus
-// the committed volatile fields. Keys are ordered by encoding/json's map
-// marshalling, so formatting and key order in the file do not matter.
+// the committed volatile and host-only fields. Keys are ordered by
+// encoding/json's map marshalling, so formatting and key order in the file do
+// not matter.
 func CanonicalRecordDigest(data []byte) (string, error) {
 	return CanonicalRecordDigestExcluding(data, nil)
 }
@@ -71,6 +84,9 @@ func CanonicalRecordDigestExcluding(data []byte, exclude []string) (string, erro
 		return "", fmt.Errorf("record is a %T, want a JSON object", doc)
 	}
 	for _, f := range volatileRecordFields {
+		deletePath(obj, f.Path)
+	}
+	for _, f := range hostOnlyRecordFields {
 		deletePath(obj, f.Path)
 	}
 	for _, path := range exclude {

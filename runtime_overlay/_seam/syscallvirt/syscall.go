@@ -40,7 +40,8 @@ func dstFillRandNode(b []byte) bool
 // dstCPUSyscall charges one syscall to the calling goroutine's node in the
 // runtime's CPU ledger. Every in-bubble call that reaches the funnel or a
 // wrapper branch is charged, virtualised or not: the model prices the call,
-// not whether the kernel was entered.
+// not whether the kernel was entered. The funnel reports address-space
+// bookkeeping apart and does not call this.
 //
 //go:linkname dstCPUSyscall runtime.dstCPUSyscallCharge
 //go:nosplit
@@ -434,19 +435,42 @@ const (
 	dstNrGetrandom = 318         // SYS_GETRANDOM; package syscall does not export it
 )
 
+// dstSyscallIsAddressSpace reports whether trap manages the process's address
+// space. These traps are the host's bookkeeping, not the system under test's
+// effects: an allocator maps a page and unmaps the unaligned slivers its own
+// layout created, so how many traps it makes follows the address the kernel
+// returned (ASLR), not a decision the run made. The count is reported apart
+// from the unvirtualised syscalls and is never charged to a node's CPU.
+//
+//go:nosplit
+func dstSyscallIsAddressSpace(trap uintptr) bool {
+	switch trap {
+	case SYS_MMAP, SYS_MUNMAP, SYS_MREMAP, SYS_MPROTECT, SYS_MADVISE, SYS_MINCORE,
+		SYS_MLOCK, SYS_MUNLOCK, SYS_MLOCKALL, SYS_MUNLOCKALL,
+		SYS_REMAP_FILE_PAGES, SYS_MIGRATE_PAGES:
+		return true
+	}
+	return false
+}
+
 // dstSyscallHook is the single virtualisation funnel. It runs before the trap
 // for every raw syscall on linux/amd64: Syscall and Syscall6 delegate to
 // RawSyscall6, and RawSyscall does too. a1..a3 are the first three arguments;
 // getresuid/getresgid need three pointers.
 //
 // It returns handled=false for a syscall it does not virtualise, after
-// counting it by number; the stock trap then runs. It never allocates, parks
-// or takes a lock: RawSyscall6 is nosplit.
+// counting it by number; the stock trap then runs. Address-space management is
+// counted apart and is not charged. It never allocates, parks or takes a lock:
+// RawSyscall6 is nosplit.
 //
 //go:nosplit
 //go:norace
 func dstSyscallHook(trap, a1, a2, a3 uintptr) (r1, r2, errno uintptr, handled bool) {
 	if !dstSeamActive() || !dstInBubble() {
+		return 0, 0, 0, false
+	}
+	if dstSyscallIsAddressSpace(trap) {
+		dstSyscallAddressSpace++
 		return 0, 0, 0, false
 	}
 	dstCPUSyscall()
@@ -576,11 +600,12 @@ type dstSyscallEntry struct {
 }
 
 var (
-	dstSyscallTable   [dstSyscallCap]dstSyscallEntry
-	dstSyscallUsed    uint32
-	dstSyscallVirtual uint64
-	dstSyscallUnknown uint64
-	dstSyscallOver    uint64
+	dstSyscallTable        [dstSyscallCap]dstSyscallEntry
+	dstSyscallUsed         uint32
+	dstSyscallVirtual      uint64
+	dstSyscallUnknown      uint64
+	dstSyscallOver         uint64
+	dstSyscallAddressSpace uint64
 )
 
 //go:nosplit
@@ -608,6 +633,9 @@ func dstSyscallSnapshot() (virtualised, unknown, overflow uint64) {
 	return dstSyscallVirtual, dstSyscallUnknown, dstSyscallOver
 }
 
+//go:linkname dstSyscallAddressSpaceCount
+func dstSyscallAddressSpaceCount() uint64 { return dstSyscallAddressSpace }
+
 //go:linkname dstSyscallTableAt
 func dstSyscallTableAt(i uint32) (nr uintptr, count uint64) {
 	if i >= dstSyscallCap {
@@ -626,4 +654,5 @@ func dstSyscallReset() {
 	}
 	dstSyscallUsed = 0
 	dstSyscallVirtual, dstSyscallUnknown, dstSyscallOver = 0, 0, 0
+	dstSyscallAddressSpace = 0
 }

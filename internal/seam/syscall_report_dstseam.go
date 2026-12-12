@@ -16,6 +16,9 @@ import (
 //go:linkname dstSyscallSnapshot syscall.dstSyscallSnapshot
 func dstSyscallSnapshot() (virtualised, unknown, overflow uint64)
 
+//go:linkname dstSyscallAddressSpaceCount syscall.dstSyscallAddressSpaceCount
+func dstSyscallAddressSpaceCount() uint64
+
 //go:linkname dstSyscallTableAt syscall.dstSyscallTableAt
 func dstSyscallTableAt(i uint32) (nr uintptr, count uint64)
 
@@ -34,10 +37,11 @@ func SyscallReset() { dstSyscallReset() }
 // block that says nothing.
 func SyscallSnapshot() *SyscallStats {
 	virtualised, unknown, overflow := dstSyscallSnapshot()
-	if virtualised == 0 && unknown == 0 && overflow == 0 {
+	addressSpace := dstSyscallAddressSpaceCount()
+	if virtualised == 0 && unknown == 0 && overflow == 0 && addressSpace == 0 {
 		return nil
 	}
-	stats := &SyscallStats{Virtualised: virtualised, Unknown: unknown, Overflow: overflow}
+	stats := &SyscallStats{Virtualised: virtualised, Unknown: unknown, Overflow: overflow, RuntimeMemory: addressSpace}
 	for i := uint32(0); i < dstSyscallTableCap(); i++ {
 		nr, count := dstSyscallTableAt(i)
 		if count != 0 {

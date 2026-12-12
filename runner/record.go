@@ -64,8 +64,9 @@ type Record struct {
 	// a run that declared no node leaves the field out.
 	Nodes []NodeRecord `json:"nodes,omitempty"`
 	// Syscalls is the raw-syscall report: every trap inside the bubble that
-	// the seam did not virtualise, counted by number. A run with no raw
-	// syscalls omits it.
+	// the seam did not virtualise, counted by number, with the address-space
+	// bookkeeping reported apart in runtime_memory. A run with neither omits
+	// it.
 	Syscalls *rtseam.SyscallStats `json:"syscalls,omitempty"`
 	// Pointer is present only when the pointer-identity table overflowed:
 	// the count of pointer-key hashes that fell back to the address, and the

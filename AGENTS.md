@@ -159,7 +159,12 @@ backwards: fix a violation rather than listing it.
   the fingerprint. It does not yet carry runnable goroutines, blocked-by-reason counts or timers
   fired.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
-  `-strict` makes a non-empty list fail the run; without it the block is informational.
+  Address-space management (`mmap`, `munmap`, `mremap`, `mprotect`, `madvise`, `brk`, the mlock
+  family, `remap_file_pages`, `migrate_pages`) is reported apart in `runtime_memory` and is not
+  charged to a node's CPU: an allocator trims its own mapping alignment, so that call count follows
+  the address the host kernel returned, not a decision the run made. The canonical record digest
+  leaves `syscalls.runtime_memory` out for that reason (`runner/golden.go`'s host-only list);
+  `-strict` only judges the unvirtualised list; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
   returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
   bubble's path calls under no mount (they reached the host). `proc_denied` counts, by
@@ -175,7 +180,8 @@ backwards: fix a violation rather than listing it.
 - `record.json`'s `cpu` block is a deterministic cost model, not a measurement: per node, busy =
   dispatches, syscalls, bytes and messages times `cpu.model`'s rates; `util_pct` is busy / (the
   node's declared NumCPU x `horizon_ms`), a negative `idle_ms` means the model over-subscribed the
-  node, and `series` is busy per 100 ms of virtual time. It is not part of `fingerprint`.
+  node, and `series` is busy per 100 ms of virtual time. The syscall count is the funnel's
+  non-address-space charges only (see the `syscalls` bullet). It is not part of `fingerprint`.
 - The ledger never moves virtual time unless a run opts in with `DSTCPUCLOCK=1` or `-pin cpu.clock=1`:
   then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
   `"charged_to_clock": true`, a field omitted when the mode is off.
