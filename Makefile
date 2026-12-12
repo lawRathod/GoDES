@@ -7,7 +7,7 @@ GOFMT    ?= gofmt
 export GOTOOLCHAIN ?= local
 
 .PHONY: all
-all: overlay check-toolchains check-scripts check-format lint lint-modules build vet test-all vet-modules bench-modules
+all: overlay check-toolchains check-scripts check-format lint lint-modules build vet test-all vet-modules bench-modules check-shrink
 
 # Generated from the installed GOROOT for the Go releases in
 # runtime_overlay/mkpatch.py (SUPPORTED_GO: go1.27.4 primary, go1.27.3 also
@@ -95,6 +95,15 @@ goldens: overlay
 	cd runner && DSTGOLDEN_UPDATE=1 \
 		$(GO) test -tags recordgolden -run '^TestRecordGoldens$$' -count=1 -timeout 30m .
 	@echo "goldens: rerun the checks and review the diff before committing the tables"
+
+# The slow end-to-end shrink proof: a real woven bench with four faults, a
+# planted failure in one, a two-minute search, and godes replay of the result.
+# It is gated out of `go test ./...` because it would starve the sample-module
+# replay test in the same 10-minute package budget; the unit tests in
+# cmd/godes cover the search itself.
+.PHONY: check-shrink
+check-shrink: overlay
+	GODES_SHRINK_TEST=1 $(GO) test ./cmd/godes -run '^TestShrinkPlantedBenchAndReplay$$' -count=1 -timeout 15m
 
 # The primary-toolchain CI leg for the record table. Probe digests run in the
 # overlay job, on every supported toolchain.

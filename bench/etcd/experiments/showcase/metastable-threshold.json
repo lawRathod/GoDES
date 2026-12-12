@@ -1,0 +1,21 @@
+{
+  "note": "Phase 6C atlas: the etcd showcase's burst size against seed. Five trigger sizes (0, 250, 500, 1000 and 1500 extra writes over 10 s at 60 s) x seeds 1-3, with the shared metastable world in bench/etcd/pins/metastable-showcase.pins. The low bursts recover and the high bursts leave the alarm state outlasting the trigger; the atlas makes the threshold visible. Render with: go tool godes view out/showcase/etcd-burst-atlas",
+  "record": "out/showcase/etcd-burst-atlas",
+  "benches": ["etcd"],
+  "profiles": ["quiet"],
+  "seeds": "1-3",
+  "run": "^TestMetastableCluster$",
+  "budget": "10m",
+  "cell_timeout": "15m",
+  "pinfile": ["bench/etcd/pins/metastable-showcase.pins"],
+  "env": {
+    "GODES_EXPERIMENT": "metastable-cluster"
+  },
+  "shapes": [
+    {"name": "burst-0", "pins": ["burst_writes=0"]},
+    {"name": "burst-250", "pins": ["burst_writes=250"]},
+    {"name": "burst-500", "pins": ["burst_writes=500"]},
+    {"name": "burst-1000", "pins": ["burst_writes=1000"]},
+    {"name": "burst-1500", "pins": ["burst_writes=1500"]}
+  ]
+}

@@ -158,6 +158,37 @@ jobs:
       - name: Replay from a bare environment
         run: make check-replay-env
 
+  # The end-to-end shrink proof is gated out of go test ./...: a real
+  # four-fault bench, a planted failure, the search, and replay of the shrunk
+  # record. It needs a clean checkout to replay its result, and its own job
+  # keeps it out of the primary job's 30-minute budget.
+  shrink:
+    name: Shrink a planted failure and replay
+    needs: primary
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.primary.outputs.version }}
+          cache: true
+
+      - name: Toolchain policy
+        run: make check-toolchains
+
+      - name: Overlay
+        run: make overlay
+
+      - name: Shrink a planted failure and replay the result
+        run: make check-shrink
+
   # The Temporal default cell is the one that caught the teardown-leak
   # regression, and the primary job's 30 minutes cannot also absorb Temporal's
   # 14-to-26-minute cold overlay build. Run it in its own job so the seam build

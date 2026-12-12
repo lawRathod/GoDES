@@ -123,7 +123,7 @@ backwards: fix a violation rather than listing it.
   abort) carries the same `inputs` block, resolved before the bubble. The
   top-level `commit`, `dirty`, `toolchain`, `overlay` and `xsys` fields are the build identity a
   replay refuses on.
-- `go tool godes view <record.json|run dir> [-control <record.json>] [-o out.html]` writes one
+- `go tool godes view <record.json|run dir|sweep root> [-control <record.json>] [-o out.html]` writes one
   self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
   armed one, a scrubbing cursor and playback. A compact story panel shows offered, goodput, backlog,
@@ -139,6 +139,23 @@ backwards: fix a violation rather than listing it.
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
   first divergent event's index, kind, goroutine and site, including one past the 262,144-event
   prefix when it falls in the retained tail.
+- `go tool godes shrink <record.json> [-o DIR] [-max-runs N] [-v]` shrinks a failing armed record's
+  fault schedule only. Every candidate reruns the record's own command in a fresh process with the
+  same seed, pins, environment and scheduler and a changed resolved schedule (`DSTFAULTS_RESOLVED`),
+  and is accepted only when the rerun has the same outcome and the same FAIL check names. The
+  search drops faults (ddmin), clears targets, lowers rates/counts/scales/offsets/jitter/bandwidth,
+  moves windows earlier and narrows them to the millisecond; its order is fixed, so two shrinks of
+  one record agree. `-max-runs` bounds the reruns, a wedged candidate is killed at twice the source
+  run's wall time (capped by replay's budget-plus-grace), and `-v` prints rejected candidates. The
+  accepted candidate's own record, `shrink.json` and its timeline land in `<record dir>/shrunk` (or
+  `-o`), and `go tool godes replay` reruns it. A schedule cannot shrink to zero faults: an empty
+  schedule runs the quiet arm, a different cell. The workload and the seed never change.
+- `go tool godes view <sweep root>` writes `atlas.html` and `atlas.json`: one sweep axis (the
+  strongest varying trigger-like world key or pin; `-axis` names one, including `profile` and
+  `faults`) against seed, each cell coloured recovered, late, stuck or failed check from its
+  record, and every cell links to that run's own page. The threshold sweep is
+  `bench/etcd/experiments/showcase/metastable-threshold.json` (burst_writes 0, 250, 500, 1000,
+  1500 x seeds 1-3).
 - A bench or `godes` test that reads the host environment reads it through `runner.Getenv` (or
   `godes.Getenv`) and declares the name in `Bench.Env` / `Options.Env`. `Run` captures those values
   outside the synctest bubble, records them in `inputs.env`, and refuses a set variable that was not
