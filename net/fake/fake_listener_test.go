@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"runtime"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -262,7 +263,13 @@ func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 	<-dialDone
 
 	if dialErr != nil {
-		t.Fatalf("DialContext error: %v", dialErr)
+		// Close won the race: the listener had already released its address,
+		// so the dial is refused. A refused connect is the correct outcome;
+		// what must never happen is a live pair no one owns (the CI timeout).
+		if client != nil {
+			t.Fatalf("refused dial returned a conn: %v", client)
+		}
+		return
 	}
 	if client == nil {
 		t.Fatal("expected non-nil client conn")
@@ -273,6 +280,101 @@ func TestFakeListenerCloseDrainsPendingConn(t *testing.T) {
 	_, err := client.Read(make([]byte, 10))
 	if !errors.Is(err, io.EOF) {
 		t.Fatalf("expected io.EOF on drained conn, got %v", err)
+	}
+}
+
+// TestFakeListenerCloseDrainsEveryPendingConn pins the backlog contract: Close
+// closes every connection the accept queue still holds, not just one. A leaked
+// server conn keeps its client peer open forever, which is how the timed-out
+// CI test hung.
+func TestFakeListenerCloseDrainsEveryPendingConn(t *testing.T) {
+	l := newFakeListener("svc:1")
+	var servers []*FakeConn
+	for i := 0; i < cap(l.acceptCh); i++ {
+		_, server := NewFakeConnPair("client", "server", 0)
+		servers = append(servers, server)
+		l.acceptCh <- server
+	}
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	for i, server := range servers {
+		server.mu.Lock()
+		closed := server.closed
+		server.mu.Unlock()
+		if !closed {
+			t.Errorf("pending conn %d is still open after Close; the next dial can leak one the same way", i)
+		}
+	}
+}
+
+// TestFakeListenerCloseDrainsConnRacingTheSend pins the ordering that timed out
+// on CI: a dial whose accept-queue send races Close. The old sendConn checked
+// closed under the mutex, unlocked, then selected between the queue and
+// closeCh; when Close drained first, the select could still take the send and
+// leave a fully connected pair that no one closed. Close now drains under the
+// same mutex as the send, and a send that still races the close drains what it
+// queued. The hook holds the sender in the pre-select window, so the ordering
+// is exercised every iteration instead of half the time.
+func TestFakeListenerCloseDrainsConnRacingTheSend(t *testing.T) {
+	prev := runtime.GOMAXPROCS(1)
+	defer runtime.GOMAXPROCS(prev)
+	var reached, release chan struct{}
+	testHookAfterClosedCheck = func() {
+		close(reached)
+		<-release
+	}
+	defer func() { testHookAfterClosedCheck = nil }()
+
+	for i := 0; i < 20; i++ {
+		reached, release = make(chan struct{}), make(chan struct{})
+		l := newFakeListener("svc:race")
+		for j := 0; j < cap(l.acceptCh); j++ {
+			_, fill := NewFakeConnPair("fill", "fill", 0)
+			l.acceptCh <- fill
+		}
+		client, server := NewFakeConnPair("client", "server", 0)
+		done := make(chan bool, 1)
+		go func() { done <- l.sendConn(server) }()
+		<-reached // the sender has checked closed and is not yet queued
+		if err := l.Close(); err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+		close(release)
+		if delivered := <-done; delivered {
+			t.Fatalf("iteration %d: sendConn reported a delivery after Close", i)
+		}
+		server.mu.Lock()
+		closed := server.closed
+		server.mu.Unlock()
+		if !closed {
+			t.Fatalf("iteration %d: the conn raced the close and stayed open; its client would block forever", i)
+		}
+		// The peer must observe the close too: a leaked server conn leaves the
+		// client Read parked with no data and no EOF.
+		if _, err := client.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Fatalf("iteration %d: client Read = %v, want io.EOF after the server conn was drained", i, err)
+		}
+	}
+}
+
+// TestDialAfterListenerCloseIsRefused pins the other half of the close race:
+// once Close releases an address, a connect to it is refused. The old dial
+// path deleted the listener and then fell through to the legacy pending-
+// connection table, which happily created a live pair no one would close.
+func TestDialAfterListenerCloseIsRefused(t *testing.T) {
+	d := NewFakeDialer(0)
+	l := d.RegisterListener("svc:1")
+	if err := l.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+	conn, err := d.DialContext(context.Background(), "svc:1")
+	if err == nil {
+		conn.Close()
+		t.Fatal("dial after the listener closed succeeded; want ECONNREFUSED")
+	}
+	if !errors.Is(err, syscall.ECONNREFUSED) {
+		t.Fatalf("dial after close = %v, want ECONNREFUSED", err)
 	}
 }
 

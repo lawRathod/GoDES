@@ -71,7 +71,11 @@ type FakeDialer struct {
 	mu        sync.Mutex
 	registry  map[string]*FakeConn     // addr → server-side FakeConn
 	listeners map[string]*FakeListener // addr → registered listener
-	clients   map[string][]*FakeConn
+	// closed names addresses whose listener was closed. A dial that resolves
+	// after the close must be refused, not fall through to the legacy pending-
+	// connection path and come back with a live pair no one owns.
+	closed  map[string]bool
+	clients map[string][]*FakeConn
 	// conns is every endpoint created by DialContext, both sides, so CloseNode can cut one
 	// node's connections. Closed endpoints are pruned on each dial.
 	conns     []*FakeConn
@@ -91,6 +95,7 @@ func NewFakeDialer(latency time.Duration) *FakeDialer {
 		deliver:   bubbleDeliver,
 		registry:  make(map[string]*FakeConn),
 		listeners: make(map[string]*FakeListener),
+		closed:    make(map[string]bool),
 		clients:   make(map[string][]*FakeConn),
 	}
 }
@@ -105,6 +110,7 @@ func NewFakeDialerWithPolicy(policy NetworkPolicy) *FakeDialer {
 		deliver:   bubbleDeliver,
 		registry:  make(map[string]*FakeConn),
 		listeners: make(map[string]*FakeListener),
+		closed:    make(map[string]bool),
 		clients:   make(map[string][]*FakeConn),
 	}
 }
@@ -135,10 +141,12 @@ func (d *FakeDialer) RegisterListener(addr string) *FakeListener {
 
 	l := newFakeListener(addr)
 	d.listeners[addr] = l
+	delete(d.closed, addr)
 	l.SetCloseHook(func() {
 		d.mu.Lock()
 		if d.listeners[addr] == l {
 			delete(d.listeners, addr)
+			d.closed[addr] = true
 		}
 		d.mu.Unlock()
 	})
@@ -150,7 +158,11 @@ func (d *FakeDialer) DialContext(ctx context.Context, addr string) (net.Conn, er
 	d.mu.Lock()
 	obs := d.observer
 	listener, hasListener := d.listeners[addr]
+	wasClosed := d.closed[addr]
 	d.mu.Unlock()
+	if wasClosed {
+		return nil, refuseAddr(addr)
+	}
 	if o, ok := obs.(DialObserver); ok {
 		o.OnDial(DialObs{Node: rtseam.NodeName(), Peer: addr, TsMs: time.Now().UnixMilli()})
 	}
