@@ -231,7 +231,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/runtime/proc.hook:131",
 		Behaviour: "A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts.",
-		Tests:     []string{"TestContractNodeInheritance", "TestContractNodeSiblings", "TestContractNodeUnlabelled", "TestContractScheduledNodeCrashProcess", "TestContractScheduledNodeCrashHost", "TestContractNodeFaultDeterminism"},
+		Tests:     []string{"TestContractNodeInheritance", "TestContractCPUMaxRunnable", "TestContractCPURecord", "TestContractSchedRunnableMax", "TestContractNodeSiblings", "TestContractNodeUnlabelled", "TestContractScheduledNodeCrashProcess", "TestContractScheduledNodeCrashHost", "TestContractNodeFaultDeterminism"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:133",
@@ -270,8 +270,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:151",
-		Behaviour: "casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once; it also keeps the wedge row's status, wait reason and virtual wait start current.",
-		Tests:     []string{"TestContractCPUMaxRunnable", "TestContractWedgeBudget"},
+		Behaviour: "casgstatus counts a node's runnable goroutines on every transition into and out of _Grunnable, so the CPU ledger reports the most that were runnable at once; it also keeps the wedge row's status, wait reason and virtual wait start current, and records the goroutine ledger's per-bucket runnable maximum and blocked-by-reason counts on the node that was charged.",
+		Tests:     []string{"TestContractCPUMaxRunnable", "TestContractWedgeBudget", "TestContractSchedWaitReasons", "TestContractSchedRunnableMax", "TestContractSchedBuckets"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:53",
@@ -380,21 +380,21 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/runtime2.hook:14",
-		Behaviour: "Adds the per-g seed, simulated node index, priority and spawn-ordinal fields, per-site decision counters, identity slot, switch-delay counter and the node-pause hold list fields to the g struct.",
+		Behaviour: "Adds the per-g seed, simulated node index, priority and spawn-ordinal fields, per-site decision counters, identity slot, switch-delay counter, node-pause hold list and the transport wait mark to the g struct; the mark takes existing tail padding, so g's size is unchanged.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:58",
+		Recipe:    "hooks/runtime/runtime2.hook:62",
 		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock; a goroutine held by a node.pause window is idle too, so a bubble whose only work is paused advances to the window's thaw instead of deadlocking.",
-		Tests:     []string{"TestContractMutexWaitIdle", "TestContractNodePause", "TestContractScheduledNodePause", "TestContractNodeFaultDeterminism", "TestContractNodePauseThenWedge"},
+		Tests:     []string{"TestContractMutexWaitIdle", "TestContractSchedWaitReasons", "TestContractNodePause", "TestContractScheduledNodePause", "TestContractNodeFaultDeterminism", "TestContractNodePauseThenWedge"},
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:68",
+		Recipe:    "hooks/runtime/runtime2.hook:72",
 		Behaviour: "Declares the node-paused wait reason, the label a frozen goroutine carries in a wedge block and in synctest's idle test.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:74",
+		Recipe:    "hooks/runtime/runtime2.hook:78",
 		Behaviour: "Names the node-paused wait reason \"node paused\" for the wedge block.",
 		BuildOnly: true,
 	},
@@ -409,9 +409,24 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractSelectAdoption"},
 	},
 	{
-		Recipe:    "hooks/runtime/time.hook:14",
+		Recipe:    "hooks/runtime/time.hook:13",
 		Behaviour: "The timer heap's tie-break order draws from the seeded stream.",
 		Tests:     []string{"TestContractTimerOrder"},
+	},
+	{
+		Recipe:    "hooks/runtime/time.hook:15",
+		Behaviour: "Adds the arming node to the runtime timer struct, so a fire can be attributed to the node that set the timer rather than to the unlabelled timer goroutine.",
+		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/runtime/time.hook:21",
+		Behaviour: "Every timer arming (NewTimer, Reset, time.Sleep and a re-armed ticker) records the calling goroutine's simulated node on the timer.",
+		Tests:     []string{"TestContractSchedTimerFires", "TestContractSchedBuckets"},
+	},
+	{
+		Recipe:    "hooks/runtime/time.hook:23",
+		Behaviour: "A bubble timer that fires increments the goroutine ledger's timer count for the node that armed it, in the bucket of the fire; a host timer is not counted.",
+		Tests:     []string{"TestContractSchedTimerFires", "TestContractSchedBuckets"},
 	},
 	{
 		Recipe:    "faulthooks/runtime/time.hook:14",

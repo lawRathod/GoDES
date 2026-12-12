@@ -188,7 +188,9 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 				return 0, err
 			}
 			c.mu.Unlock()
+			rtseam.MarkWait(rtseam.WaitNet)
 			<-c.readCh
+			rtseam.ClearWait()
 			c.mu.Lock()
 			continue
 		}
@@ -220,7 +222,9 @@ func (c *FakeConn) Read(b []byte) (int, error) {
 			return 0, err
 		}
 		c.mu.Unlock()
+		rtseam.MarkWait(rtseam.WaitNet)
 		<-c.readCh
+		rtseam.ClearWait()
 		c.mu.Lock()
 	}
 }
@@ -843,11 +847,14 @@ func (c *FakeConn) waitWritable() error {
 			defer t.Stop()
 			timeout = t.C
 		}
+		rtseam.MarkWait(rtseam.WaitNet)
 		select {
 		case <-c.writeCh:
 		case <-timeout:
+			rtseam.ClearWait()
 			return ErrDeadlineExceeded
 		}
+		rtseam.ClearWait()
 	}
 }
 

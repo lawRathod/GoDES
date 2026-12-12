@@ -87,6 +87,13 @@
   .sw.burst { background: #d1495b; }
   .sw.tick { background: #7b899b; width: 3px; }
   .sw.reset { background: #d1495b; width: 3px; }
+  .sw.wchan { background: #1e40af; }
+  .sw.wselect { background: #0891b2; }
+  .sw.wmutex { background: #ea580c; }
+  .sw.wnet { background: #4d7c0f; }
+  .sw.wtimer { background: #a21caf; }
+  .sw.wother { background: #6b7280; }
+  .sw.waitline { background: transparent; border-radius: 0; border-top: 2px solid #18212d; height: 0; }
   .readout {
     margin: 0 20px 6px; padding: 9px 12px; background: var(--soft); border: 1px solid #e2e8ef;
     border-radius: 9px; color: var(--muted); font-size: 12.5px; display: flex; gap: 16px; flex-wrap: wrap;
@@ -184,7 +191,7 @@
     </div>
     <div class="story-wrap" id="story-wrap"><div id="story"></div></div>
     <details id="details">
-      <summary>Details <span class="summary-hint">per-node and per-member lanes</span></summary>
+      <summary>Details <span class="summary-hint">per-node lanes, blocked-by-reason stacks and runnable maxima</span></summary>
       <div class="legend" id="timeline-legend"></div>
       <div class="readout" id="readout"></div>
       <div class="plot-wrap"><div id="timeline"></div></div>
@@ -397,10 +404,12 @@
     return after.some(p => p.v > 0) ? "after (degraded)" : "after (stuck)";
   })();
   $("clock").textContent = fmtMs(0);
+  const signals = new Set((tl.meta && tl.meta.signals) || []);
   $("timeline-hint").textContent = tl.present
     ? "Per-node swimlanes on the run's " + ((tl.meta && tl.meta.grid_ms) || 100) + " ms virtual-time grid" +
       (tl.meta && tl.meta.truncated ? " (truncated at the " + ((tl.meta.span_ms / ((tl.meta.grid_ms) || 100)) | 0) + "-bucket cap)" : "") +
-      (tl.meta && tl.meta.cpu_span_ms ? "; the CPU ledger's 200 s table ends earlier and is marked" : "") + "."
+      (tl.meta && tl.meta.cpu_span_ms ? "; the CPU ledger's 200 s table ends earlier and is marked" : "") +
+      (signals.has("blocked") || signals.has("runnable") ? "; Details stacks each node's blocked goroutines by wait reason and draws its runnable maximum" : "") + "."
     : "No timeline.ndjson beside this record: showing the record's series and phases only.";
 
   const stats = [
@@ -425,13 +434,21 @@
     s.append(w, t); parent.appendChild(s);
   };
   const legend = $("timeline-legend");
-  const signals = new Set((tl.meta && tl.meta.signals) || []);
   if (signals.has("cpu_busy")) addKey(legend, "cpu", "CPU busy");
   if (signals.has("messages")) addKey(legend, "net", "messages");
   if (signals.has("drops")) addKey(legend, "net", "drops");
   if (signals.has("dials")) addKey(legend, "tick", "dials");
   if (signals.has("resets")) addKey(legend, "reset", "resets");
   if (signals.has("fsync")) addKey(legend, "fsync", "fsync");
+  if (signals.has("blocked")) {
+    addKey(legend, "wchan", "wait: chan");
+    addKey(legend, "wselect", "wait: select");
+    addKey(legend, "wmutex", "wait: mutex / sync");
+    addKey(legend, "wnet", "wait: net r/w");
+    addKey(legend, "wtimer", "wait: sleep / timer");
+    addKey(legend, "wother", "wait: other");
+  }
+  if (signals.has("runnable")) addKey(legend, "waitline", "runnable max (line)");
   addKey(legend, "fault", "fault window");
   addKey(legend, "crash", "crash / restart");
   addKey(legend, "pause", "pause");
@@ -458,6 +475,9 @@
   const nodeHas = (byNode, node, pred) => (byNode.get(node) || []).some(pred);
   const nodeHasNet = (node) => nodeHas(samples, node, s => (s.messages || 0) + (s.bytes || 0) + (s.drops || 0) + (s.dials || 0) + (s.resets || 0) > 0);
   const nodeHasFsync = (node) => nodeHas(samples, node, s => (s.fsyncs || 0) > 0);
+  const waitKinds = ["chan", "select", "mutex", "net", "timer", "other"];
+  const waitSum = (s) => s.blocked ? waitKinds.reduce((n, k) => n + (s.blocked[k] || 0), 0) : 0;
+  const nodeHasWait = (node) => nodeHas(samples, node, s => (s.runnable || 0) > 0 || waitSum(s) > 0);
   const groupNet = (node) => nodeHasNet(node) || (ctl && nodeHas(ctlSamples, node, s => (s.messages || 0) + (s.drops || 0) > 0));
 
   const W = 1380, labelW = 186, padR = 72, padTop = 8, rowGap = 7;
@@ -467,6 +487,7 @@
   if (tl.present) {
     for (const node of nodeNames) {
       rows.push({kind: "cpu", node, h: 64});
+      if (nodeHasWait(node)) rows.push({kind: "wait", node, h: 58});
       if (groupNet(node)) rows.push({kind: "net", node, h: 42});
       if (nodeHasFsync(node) || (ctl && nodeHas(ctlSamples, node, s => (s.fsyncs || 0) > 0))) rows.push({kind: "fsync", node, h: 28});
     }
@@ -587,6 +608,13 @@
     netMetric.set(r.node, metric);
     netMax.set(r.node, niceMax(Math.max(metric === "messages" ? msgs : bytes, drops, metric === "messages" ? cmsg : 0)));
   }
+  const waitMax = new Map();
+  for (const r of rows.filter(r => r.kind === "wait")) {
+    let m = 0;
+    for (const s of samples.get(r.node) || []) m = Math.max(m, waitSum(s), s.runnable || 0);
+    for (const s of (ctlSamples.get(r.node) || [])) m = Math.max(m, (s.runnable || 0));
+    waitMax.set(r.node, niceMax(m));
+  }
   const fsyncMax = new Map();
   for (const r of rows.filter(r => r.kind === "fsync")) {
     let m = 0;
@@ -626,6 +654,34 @@
         txt(plot, x(cpuEnd) + 4, r.y + r.h - 9, "CPU ledger ends", {fill: "#7b899b", "font-size": 9.5});
       }
       valueLabel(r, fmt(sc.hi) + " ms");
+    } else if (r.kind === "wait") {
+      yAxisLabel(r, r.node, "goroutines waiting");
+      const sc = yScale(r, waitMax.get(r.node));
+      const list = samples.get(r.node) || [];
+      const colors = {chan: "#1e40af", select: "#0891b2", mutex: "#ea580c", net: "#4d7c0f", timer: "#a21caf", other: "#6b7280"};
+      const base = list.map(() => 0);
+      for (const kind of waitKinds) {
+        const d = [];
+        for (let i = 0; i < list.length; i++) {
+          const s = list[i];
+          const v = s.blocked ? (s.blocked[kind] || 0) : 0;
+          const a = x(s.at_ms), b = x(Math.min(span, s.at_ms + 100));
+          const y0 = sc.y(base[i]), y1 = sc.y(base[i] + v);
+          d.push(`M${a.toFixed(2)},${y0.toFixed(2)}L${a.toFixed(2)},${y1.toFixed(2)}L${b.toFixed(2)},${y1.toFixed(2)}L${b.toFixed(2)},${y0.toFixed(2)}Z`);
+          base[i] += v;
+        }
+        if (!d.length) continue;
+        const path = svgEl("path", {d: d.join(" "), fill: colors[kind], opacity: 0.86}, plot);
+        path.appendChild(svgEl("title", null)).textContent = r.node + " · " + kind + " wait";
+      }
+      const ctlPts = (ctlSamples.get(r.node) || []).map(s => ({at_ms: s.at_ms + 50, v: s.runnable || 0}));
+      linePath(ctlPts, sc, "#6b7785", 1.2, "4 4", 0.85);
+      const pts = list.map(s => ({at_ms: s.at_ms + 50, v: s.runnable || 0}));
+      // A white casing keeps the runnable line readable where the stack fills
+      // the lane, which is exactly the overload the lane is for.
+      linePath(pts, sc, "#ffffff", 4.2, null, 0.92);
+      linePath(pts, sc, "#111827", 1.8);
+      valueLabel(r, fmt(sc.hi));
     } else if (r.kind === "net") {
       const metric = netMetric.get(r.node);
       yAxisLabel(r, r.node, "network · " + metric + " / 100 ms");
@@ -886,11 +942,16 @@
     $("clock").textContent = fmtMs(now);
     const bits = [];
     let cpus = 0, msgs = 0, bytes = 0, drops = 0, dials = 0, resets = 0, fsyncs = 0;
+    let runnable = 0, blocked = 0, timersFired = 0;
+    const waits = {chan: 0, select: 0, mutex: 0, net: 0, timer: 0, other: 0};
     for (const node of nodeNames) {
       const s = sampleNear(sampleAt, node, now);
       if (!s) continue;
       cpus += s.cpu_busy_ms || 0; msgs += s.messages || 0; bytes += s.bytes || 0;
       drops += s.drops || 0; dials += s.dials || 0; resets += s.resets || 0; fsyncs += s.fsyncs || 0;
+      runnable += s.runnable || 0; timersFired += s.timers_fired || 0;
+      for (const kind of waitKinds) waits[kind] += s.blocked ? (s.blocked[kind] || 0) : 0;
+      blocked += waitSum(s);
     }
     bits.push(["at", fmtMs(now)]);
     if (signals.has("cpu_busy")) bits.push(["CPU", fmt(cpus) + " ms"]);
@@ -900,6 +961,12 @@
     if (signals.has("dials")) bits.push(["dials", fmt(dials)]);
     if (signals.has("resets")) bits.push(["resets", fmt(resets)]);
     if (signals.has("fsync")) bits.push(["fsync", fmt(fsyncs)]);
+    if (signals.has("runnable")) bits.push(["runnable max", fmt(runnable)]);
+    if (signals.has("blocked")) {
+      const detail = waitKinds.filter(k => waits[k]).map(k => k + " " + waits[k]).join(", ");
+      bits.push(["blocked", fmt(blocked) + (detail ? " (" + detail + ")" : "")]);
+    }
+    if (signals.has("timers")) bits.push(["timers fired", fmt(timersFired)]);
     const active = intervals.filter(iv => now >= iv.start && now <= iv.end);
     if (active.length) bits.push(["phase", [...new Set(active.map(iv => iv.name))].join(", ")]);
     const ro = $("readout"); ro.textContent = "";

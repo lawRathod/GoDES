@@ -39,7 +39,7 @@ func TestContractBubbleTime(t *testing.T) {
 // timer site: arming a fake timer records a siteTimer draw, the same sequence
 // reproduces the order, and several seeds do not all collapse to one order.
 func TestContractTimerOrder(t *testing.T) {
-	declareContract(t, "hooks/runtime/time.hook:14")
+	declareContract(t, "hooks/runtime/time.hook:13")
 
 	const siteTimer = 5
 	dstReachReset()
@@ -392,7 +392,7 @@ func TestContractClockEscapes(t *testing.T) {
 // TestContractMutexWaitIdle proves mutex and RWMutex waits are bubble-idle: a
 // holder's virtual sleep expires while another goroutine waits for the lock.
 func TestContractMutexWaitIdle(t *testing.T) {
-	declareContract(t, "hooks/runtime/runtime2.hook:58")
+	declareContract(t, "hooks/runtime/runtime2.hook:62")
 
 	t.Run("mutex", func(t *testing.T) {
 		synctest.Test(t, func(t *testing.T) {

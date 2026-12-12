@@ -174,7 +174,7 @@ func TestContractCPUCountsTimesRates(t *testing.T) {
 // runnable once more (the spawner and the two that have not run), never four:
 // the maximum is 3.
 func TestContractCPUMaxRunnable(t *testing.T) {
-	declareContract(t, recipeCPUStatus)
+	declareContract(t, recipeCPUStatus, "hooks/runtime/proc.hook:131")
 
 	dstCPUReset()
 	synctest.Test(t, func(t *testing.T) {
@@ -311,7 +311,7 @@ func TestContractCPUZeroRatesNeutral(t *testing.T) {
 // horizon, add the nodes and the unattributed row up to the total, and tell
 // the two nodes apart.
 func TestContractCPURecord(t *testing.T) {
-	declareContract(t, recipeCPUPark)
+	declareContract(t, recipeCPUPark, "hooks/runtime/proc.hook:131")
 
 	root := t.TempDir()
 	t.Setenv("DST_RECORD", root)

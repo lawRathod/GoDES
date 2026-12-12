@@ -196,16 +196,18 @@ func dstCPUClockMode() uint32 { return dstCPUClockOn }
 //go:nosplit
 func dstCPUPark(gp *g) { dstCPUCharge(gp, dstCPUDispatch, 1) }
 
-// dstCPUStatus tracks how many of a node's goroutines are runnable at once.
-// casgstatus calls it for every transition; only in-bubble goroutines count,
-// and a goroutine that was runnable before the ledger was reset is not
-// decremented below zero.
+// dstCPUStatus is every in-bubble status transition: the wedge row's status,
+// wait reason and virtual wait start stay current, and the goroutine ledger
+// keeps the node's runnable count and blocked-by-reason counts, stamped into
+// the timeline's bucket. Only in-bubble goroutines count, and a goroutine that
+// was runnable before the ledger was reset is not decremented below zero.
 //
-// The runnable counters are plain adds with no atomics or lock, like every
-// ledger field. That is safe only because a seeded run is forced to one P
+// The counters are plain adds with no atomics or lock, like every ledger
+// field. That is safe only because a seeded run is forced to one P
 // (dstForceSched): no two Ms change goroutine status in the bubble at once.
-// They are statistics for the record's cpu block, outside the fingerprint,
-// and no scheduling, draw, clock or fault decision ever reads them.
+// They are statistics for the record's cpu block and the timeline, outside
+// the fingerprint, and no scheduling, draw, clock or fault decision ever
+// reads them.
 //
 //go:nosplit
 func dstCPUStatus(gp *g, oldval, newval uint32) {
@@ -213,15 +215,7 @@ func dstCPUStatus(gp *g, oldval, newval uint32) {
 		return
 	}
 	dstWedgeStatus(gp, newval)
-	n, _ := dstCPUSlot(gp)
-	if newval == _Grunnable {
-		dstCPURunnable[n]++
-		if dstCPURunnable[n] > dstCPUMaxRunnable[n] {
-			dstCPUMaxRunnable[n] = dstCPURunnable[n]
-		}
-	} else if oldval == _Grunnable && dstCPURunnable[n] > 0 {
-		dstCPURunnable[n]--
-	}
+	dstSchedStatus(gp, oldval, newval)
 }
 
 // dstCPUSyscallCharge is package syscall's charge: one syscall for the caller.
@@ -262,6 +256,9 @@ func dstCPUReset() {
 	for i := range dstIdentTable {
 		dstIdentTable[i].busy = 0
 	}
+	// The goroutine ledger shares the 100 ms grid and the arm's lifetime, so
+	// one reset clears both.
+	dstSchedReset()
 }
 
 //go:linkname dstCPUCap

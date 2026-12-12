@@ -24,11 +24,11 @@ func viewTestRun(t *testing.T, dir string, rec runner.Record) string {
 	return path
 }
 
-const viewTestTimeline = `{"type":"meta","schema":"godes.timeline.v1","bench":"demo","seed":1,"arm":"armed","profile":"degraded","grid_ms":100,"span_ms":300,"nodes":[{"name":"m0","index":1},{"name":"m1","index":2}],"signals":["cpu_busy","messages","drops","fsync"]}
-{"type":"sample","at_ms":0,"node":"m0","node_index":1,"cpu_busy_ms":1.5,"messages":2,"bytes":40,"fsyncs":1}
-{"type":"sample","at_ms":0,"node":"m1","node_index":2,"cpu_busy_ms":0.5,"messages":1,"bytes":20}
-{"type":"sample","at_ms":100,"node":"m0","node_index":1,"cpu_busy_ms":2.5,"messages":3,"bytes":60,"drops":1,"links":[{"link":"m0 -> m1","messages":3,"bytes":60,"drops":1}]}
-{"type":"sample","at_ms":100,"node":"m1","node_index":2,"cpu_busy_ms":0.7,"messages":2,"bytes":30}
+const viewTestTimeline = `{"type":"meta","schema":"godes.timeline.v1","bench":"demo","seed":1,"arm":"armed","profile":"degraded","grid_ms":100,"span_ms":300,"nodes":[{"name":"m0","index":1},{"name":"m1","index":2}],"signals":["cpu_busy","messages","drops","fsync","runnable","blocked","timers"]}
+{"type":"sample","at_ms":0,"node":"m0","node_index":1,"cpu_busy_ms":1.5,"messages":2,"bytes":40,"fsyncs":1,"runnable":3,"blocked":{"chan":1,"net":2}}
+{"type":"sample","at_ms":0,"node":"m1","node_index":2,"cpu_busy_ms":0.5,"messages":1,"bytes":20,"runnable":1}
+{"type":"sample","at_ms":100,"node":"m0","node_index":1,"cpu_busy_ms":2.5,"messages":3,"bytes":60,"drops":1,"links":[{"link":"m0 -> m1","messages":3,"bytes":60,"drops":1}],"blocked":{"select":1,"mutex":1,"net":3,"timer":1,"other":1},"timers_fired":4}
+{"type":"sample","at_ms":100,"node":"m1","node_index":2,"cpu_busy_ms":0.7,"messages":2,"bytes":30,"runnable":2,"timers_fired":1}
 {"type":"event","at_ms":100,"kind":"fault.begin","name":"fault/transport.write/drop","site":"transport","fault":"drop","end_ms":200}
 {"type":"event","at_ms":200,"kind":"fault.end","name":"fault/transport.write/drop","site":"transport","fault":"drop"}
 `
@@ -75,6 +75,9 @@ func TestViewWritesOneSelfContainedPage(t *testing.T) {
 	}
 	if data.Timeline.Samples[2].Links[0].Link != "m0 -> m1" {
 		t.Fatalf("sample link = %+v, want m0 -> m1", data.Timeline.Samples[2].Links)
+	}
+	if s := data.Timeline.Samples[2]; s.Blocked == nil || s.Blocked.Mutex != 1 || s.Blocked.Net != 3 || s.TimersFired != 4 {
+		t.Fatalf("blocked sample = %+v blocked=%+v, want mutex 1, net 3, 4 timers fired", s, s.Blocked)
 	}
 	if data.Record.Outcome != "ran" || len(data.Record.Checks) != 1 {
 		t.Fatalf("record summary = %+v", data.Record)

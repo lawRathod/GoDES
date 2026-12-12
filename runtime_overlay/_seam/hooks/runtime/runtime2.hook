@@ -55,6 +55,10 @@
 	// write barriers); dstPauseHeld is 1 while the goroutine is on it.
 	dstPauseNext guintptr
 	dstPauseHeld uint32
+	// dstWaitMark is the explicit wait category the simulated transport sets
+	// around a socket read or write (sched.go); 0 means "use waitreason". It
+	// consumes one byte of the tail padding, so g's size is unchanged.
+	dstWaitMark uint8
 @@ after	var isIdleInSynctest = [len(waitReasonStrings)]bool{
 	waitReasonSyncMutexLock:    true,
 	waitReasonSyncRWMutexLock:  true,

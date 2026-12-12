@@ -124,7 +124,8 @@ backwards: fix a violation rather than listing it.
   top-level `commit`, `dirty`, `toolchain`, `overlay` and `xsys` fields are the build identity a
   replay refuses on.
 - `go tool godes view <record.json|run dir|sweep root> [-control <record.json>] [-o out.html]` writes one
-  self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
+  self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, a Details lane per
+  node that stacks `blocked` by wait reason and draws the `runnable` maximum, every
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
   armed one, a scrubbing cursor and playback. A compact story panel shows offered, goodput, backlog,
   retries and p99; rate lanes use 5 s means and branch scale, with the burst clipped and marked at
@@ -200,14 +201,19 @@ backwards: fix a violation rather than listing it.
 
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `timeline.ndjson` is one line per node per 100 ms virtual-time step plus a meta line and event
-  lines; it runs to the run's span or 200 s, whichever is shorter. The CPU ledger keeps the same
-  200 s of 100 ms buckets, and `cpu_span_ms` states where its evidence ends if a run outlives that.
-  A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
-  `dials`, `resets` and `fsyncs`; an event carries a fault-window, crash, restart, pause or phase
-  boundary. It is filled only from hooks that already run in the bubble (the CPU ledger, the
-  transport observer, the disk's sync observer), so it adds no goroutine or timer and is outside
-  the fingerprint. It does not yet carry runnable goroutines, blocked-by-reason counts or timers
-  fired.
+  lines; it runs to the run's span or 200 s, whichever is shorter. The CPU and goroutine ledgers
+  keep the same 200 s of 100 ms buckets, and `cpu_span_ms` states where the CPU evidence ends if a
+  run outlives that. A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and
+  `links` detail), `dials`, `resets` and `fsyncs`; an event carries a fault-window, crash, restart,
+  pause or phase boundary. It is filled only from hooks that already run in the bubble (the CPU and
+  goroutine ledgers, the transport observer, the disk's sync observer), so it adds no goroutine or
+  timer and is outside the fingerprint.
+- A sample's `runnable` is the most goroutines the node had in `_Grunnable` in the step, not a
+  point sample: synctest cannot advance virtual time while one is runnable. `blocked` is the count
+  at the end of the step by wait reason (`chan`, `select`, `mutex`, `net`, `timer`, `other`), and
+  `timers_fired` is the timers that fired in it, counted on the node that armed them. The counters
+  are maintained by `casgstatus` and the timer hooks; the fake transport marks its socket waits, so
+  a network read or write is `net` rather than `chan`. No goroutine is walked after the run.
 - `record.json`'s `syscalls` block counts the raw syscalls the seam did not virtualise, by number.
   Address-space management (`mmap`, `munmap`, `mremap`, `mprotect`, `madvise`, `brk`, the mlock
   family, `remap_file_pages`, `migrate_pages`) is reported apart in `runtime_memory` and is not
