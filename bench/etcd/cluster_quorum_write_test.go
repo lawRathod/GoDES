@@ -90,19 +90,19 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 	runSeed := int64(envInt("DST_SEED", 1))
 	keys := envInt("DST_KEYS", 0)
 	// arrivalKind is the inter-arrival process (runner.Arrival): "exp" = Poisson, "const" = fixed cadence.
-	arrivalKind := os.Getenv("DST_ARRIVAL")
+	arrivalKind := runner.Getenv("DST_ARRIVAL")
 	if arrivalKind == "" {
 		arrivalKind = runner.ArrivalExp
 	}
 	// autoCompact is etcd's --auto-compaction-retention ("" = its default, off). The mode is always periodic.
-	autoCompact := os.Getenv("DST_AUTOCOMPACT")
+	autoCompact := runner.Getenv("DST_AUTOCOMPACT")
 
 	quotas := make([]int64, 3)
 	quotas[0] = quotaBase
 	for i := 1; i < len(quotas); i++ {
 		quotas[i] = quotas[i-1] * (100 + spreadPct) / 100
 	}
-	if spec := os.Getenv("DST_QUOTAS"); spec != "" {
+	if spec := runner.Getenv("DST_QUOTAS"); spec != "" {
 		for i, field := range strings.Split(spec, ",") {
 			if i >= len(quotas) {
 				t.Fatalf("DST_QUOTAS=%q names more than %d members", spec, len(quotas))
@@ -349,7 +349,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 		if refused == 0 {
 			fmt.Printf("NOSPACE fired=false writes=%d value_bytes=%d smallest_quota=%d\n", accepted, valueBytes, quotas[0])
 			t.Logf("no NOSPACE: %d writes of %d B did not close the smallest quota (%d B)", accepted, valueBytes, quotas[0])
-			if os.Getenv("DST_REQUIRE_FIRE") == "1" {
+			if runner.Getenv("DST_REQUIRE_FIRE") == "1" {
 				t.Fatalf("nothing was refused in %d ms of simtime: %d writes of %d B cannot have reached a %d B quota",
 					horizonMs, accepted, valueBytes, quotas[0])
 			}
@@ -363,7 +363,7 @@ func TestClusterPoissonFillRaisesNoSpace(t *testing.T) {
 }
 
 func arrivalMode() string {
-	if os.Getenv("DST_ARRIVAL_MODE") == "channel" {
+	if runner.Getenv("DST_ARRIVAL_MODE") == "channel" {
 		return "channel"
 	}
 	return "schedule"
@@ -385,7 +385,7 @@ func csvTrace(atMs int64, accepted, refused int, dbSize int64) {
 // sampledDB asks a member for its backend size every 25th arrival: one Status call per 25 writes is cheap and
 // gives the trace the QUOTA DRAIN alongside the arrivals, so a figure can plot both on one time axis.
 func sampledDB(m *clusterMember, sent int) int64 {
-	if os.Getenv("DST_TRACE_CSV") == "" || sent%25 != 0 {
+	if runner.Getenv("DST_TRACE_CSV") == "" || sent%25 != 0 {
 		return -1
 	}
 	if st := m.status(); st != nil {
@@ -395,7 +395,7 @@ func sampledDB(m *clusterMember, sent int) int64 {
 }
 
 func appendCSV(env, line string) {
-	path := os.Getenv(env)
+	path := runner.Getenv(env)
 	if path == "" {
 		return
 	}

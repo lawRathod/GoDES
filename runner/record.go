@@ -339,6 +339,12 @@ type Inputs struct {
 	BudgetMs int64 `json:"budget_ms,omitempty"`
 	// Strict is the raw-syscall verdict's mode, which can change the checks.
 	Strict bool `json:"strict,omitempty"`
+	// Env is the host environment that selected or shaped the run: every name
+	// the bench declared in Bench.Env (with an empty value when it was unset),
+	// plus GODES_EXPERIMENT, DSTWINDOW and the DST_* world knobs that were set.
+	// Replay unsets every ambient variable in those namespaces and restores
+	// exactly this map, so the shell that replays cannot substitute a world.
+	Env map[string]string `json:"env"`
 	// Pins are the resolved world and runner knobs as name=value, files
 	// already applied. Replay passes them as DSTPIN.
 	Pins []string `json:"pins,omitempty"`
@@ -504,10 +510,15 @@ type runEnv struct {
 	strict   bool
 	pins     []string
 	pinNames []string
+	// env is the host environment the bench declared and the runner owns,
+	// captured before the bubble. It is the whole of what replay restores.
+	env map[string]string
 }
 
-// captureRunEnv reads the run description before the bubble starts.
-func captureRunEnv() runEnv {
+// captureRunEnv reads the run description before the bubble starts. It also
+// drains the names the bench read through Getenv and refuses an undeclared
+// host setting, so a record carries everything that selected the run.
+func captureRunEnv[S any](b Bench[S]) (runEnv, error) {
 	e := runEnv{
 		target: os.Getenv("GODES_RUN_TARGET"),
 		dir:    os.Getenv("GODES_RUN_DIR"),
@@ -520,7 +531,12 @@ func captureRunEnv() runEnv {
 		}
 	}
 	e.pinNames = PinNames()
-	return e
+	env, err := captureEnv(b.Name, b.Env)
+	if err != nil {
+		return e, err
+	}
+	e.env = env
+	return e, nil
 }
 
 // inputsOf is one arm's replay description. nodes is the row's own node table,
@@ -535,6 +551,7 @@ func inputsOf[S any](b Bench[S], seed int64, arm, profile string, sched *faults.
 		Profile:  profile,
 		BudgetMs: budgetOf(b).Milliseconds(),
 		Strict:   env.strict,
+		Env:      env.env,
 		Nodes:    nodes,
 	}
 	if cwd, err := os.Getwd(); err == nil {

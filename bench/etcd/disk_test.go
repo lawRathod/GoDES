@@ -3,7 +3,6 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 )
 
 func TestDisk(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "disk" {
+	if runner.Getenv("GODES_EXPERIMENT") != "disk" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=disk (it measures what a slow device costs per write, and what stays behind)")
 	}
 	w := diskWorldFromEnv()

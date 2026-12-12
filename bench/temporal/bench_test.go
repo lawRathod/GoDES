@@ -4,7 +4,6 @@ package temporal
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"testing"
 	"time"
@@ -29,11 +28,11 @@ func TestBenchPinned(t *testing.T) {
 }
 
 func TestBenchDeadlineCollapse(t *testing.T) {
-	if os.Getenv(PinsEnv) == "" {
+	if runner.Getenv(PinsEnv) == "" {
 		t.Skipf("%s is unset: a finding arm has to be asked for, e.g. %s=\"workload=charge,every_ms=100,"+
 			"activity_ms=200,act_conc=5,wft_timeout_ms=10000,restart=5000/15000,s2s_ms=1000\"", PinsEnv, PinsEnv)
 	}
-	fixed, err := PinsFromEnv(os.Getenv)
+	fixed, err := PinsFromEnv(runner.Getenv)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -74,14 +73,14 @@ func TestDeadlineCollapseKeepsPinnedEvery(t *testing.T) {
 }
 
 func TestBenchImpatientCaller(t *testing.T) {
-	if os.Getenv(PinsEnv) == "" {
+	if runner.Getenv(PinsEnv) == "" {
 		t.Skipf("%s is unset: the R5 arm has to be asked for", PinsEnv)
 	}
-	expect := os.Getenv("TEMPORAL_R5_EXPECT")
+	expect := runner.Getenv("TEMPORAL_R5_EXPECT")
 	if expect == "" {
 		t.Fatalf("TEMPORAL_R5_EXPECT must name what this cell asserts: control|timeout|reuse|kill")
 	}
-	fixed, err := PinsFromEnv(os.Getenv)
+	fixed, err := PinsFromEnv(runner.Getenv)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -133,11 +132,31 @@ func r5Verdict(s *System, expect string) runner.Verdict {
 	}
 }
 
+// benchEnv is every host variable this bench reads before Run. The runner
+// captures these values outside the synctest bubble, records them in the row's
+// inputs, and replay restores exactly them: a cell pinned with TEMPORAL_PINS or
+// a longer run window does not depend on the shell that recorded it. A read
+// that is missing here fails the run rather than writing an unreplayable row.
+var benchEnv = []string{
+	"TEMPORAL_ARRIVAL",
+	"TEMPORAL_BUDGET_MS",
+	"TEMPORAL_DRAIN_MS",
+	"TEMPORAL_DUMP_HISTORY",
+	"TEMPORAL_DUMP_METRICS",
+	"TEMPORAL_DUMP_OPENERS",
+	"TEMPORAL_PINS",
+	"TEMPORAL_R5_EXPECT",
+	"TEMPORAL_RUN_MS",
+	"TEMPORAL_SAMPLE_MS",
+	"TEMPORAL_STORE_SETTLE_MS",
+	"TEMPORAL_ZOMBIE_EXP",
+}
+
 // benchFor builds the declaration for one arm.
 func benchFor(name string, pins *Pins) runner.Bench[*System] {
-	envPins, pinErr := PinsFromEnv(os.Getenv)
+	envPins, pinErr := PinsFromEnv(runner.Getenv)
 	// The instrument's windows are read here, before the runner enters its synctest bubble: inside
-	// the bubble os.Getenv is the node's environment, which is empty for the harness.
+	// the bubble runner.Getenv is the node's environment, which is empty for the harness.
 	runMs, drainMs, sampleMs, settleMs := windowEnv()
 	world := func(seed int64) Config {
 		cfg := SampleConfig(seed)
@@ -153,6 +172,7 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 	}
 	return runner.Bench[*System]{
 		Name:  name,
+		Env:   benchEnv,
 		Seeds: []int64{1},
 		// The wall bound is headroom, not the world's length: a drawn world on
 		// one P can take minutes of real time to advance its 15 s of virtual
@@ -205,10 +225,10 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 }
 
 func TestBenchBystander(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "bystander" {
+	if runner.Getenv("GODES_EXPERIMENT") != "bystander" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=bystander (mixed heartbeat/simple worker)")
 	}
-	fixed, err := PinsFromEnv(os.Getenv)
+	fixed, err := PinsFromEnv(runner.Getenv)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -274,12 +294,12 @@ func TestBenchBystander(t *testing.T) {
 }
 
 func TestBenchZombie(t *testing.T) {
-	if os.Getenv(PinsEnv) == "" {
+	if runner.Getenv(PinsEnv) == "" {
 		t.Skipf("%s is unset: the zombie-activity arm has to be asked for, e.g. %s=\"workload=downstream,"+
 			"every_ms=208,act_conc=16,stc_ms=2600,ds_c=14,ds_l0_ms=2000,ds_slow_at_ms=30000,ds_slow_ms=15000\"",
 			PinsEnv, PinsEnv)
 	}
-	fixed, err := PinsFromEnv(os.Getenv)
+	fixed, err := PinsFromEnv(runner.Getenv)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
@@ -301,14 +321,14 @@ func TestBenchZombie(t *testing.T) {
 	fixed.NoRestarts = true
 	b := benchFor("temporal", &fixed)
 	b.Exp = "zombie-activities-2026-11-10"
-	if e := os.Getenv("TEMPORAL_ZOMBIE_EXP"); e != "" {
+	if e := runner.Getenv("TEMPORAL_ZOMBIE_EXP"); e != "" {
 		// The cell's own name in the canonical tree, so the reply's cell -> path table needs no join.
 		b.Exp = e
 	}
 	// One seed is one cell, and a cell can be a 690 s virtual world (T_trig 60 s). The budget is the WALL bound:
 	// a wedged bubble cannot advance virtual time, so only a real timer ends it.
 	b.Budget = 5 * time.Minute
-	if v := os.Getenv("TEMPORAL_BUDGET_MS"); v != "" {
+	if v := runner.Getenv("TEMPORAL_BUDGET_MS"); v != "" {
 		if ms, err := strconv.ParseInt(v, 10, 64); err == nil && ms > 0 {
 			b.Budget = time.Duration(ms) * time.Millisecond
 		}

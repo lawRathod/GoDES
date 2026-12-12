@@ -2,7 +2,6 @@ package etcd
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -13,7 +12,7 @@ import (
 
 // envInt reads an integer knob from the environment, with a default.
 func envInt(name string, def int) int {
-	if v := os.Getenv(name); v != "" {
+	if v := runner.Getenv(name); v != "" {
 		if n, err := strconv.Atoi(v); err == nil {
 			return n
 		}
@@ -50,9 +49,9 @@ func churnWorldFromEnv() churnWorld {
 		QuotaBytes:   envInt("DST_QUOTA", 0),
 		SampleEvery:  envInt("DST_SAMPLE", 200),
 		EveryMs:      envInt("DST_EVERY", 0),
-		Period:       os.Getenv("DST_PERIOD"),
+		Period:       runner.Getenv("DST_PERIOD"),
 		DefragEveryS: envInt("DST_DEFRAG", 0),
-		Arrival:      os.Getenv("DST_ARRIVAL"),
+		Arrival:      runner.Getenv("DST_ARRIVAL"),
 	}
 	switch w.Arrival {
 	case "", "const":
@@ -143,7 +142,7 @@ func quotaWorldFromEnv() quotaWorld {
 	w := quotaWorld{
 		QuotaBytes: envInt("DST_QUOTA", 512<<10),
 		ValueBytes: envInt("DST_VALUE", 4096),
-		Order:      os.Getenv("DST_ORDER"),
+		Order:      runner.Getenv("DST_ORDER"),
 	}
 	if w.Order == "" {
 		w.Order = "disarm-first"
@@ -277,12 +276,12 @@ func (w diskWorld) config() Config {
 
 // arm names the CELL for the run's path: the profile it was faulted with, its writer count, and any window override.
 func (w diskWorld) arm() string {
-	profile := os.Getenv("DSTFAULTS")
+	profile := runner.Getenv("DSTFAULTS")
 	if profile == "" || profile == "0" || profile == "off" {
 		profile = "quiet"
 	}
 	out := fmt.Sprintf("%s-w%d", profile, w.Writers)
-	if win := os.Getenv("DSTWINDOW"); win != "" {
+	if win := runner.Getenv("DSTWINDOW"); win != "" {
 		out += "-win" + strings.ReplaceAll(win, ",", "-")
 	}
 	if w.TimeoutMs > 0 {
@@ -340,7 +339,7 @@ func metricsWorldFromEnv() metricsWorld {
 		Keys:       envInt("DST_KEYS", 200),
 		ValueBytes: envInt("DST_VALUE", 256),
 		Over:       envInt("DST_OVER", 10),
-		Metrics:    os.Getenv("DST_METRICS"),
+		Metrics:    runner.Getenv("DST_METRICS"),
 	}
 	if w.Metrics == "" {
 		w.Metrics = "127.0.0.1:40020"
@@ -605,16 +604,16 @@ func metastableWorldFromEnv() metastableWorld {
 		Workers:         envInt("DST_WORKERS", 8),
 		OperatorDelayMs: envInt("DST_OPERATOR_DELAY_MS", 1000),
 		HorizonMs:       envInt("DST_HORIZON_MS", 120000),
-		Arm:             os.Getenv("DST_RETRY"),
-		Arrival:         os.Getenv("DST_ARRIVAL"),
+		Arm:             runner.Getenv("DST_RETRY"),
+		Arrival:         runner.Getenv("DST_ARRIVAL"),
 		Keys:            envInt("DST_KEYS", 200),
 		StopLoadMs:      envInt("DST_STOP_LOAD_MS", 0),
 		Queue:           envInt("DST_QUEUE", 0),
 		KillSwitchMs:    envInt("DST_KILL_SWITCH_MS", 0),
-		AutoCompact:     os.Getenv("DST_AUTOCOMPACT"),
+		AutoCompact:     runner.Getenv("DST_AUTOCOMPACT"),
 		BurstAtMs:       envInt("DST_BURST_AT_MS", 0),
 		BurstWrites:     envInt("DST_BURST_WRITES", 0),
-		KillAtMid:       os.Getenv("DST_KILL_AT_MID") == "1",
+		KillAtMid:       runner.Getenv("DST_KILL_AT_MID") == "1",
 		QueueCap:        envInt("DST_QUEUE_CAP", -1),
 	}
 	if w.Arm == "" {

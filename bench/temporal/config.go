@@ -2,7 +2,6 @@ package temporal
 
 import (
 	"fmt"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -37,7 +36,7 @@ func storeSettleMs() int64 { return windowMs("TEMPORAL_STORE_SETTLE_MS", 0) }
 
 // windowMs parses one duration override, refusing a value that cannot be a window.
 func windowMs(env string, def int64) int64 {
-	v := os.Getenv(env)
+	v := runner.Getenv(env)
 	if v == "" {
 		return def
 	}
@@ -49,7 +48,7 @@ func windowMs(env string, def int64) int64 {
 }
 
 // windowEnv captures the instrument's four windows once. It must be called before the run enters
-// its synctest bubble: inside the bubble os.Getenv sees only the node's environment, which is empty
+// its synctest bubble: inside the bubble runner.Getenv sees only the node's environment, which is empty
 // for the harness, so a window read there would silently fall back to its default.
 func windowEnv() (runMs, drainMs, sampleMs, settleMs int64) {
 	return runWindowMs(), drainWindowMs(), sampleEveryMs(), storeSettleMs()
@@ -397,7 +396,7 @@ type Config struct {
 	Gap    *Gap
 	NoWait bool
 	// RunMs, DrainMs, SampleMs and StoreSettleMs are the instrument's windows, captured from the
-	// environment BEFORE the run enters its synctest bubble. Inside the bubble os.Getenv sees only
+	// environment BEFORE the run enters its synctest bubble. Inside the bubble runner.Getenv sees only
 	// the node's own environment (empty for the harness), so reading a window there would silently
 	// fall back to the default and a 195s cell would really run 10s.
 	RunMs         int64

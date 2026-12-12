@@ -193,4 +193,47 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	if env := strings.Join(replayEnv(rec), "\n"); strings.Contains(env, "DSTFAULTS_RESOLVED=") {
 		t.Errorf("a control record's env forced a resolved schedule:\n%s", env)
 	}
+
+	// The record's environment is the whole environment that selects the
+	// world: an ambient value is dropped, a recorded one is restored, and a
+	// name recorded empty stays unset.
+	t.Setenv("TEMPORAL_PINS", "pins=shell")
+	t.Setenv("TEMPORAL_RUN_MS", "195000")
+	t.Setenv("GODES_EXPERIMENT", "shell")
+	t.Setenv("DST_QUOTA", "1")
+	rec.Inputs.Env = map[string]string{
+		"TEMPORAL_PINS":    "pins=recorded",
+		"TEMPORAL_RUN_MS":  "",
+		"GODES_EXPERIMENT": "metastable-cluster",
+		"DST_QUOTA":        "7",
+	}
+	env = strings.Join(replayEnv(rec), "\n")
+	for _, want := range []string{
+		"TEMPORAL_PINS=pins=recorded",
+		"GODES_EXPERIMENT=metastable-cluster",
+		"DST_QUOTA=7",
+	} {
+		if !strings.Contains(env, want) {
+			t.Errorf("replay env does not carry %q:\n%s", want, env)
+		}
+	}
+	for _, unwanted := range []string{"TEMPORAL_PINS=pins=shell", "TEMPORAL_RUN_MS=", "GODES_EXPERIMENT=shell", "DST_QUOTA=1"} {
+		if strings.Contains(env, unwanted) {
+			t.Errorf("replay env kept %q from the shell:\n%s", unwanted, env)
+		}
+	}
+}
+
+// TestCompareReplayInputsNamesEnvDifference proves a differing environment is
+// part of the replay comparison, not silently ignored.
+func TestCompareReplayInputsNamesEnvDifference(t *testing.T) {
+	want := &runner.Inputs{Env: map[string]string{"TEMPORAL_PINS": "a", "TEMPORAL_RUN_MS": ""}}
+	got := &runner.Inputs{Env: map[string]string{"TEMPORAL_PINS": "b", "TEMPORAL_RUN_MS": ""}}
+	diffs := compareReplayInputs(want, got)
+	if len(diffs) != 1 || !strings.Contains(diffs[0], "env:") {
+		t.Fatalf("compareReplayInputs = %v, want one env difference", diffs)
+	}
+	if diffs := compareReplayInputs(&runner.Inputs{}, &runner.Inputs{Env: map[string]string{}}); len(diffs) != 0 {
+		t.Fatalf("an absent env block compared unequal to an empty one: %v", diffs)
+	}
 }

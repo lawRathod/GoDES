@@ -107,7 +107,8 @@ backwards: fix a violation rather than listing it.
 - `-record` is a root directory. Records land at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json`;
   `<exp>` defaults to the fault profile. Every record has `timeline.ndjson` beside it (below).
   Each row's `inputs` block states the seed, the resolved fault schedule and windows, the pins'
-  values, the scheduler, the node declarations, the command and package, and the trace digest;
+  values, the scheduler, the node declarations, the host environment the bench declared
+  (`env`, with an empty value meaning "unset"), the command and package, and the trace digest;
   `trace.events` beside it keeps the verbatim prefix that names the first divergent event. The
   top-level `commit`, `dirty`, `toolchain`, `overlay` and `xsys` fields are the build identity a
   replay refuses on.
@@ -126,6 +127,14 @@ backwards: fix a violation rather than listing it.
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
   first divergent event's index, kind, goroutine and site.
+- A bench or `godes` test that reads the host environment reads it through `runner.Getenv` (or
+  `godes.Getenv`) and declares the name in `Bench.Env` / `Options.Env`. `Run` captures those values
+  outside the synctest bubble, records them in `inputs.env`, and refuses a set variable that was not
+  declared; a direct `os.Getenv` in bench code fails `cmd/godes`'s environment test. Replay removes
+  the ambient `GODES_EXPERIMENT`, every `DST*` name and every declared name, then restores exactly
+  the recorded values (`GODES_EXPERIMENT`, `DSTWINDOW` and the `DST_*` world knobs are captured
+  without a declaration). This is why a pinned cell such as `TEMPORAL_PINS` or the etcd metastable
+  cluster replays from a bare command instead of skipping.
 - Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
   fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
   [--full]` vets or compiles the bench modules.

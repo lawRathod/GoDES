@@ -2,8 +2,8 @@ package temporal
 
 import (
 	"math"
-	"os"
 
+	"github.com/lawRathod/GoDES/runner"
 	"github.com/lawRathod/GoDES/seed"
 )
 
@@ -23,7 +23,7 @@ const (
 // arrivalMode is the environment's spelling of the axis, normalised. The world's own Arrivals field
 // (Config.WithPins) wins over it.
 func arrivalMode() string {
-	if os.Getenv(ArrivalEnv) == "exp" || os.Getenv(ArrivalEnv) == ArrivalPoisson {
+	if runner.Getenv(ArrivalEnv) == "exp" || runner.Getenv(ArrivalEnv) == ArrivalPoisson {
 		return ArrivalPoisson
 	}
 	return ArrivalConst

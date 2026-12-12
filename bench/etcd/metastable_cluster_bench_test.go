@@ -82,16 +82,16 @@ func clusterWorldFromEnv() clusterWorld {
 	w.BurstWindowMs = envInt("DST_BURST_WINDOW_MS", 0)
 	w.Partial = envInt("DST_PARTIAL", 0)
 	w.DeadlineMs = envInt("DST_DEADLINE_MS", w.DeadlineMs)
-	if v := os.Getenv("DST_AUTOCOMPACT"); v != "" {
+	if v := runner.Getenv("DST_AUTOCOMPACT"); v != "" {
 		w.AutoCompact = v
 	}
-	if v := os.Getenv("DST_RETRY"); v != "" {
+	if v := runner.Getenv("DST_RETRY"); v != "" {
 		w.Arm = v
 	}
-	if v := os.Getenv("DST_ORDER"); v != "" {
+	if v := runner.Getenv("DST_ORDER"); v != "" {
 		w.Order = v
 	}
-	if v := os.Getenv("DST_ARRIVAL"); v != "" {
+	if v := runner.Getenv("DST_ARRIVAL"); v != "" {
 		w.Arrival = v
 	}
 	if _, err := runner.ApplyPins(&w); err != nil {
@@ -266,7 +266,7 @@ func (h *latencyHist) p99() (float64, bool) {
 }
 
 func TestMetastableCluster(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "metastable-cluster" {
+	if runner.Getenv("GODES_EXPERIMENT") != "metastable-cluster" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=metastable-cluster (brief 03, Q2)")
 	}
 	w := clusterWorldFromEnv()

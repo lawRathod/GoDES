@@ -3,7 +3,6 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 )
 
 func TestChurn(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "churn" {
+	if runner.Getenv("GODES_EXPERIMENT") != "churn" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=churn (it measures; its checks state the two things an operator expects to hold)")
 	}
 	w := churnWorldFromEnv()

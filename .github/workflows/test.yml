@@ -126,6 +126,38 @@ jobs:
         working-directory: bench/temporal
         run: go test -tags=integration -count=1 -timeout 600s ./...
 
+  # Replay must restore the environment that selected the cell, not whatever
+  # the shell happens to export. TestDisk is the cheap env-gated cell: without
+  # GODES_EXPERIMENT=disk it skips, so a record that failed to capture the
+  # selector replays as "the rerun wrote no record". The showcase metastable
+  # cluster is the same contract at full size.
+  replay-env:
+    name: Replay an environment-selected cell
+    needs: primary
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: local
+      GOMAXPROCS: "1"
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ needs.primary.outputs.version }}
+          cache: true
+
+      - name: Toolchain policy
+        run: make check-toolchains
+
+      - name: Overlay
+        run: make overlay
+
+      - name: Replay from a bare environment
+        run: make check-replay-env
+
   # The Temporal default cell is the one that caught the teardown-leak
   # regression, and the primary job's 30 minutes cannot also absorb Temporal's
   # 14-to-26-minute cold overlay build. Run it in its own job so the seam build

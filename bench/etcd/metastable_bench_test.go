@@ -21,7 +21,7 @@ import (
 )
 
 func TestMetastable(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "metastable-bench" {
+	if runner.Getenv("GODES_EXPERIMENT") != "metastable-bench" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=metastable-bench (Phase D: automated remediation under sustained arrivals)")
 	}
 	w := metastableWorldFromEnv()
@@ -700,7 +700,7 @@ func (m *metastableState) backlog() int64 {
 }
 
 func arrivalPace(mode string, mean time.Duration, runSeed int64, horizon time.Duration) (<-chan time.Time, func()) {
-	if os.Getenv("DST_ARRIVAL_MODE") != "schedule" {
+	if runner.Getenv("DST_ARRIVAL_MODE") != "schedule" {
 		return arrivalTicks(mode, mean, runSeed)
 	}
 	kind := runner.ArrivalConst

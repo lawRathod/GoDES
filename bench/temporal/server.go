@@ -1763,7 +1763,7 @@ func (s *System) historyCounts(ctx context.Context, id string) HistoryCounts {
 func (s *System) historyCountsAt(ctx context.Context, id string, depth int) HistoryCounts {
 	var h HistoryCounts
 	iter := s.client.GetWorkflowHistory(ctx, id, "", false, enumspb.HISTORY_EVENT_FILTER_TYPE_ALL_EVENT)
-	dump := os.Getenv("TEMPORAL_DUMP_HISTORY") != "" && !s.historyDumped
+	dump := runner.Getenv("TEMPORAL_DUMP_HISTORY") != "" && !s.historyDumped
 	if dump {
 		s.historyDumped = true
 	}
@@ -2099,7 +2099,7 @@ func (s *System) Stop(t *testing.T) {
 			t.Logf("temporal: stop server: %v", err)
 		}
 	}
-	if os.Getenv("TEMPORAL_DUMP_OPENERS") != "" {
+	if runner.Getenv("TEMPORAL_DUMP_OPENERS") != "" {
 		buf := make([]byte, 1<<20)
 		n := runtime.Stack(buf, true)
 		for _, g := range strings.Split(string(buf[:n]), "\n\n") {

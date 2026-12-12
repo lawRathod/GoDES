@@ -95,7 +95,7 @@ func TestSampleConfigDeterministic(t *testing.T) {
 }
 
 // TestWindowEnvCapturesBeforeBubble pins the bug the M3 showcase exposed: the instrument windows are
-// read before the bubble, because inside it os.Getenv is the node's empty environment. A cell that
+// read before the bubble, because inside it runner.Getenv is the node's empty environment. A cell that
 // asks for 195s must really run 195s, not silently fall back to the 10s default.
 func TestWindowEnvCapturesBeforeBubble(t *testing.T) {
 	t.Setenv("TEMPORAL_RUN_MS", "195000")

@@ -3,7 +3,6 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -16,7 +15,7 @@ import (
 )
 
 func TestLease(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "lease" {
+	if runner.Getenv("GODES_EXPERIMENT") != "lease" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=lease (it measures; its checks state what a lease holder believes)")
 	}
 	w := leaseWorldFromEnv()

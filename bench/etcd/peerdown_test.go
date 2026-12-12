@@ -3,14 +3,15 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"syscall"
 	"testing"
 	"time"
+
+	"github.com/lawRathod/GoDES/runner"
 )
 
 func TestPeerDownExperiment(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "peerdown" {
+	if runner.Getenv("GODES_EXPERIMENT") != "peerdown" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=peerdown (it prints a table, it asserts nothing)")
 	}
 	watch := time.Duration(envInt("DST_DOWN", 2000)) * time.Millisecond

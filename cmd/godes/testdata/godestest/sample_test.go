@@ -138,15 +138,16 @@ func TestPlantedFailure(t *testing.T) {
 	})
 }
 
-// extraGoroutine is the deliberately perturbed rerun: when set, the world
-// spawns one more goroutine at a chosen point. The record is taken without it;
-// replaying with it must name the spawn as the first divergent trace event.
-var extraGoroutine = os.Getenv("GODES_SAMPLE_EXTRA_GOROUTINE") != ""
-
 // TestPerturbedGoroutine fails in both modes, so the record and its rerun have
-// the same fingerprint and differ only in the trace.
+// the same fingerprint and differ only in the trace. The knob is read through
+// godes.Getenv and declared in Options.Env, so the runner records its value and
+// a replay that omits it is refused rather than measuring a different world.
 func TestPerturbedGoroutine(t *testing.T) {
-	godes.Run(t, godes.Options{Seeds: []int64{1}}, func(w *godes.World) {
+	extraGoroutine := godes.Getenv("GODES_SAMPLE_EXTRA_GOROUTINE") != ""
+	godes.Run(t, godes.Options{
+		Seeds: []int64{1},
+		Env:   []string{"GODES_SAMPLE_EXTRA_GOROUTINE"},
+	}, func(w *godes.World) {
 		w.Node("perturbed", godes.NodeOptions{}, func() {
 			done := make(chan struct{})
 			go func() { close(done) }()

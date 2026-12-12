@@ -3,7 +3,6 @@ package temporal
 import (
 	"fmt"
 	"hash/fnv"
-	"os"
 	"sort"
 	"strconv"
 	"strings"
@@ -1244,7 +1243,7 @@ func (s *System) metricSeries() map[string]any {
 		return nil
 	}
 	snap := s.captured.Snapshot()
-	if os.Getenv("TEMPORAL_DUMP_METRICS") != "" && !s.metricsDumped {
+	if runner.Getenv("TEMPORAL_DUMP_METRICS") != "" && !s.metricsDumped {
 		s.metricsDumped = true
 		names := make([]string, 0, len(snap))
 		for name, recs := range snap {

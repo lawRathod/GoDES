@@ -27,7 +27,7 @@ import (
 )
 
 func TestClusterExperiment(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "cluster" {
+	if runner.Getenv("GODES_EXPERIMENT") != "cluster" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=cluster (it prints a table, it asserts nothing)")
 	}
 	synctest.Test(t, func(t *testing.T) { runClusterExperiment(t) })
