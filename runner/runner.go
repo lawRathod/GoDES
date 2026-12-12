@@ -43,8 +43,14 @@ type Options struct {
 	// and a deadlock before the checks is not a test failure. The process
 	// still exits when the wall budget, not the simulation, is what ended it.
 	ExpectsStall bool
-	Schedule     *faults.Schedule
-	Episode      RegimeWindow
+	// deadlockMainExited receives the recovered deadlock's variant: true when
+	// synctest reports that the bubble's main goroutine exited with blocked
+	// goroutines remaining. A seam build also captures the kind; a stock build
+	// (and the regression test) has only the panic text. The arm runner sets
+	// this; a bench never does.
+	deadlockMainExited *bool
+	Schedule           *faults.Schedule
+	Episode            RegimeWindow
 	// Pinned is the pin names read before the bubble. A failure row is written
 	// from inside the bubble, where the per-node environment cannot see DSTPIN.
 	Pinned []string
@@ -234,6 +240,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 				panic(r)
 			}
 			wedged = true
+			if o.deadlockMainExited != nil {
+				*o.deadlockMainExited = isMainExitedDeadlock(r)
+			}
 			if os.Getenv("RUNNER_DUMP_DEADLOCK") != "" {
 				fmt.Fprintf(os.Stderr, "DEADLOCK-DUMP %s: %v\n", o.Name, r)
 				buf := make([]byte, 1<<20)
@@ -328,6 +337,13 @@ func (o Options) report() string {
 // isDeadlock reports whether a recovered value is synctest's deadlock panic.
 func isDeadlock(r any) bool {
 	return strings.Contains(fmt.Sprint(r), "deadlock")
+}
+
+// isMainExitedDeadlock reports the deadlock variant where the bubble's root
+// goroutine has exited and blocked goroutines remain. That shape is a teardown
+// leak, not a stalled world; synctest names it in the panic text.
+func isMainExitedDeadlock(r any) bool {
+	return strings.Contains(fmt.Sprint(r), "main bubble goroutine has exited")
 }
 
 func (o Options) exp() string {

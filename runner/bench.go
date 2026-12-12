@@ -838,19 +838,23 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	}
 
 	var (
-		sys         S
-		built       bool
-		verdicts    []Verdict
-		details     any
-		deadlines   map[string]int
-		wedge       *Wedge
-		envelope    string
-		desc        string
-		setupErr    error
-		regime      *Regime
-		monitor     string
-		samples     []Sample
-		driveMarkMs int64
+		sys       S
+		built     bool
+		verdicts  []Verdict
+		details   any
+		deadlines map[string]int
+		wedge     *Wedge
+		// teardownLeaks is the same block when the body returned and only
+		// idle goroutines remained. It is recorded under its own key and
+		// judged by no_teardown_leak, never no_wedge.
+		teardownLeaks *Wedge
+		envelope      string
+		desc          string
+		setupErr      error
+		regime        *Regime
+		monitor       string
+		samples       []Sample
+		driveMarkMs   int64
 	)
 	label := fmt.Sprintf("%s@seed%d", b.Name, runSeed)
 
@@ -874,21 +878,26 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	)
 	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
 	phase := &atomic.Value{}
+	// A seam build captures the deadlock kind in the wedge table; a stock build
+	// (and every runner test) learns it from the recovered panic so the same
+	// teardown-leak judgment works without the overlay.
+	var deadlockMainExited bool
 	opts := Options{
-		phase:        phase,
-		Name:         label,
-		BenchName:    b.Name,
-		BenchExp:     b.Exp,
-		BenchSeed:    runSeed,
-		BenchArm:     arm,
-		BenchProfile: profile,
-		BenchArmed:   armedOf(sched),
-		RunDir:       runDir,
-		Budget:       budgetOf(b),
-		Schedule:     sched,
-		Episode:      episode,
-		Pinned:       renv.pinNames,
-		ExpectsStall: b.ExpectsStall,
+		phase:              phase,
+		deadlockMainExited: &deadlockMainExited,
+		Name:               label,
+		BenchName:          b.Name,
+		BenchExp:           b.Exp,
+		BenchSeed:          runSeed,
+		BenchArm:           arm,
+		BenchProfile:       profile,
+		BenchArmed:         armedOf(sched),
+		RunDir:             runDir,
+		Budget:             budgetOf(b),
+		Schedule:           sched,
+		Episode:            episode,
+		Pinned:             renv.pinNames,
+		ExpectsStall:       b.ExpectsStall,
 		// A nil schedule here is the runner's own decision that this arm is fault-free (the control, or a
 		// quiet cell), so Drive must not go behind it and read DSTFAULTS. See Options.Unfaulted.
 		Unfaulted: sched == nil,
@@ -1060,33 +1069,47 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	switch {
 	case wedged:
 		checksRan := len(verdicts) > 0
-		if w := WedgeAtDeadlock(); w != nil {
-			wedge = w
-		} else {
-			wedge = wedgeFallback("deadlock")
+		w := WedgeAtDeadlock()
+		if w == nil && deadlockMainExited {
+			w = teardownFallback("deadlock")
+		} else if w == nil {
+			w = wedgeFallback("deadlock")
 		}
-		verdicts = append(verdicts, wedgeVerdict(wedge, b.ExpectsStall))
-		if checksRan {
-			summary := wedgeSummary(wedge)
-			if netObs != nil {
-				if worst := netObs.MaxLatencyMs(); worst > 0 {
-					summary += fmt.Sprintf(" (worst applied delivery latency %dms)", worst)
-				}
-			}
-			t.Logf("runner: %s: checks completed, but the world did not quiesce: %s", label, summary)
+		if w.Reason == "teardown" {
+			// The body returned: the bench finished its drive, checks and stop.
+			// Leftovers now are idle process-lifetime goroutines in a
+			// dependency, not a run that stopped making progress. Keep the
+			// per-goroutine evidence, but under teardown_leaks and with its own
+			// NA verdict, so no_wedge does not fail a finished run.
+			teardownLeaks = w
+			verdicts = append(verdicts, teardownVerdicts(w)...)
+			t.Logf("runner: %s: the world finished; %s is a teardown leak, not a wedge",
+				label, wedgeSummary(w))
 		} else {
-			outcome = "wedged"
-			if b.ExpectsStall {
-				t.Logf("runner: %s: the bubble deadlocked as declared: %s", label, wedgeSummary(wedge))
+			wedge = w
+			verdicts = append(verdicts, deadlockVerdicts(wedge, b.ExpectsStall)...)
+			if checksRan {
+				summary := wedgeSummary(wedge)
+				if netObs != nil {
+					if worst := netObs.MaxLatencyMs(); worst > 0 {
+						summary += fmt.Sprintf(" (worst applied delivery latency %dms)", worst)
+					}
+				}
+				t.Logf("runner: %s: checks completed, but the world did not quiesce: %s", label, summary)
 			} else {
-				t.Errorf("runner: %s: the bubble deadlocked before any check could run: %s", label, wedgeSummary(wedge))
+				outcome = "wedged"
+				if b.ExpectsStall {
+					t.Logf("runner: %s: the bubble deadlocked as declared: %s", label, wedgeSummary(wedge))
+				} else {
+					t.Errorf("runner: %s: the bubble deadlocked before any check could run: %s", label, wedgeSummary(wedge))
+				}
 			}
 		}
 	case setupErr != nil:
 		outcome = "setup-failed"
 	}
 
-	r := recordOf(b, runSeed, arm, profile, outcome, desc, details, deadlines, wedge, envelope, sched,
+	r := recordOf(b, runSeed, arm, profile, outcome, desc, details, deadlines, wedge, teardownLeaks, envelope, sched,
 		verdicts, regime, time.Since(wallStart), renv)
 	r.Inputs = inputsOf(b, runSeed, arm, profile, sched, r.Nodes, renv)
 	if r.Inputs != nil {
@@ -1216,7 +1239,7 @@ func expOf[S any](b Bench[S], profile string) string {
 }
 
 func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string, details any,
-	deadlines map[string]int, wedge *Wedge, envelope string, sched *faults.Schedule, verdicts []Verdict,
+	deadlines map[string]int, wedge, teardownLeaks *Wedge, envelope string, sched *faults.Schedule, verdicts []Verdict,
 	regime *Regime, wall time.Duration, env runEnv) Record {
 	r := Record{
 		Bench: b.Name,
@@ -1232,6 +1255,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		Details:       details,
 		Deadlines:     deadlines,
 		Wedge:         wedge,
+		TeardownLeaks: teardownLeaks,
 		Regime:        regime,
 		WallMs:        wall.Milliseconds(),
 		HorizonMs:     b.Horizon.Milliseconds(),

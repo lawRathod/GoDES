@@ -101,6 +101,12 @@ type Record struct {
 	// Wedge is present only when the run stopped making progress: the
 	// goroutines stuck on each node and why. A healthy run omits it.
 	Wedge *Wedge `json:"wedge,omitempty"`
+	// TeardownLeaks is present when the bench's body returned but goroutines
+	// were still parked in the bubble. The same per-goroutine evidence as a
+	// wedge, under its own key so a reader never mistakes a dependency's idle
+	// process-lifetime goroutines for a stalled run. no_wedge passes;
+	// no_teardown_leak carries the NA verdict.
+	TeardownLeaks *Wedge `json:"teardown_leaks,omitempty"`
 	// Inputs is everything replay needs to rerun this exact arm: the command's
 	// target, the resolved fault schedule, the pins' values, the scheduler, the
 	// node declarations, and the trace digest. The build identity (commit,
