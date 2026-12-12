@@ -35,6 +35,15 @@ func dstTraceStats() (uint64, uint64)
 //go:linkname dstTraceAt runtime.dstTraceAt
 func dstTraceAt(i uint64) (uint8, uint64, uint64, uint64)
 
+//go:linkname dstTraceStored runtime.dstTraceStored
+func dstTraceStored() (uint64, uint64, uint64)
+
+//go:linkname dstTraceCheckStats runtime.dstTraceCheckStats
+func dstTraceCheckStats() uint64
+
+//go:linkname dstTraceCheckAt runtime.dstTraceCheckAt
+func dstTraceCheckAt(i uint64) uint64
+
 // Lock-acquisition accounting.
 
 //go:linkname dstLockEnable runtime.dstLockEnable
@@ -111,6 +120,12 @@ func seamTraceReset() { dstTraceReset() }
 func seamTraceStats() (events, hash uint64) { return dstTraceStats() }
 
 func seamTraceAt(i uint64) (kind uint8, actor, goid, parent uint64) { return dstTraceAt(i) }
+
+func seamTraceStored() (count, prefix, tailStart uint64) { return dstTraceStored() }
+
+func seamTraceChecks() uint64 { return dstTraceCheckStats() }
+
+func seamTraceCheckAt(i uint64) uint64 { return dstTraceCheckAt(i) }
 
 // The lock-acquisition counters, dstseam form.
 func seamLockReset() { dstLockReset() }

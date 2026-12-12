@@ -9,8 +9,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/lawRathod/GoDES/runner"
 )
 
 func TestParseTestArgs(t *testing.T) {
@@ -237,6 +241,149 @@ func TestGodesTestSampleModule(t *testing.T) {
 	}
 }
 
+// TestRunFailureRowCapturesIdentityAndReplays is the in-bubble record contract
+// end to end. The sample test fails before its checks run, so the runner writes
+// the row from inside the bubble: the row must still name the checkout's
+// commit, dirty flag, tags, overlay and x/sys copy, and replay must rerun it to
+// the same failure and trace.
+func TestRunFailureRowCapturesIdentityAndReplays(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeSampleModule(t, root)
+	recordRoot := t.TempDir()
+	out, code := runCmd(t, dir, "go", "tool", "godes", "test", ".",
+		"-run", "^TestPlantedRunFailure$", "-seed", "1", "-record", recordRoot)
+	if code == 0 {
+		t.Fatalf("TestPlantedRunFailure passed; want the run failure its row describes:\n%s", out)
+	}
+	paths, err := filepath.Glob(filepath.Join(recordRoot, "*", "*", "*", "record.json"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("run-failure records under %s = %v (err %v), want exactly 1:\n%s", recordRoot, paths, err, out)
+	}
+	b, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("decoding %s: %v", paths[0], err)
+	}
+	if rec["outcome"] != "run-failed" {
+		t.Errorf("outcome = %v, want run-failed: the row is written before the checks, from inside the bubble", rec["outcome"])
+	}
+	wantTags := mergeTags(nil)
+	if rec["tags"] != wantTags {
+		t.Errorf("tags = %v, want %q", rec["tags"], wantTags)
+	}
+	overlay, err := overlayFor(root, wantTags)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := runner.OverlayDigest(overlay); rec["overlay"] != want {
+		t.Errorf("overlay = %v, want %q", rec["overlay"], want)
+	}
+	if want := runner.DirtyWorktree(root); rec["dirty"] != want {
+		t.Errorf("dirty = %v, want %v: the row is stamped from the host snapshot, not the node's empty environment", rec["dirty"], want)
+	}
+	if want := runner.XSysVersion(root); rec["xsys"] != want || want == "" {
+		t.Errorf("xsys = %v, want %q: GODES_RUN_GODES_ROOT names the checkout the node environment hides", rec["xsys"], want)
+	}
+	if want := runner.HeadCommit(root); rec["commit"] != want || want == "" {
+		t.Errorf("commit = %v, want %q: the row must not fall back to the test module's working tree", rec["commit"], want)
+	}
+	inputs, _ := rec["inputs"].(map[string]any)
+	if inputs == nil {
+		t.Fatal("inputs is absent: a run-failure row must be replayable")
+	}
+	if inputs["test_failed"] != true {
+		t.Errorf("inputs.test_failed = %v, want true", inputs["test_failed"])
+	}
+
+	replayOut, code := runCmd(t, dir, "go", "tool", "godes", "replay", paths[0])
+	if runner.DirtyWorktree(root) {
+		// Replay refuses a row from a dirty tree by design: a commit alone
+		// does not name uncommitted code. CI runs this from a clean checkout,
+		// where the row replays.
+		if code == 0 || !strings.Contains(replayOut, "dirty:") {
+			t.Fatalf("a dirty checkout's row must be refused by identity (exit %d):\n%s", code, replayOut)
+		}
+		return
+	}
+	if code != 0 {
+		t.Fatalf("replay of the run-failure row failed (exit %d):\n%s", code, replayOut)
+	}
+	if !strings.Contains(replayOut, "replay: PASS") {
+		t.Fatalf("replay did not verify the run-failure row:\n%s", replayOut)
+	}
+	if !strings.Contains(replayOut, "planted node panic before the checks") {
+		t.Fatalf("replay did not reproduce the failure:\n%s", replayOut)
+	}
+}
+
+// TestReplayLocatesDivergenceBeyondStoredPrefix is the long-trace contract:
+// the runtime keeps the first 262,144 events and a rolling tail, so replay can
+// still name the index, kind, goroutine and site of a divergence that lands
+// after the old fixed prefix.
+func TestReplayLocatesDivergenceBeyondStoredPrefix(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeSampleModule(t, root)
+	baselineRoot := t.TempDir()
+	out, code := runCmdEnv(t, dir, []string{"GODES_SAMPLE_TRACE_PAD=88000"},
+		"go", "tool", "godes", "test", ".", "-run", "^TestLongTraceDivergence$", "-seed", "1", "-record", baselineRoot)
+	if code == 0 {
+		t.Fatalf("TestLongTraceDivergence passed; want its planted failure:\n%s", out)
+	}
+	paths, err := filepath.Glob(filepath.Join(baselineRoot, "*", "*", "*", "record.json"))
+	if err != nil || len(paths) != 1 {
+		t.Fatalf("records under %s = %v (err %v), want exactly 1:\n%s", baselineRoot, paths, err, out)
+	}
+	b, err := os.ReadFile(paths[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("decoding %s: %v", paths[0], err)
+	}
+	inputs, _ := rec["inputs"].(map[string]any)
+	trace, _ := inputs["trace"].(map[string]any)
+	events, _ := trace["events"].(float64)
+	if int64(events) <= 262144 {
+		t.Fatalf("the baseline trace has %v events, want more than the 262,144-event prefix: the test did not exercise the rolling tail", events)
+	}
+
+	perturbed := recordWithEnv(t, paths[0], "GODES_SAMPLE_EXTRA_GOROUTINE", "1")
+	perturbedOut, code := runCmd(t, dir, "go", "tool", "godes", "replay", perturbed)
+	if code == 0 {
+		t.Fatalf("the perturbed replay passed; want the first divergent event:\n%s", perturbedOut)
+	}
+	if !strings.Contains(perturbedOut, "first divergent event:") {
+		t.Fatalf("the replay did not locate the divergence:\n%s", perturbedOut)
+	}
+	index := divergenceIndex(t, perturbedOut)
+	if index <= 262144 {
+		t.Fatalf("divergence index = %d, want it after the 262,144-event prefix:\n%s", index, perturbedOut)
+	}
+	for _, want := range []string{"kind=spawn", "goroutine=", "site="} {
+		if !strings.Contains(perturbedOut, want) {
+			t.Errorf("divergence report %q does not name %q", perturbedOut, want)
+		}
+	}
+	// The report's index is checked against the two trace files, not against
+	// the reporter's own parser.
+	rerun := rerunRecordPath(t, perturbedOut)
+	if got := firstDifferingEvent(t, filepath.Dir(paths[0]), filepath.Dir(rerun)); got != index {
+		t.Fatalf("replay reported first divergence at index %d, the trace files first differ at %d:\n%s", index, got, perturbedOut)
+	}
+}
+
 type traceLine struct {
 	events string
 	hash   string
@@ -351,32 +498,51 @@ func divergenceIndex(t *testing.T, out string) int {
 }
 
 // firstDifferingEvent is the test's own comparison of the two trace files:
-// the first index whose event tuple differs, or whose stream ends.
+// the first absolute event index both files retain and whose tuple differs.
+// trace.events holds the prefix and a rolling tail, so file position is not
+// the event index.
 func firstDifferingEvent(t *testing.T, wantDir, gotDir string) int {
 	t.Helper()
 	want := readEventTuples(t, filepath.Join(wantDir, "trace.events"))
 	got := readEventTuples(t, filepath.Join(gotDir, "trace.events"))
-	for i := 0; i < len(want) || i < len(got); i++ {
-		if i >= len(want) || i >= len(got) || want[i] != got[i] {
-			return i
+	var indices []uint64
+	for i := range want {
+		indices = append(indices, i)
+	}
+	for i := range got {
+		if _, ok := want[i]; !ok {
+			indices = append(indices, i)
+		}
+	}
+	sort.Slice(indices, func(a, b int) bool { return indices[a] < indices[b] })
+	for _, i := range indices {
+		w, wok := want[i]
+		g, gok := got[i]
+		if wok && gok && w != g {
+			return int(i)
 		}
 	}
 	return -1
 }
 
 // readEventTuples parses trace.events without the replay reporter's code, so
-// the index it reports is checked independently.
-func readEventTuples(t *testing.T, path string) []string {
+// the index it reports is checked independently. The map is keyed by the
+// absolute event index the line carries.
+func readEventTuples(t *testing.T, path string) map[uint64]string {
 	t.Helper()
 	b, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("reading %s: %v", path, err)
 	}
-	var out []string
+	out := map[uint64]string{}
 	for _, line := range strings.Split(string(b), "\n") {
 		line = strings.TrimSpace(line)
 		if m := traceEventLineRE.FindStringSubmatch(line); m != nil {
-			out = append(out, strings.Join(m[1:], "/"))
+			idx, err := strconv.ParseUint(m[1], 10, 64)
+			if err != nil {
+				t.Fatalf("%s: event index %q: %v", path, m[1], err)
+			}
+			out[idx] = strings.Join(m[2:], "/")
 		}
 	}
 	return out

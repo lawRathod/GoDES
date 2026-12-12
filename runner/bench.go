@@ -795,6 +795,14 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	sched *faults.Schedule, episode RegimeWindow) Record {
 	t.Helper()
 
+	// Snapshot the host environment and resolve the build identity before the
+	// bubble: inside it os.Getenv is the node's environment, so a row written
+	// there would otherwise lose its tags, overlay, dirty flag, root and x/sys
+	// version. The identity is file reads only, so it adds no goroutines whose
+	// ids the trace would then shift.
+	host := captureHostEnv()
+	id := host.identity()
+
 	// Node labels belong to the run that declares them. The table is
 	// process-wide (the runtime's identity is), so start each arm's record
 	// from an empty one.
@@ -873,24 +881,22 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 
 	wallStart := time.Now()
 	runDir := ""
-	if root := recordRoot(); root != "" {
+	if root := host.get("DST_RECORD"); root != "" {
 		var err error
 		if runDir, err = newRunDir(root, b.Name, expOf(b, profile), runSeed, wallStart); err != nil {
 			t.Fatalf("runner: %s: %v", label, err)
 		}
 	}
-	// The bubble's node environment hides the host's build-identity names, so
-	// read them before it starts; an abort row is written inside it.
-	recTags := os.Getenv("DST_RECORD_TAGS")
-	recOverlay := os.Getenv("DST_RECORD_OVERLAY")
-	recDirty := os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true"
 	renv, err := captureRunEnv(b)
 	if err != nil {
 		t.Fatalf("%v", err)
 	}
+	// The replay description is resolved here, before the bubble, so a run
+	// that fails before its checks still leaves a row replay can rerun.
+	inputsTpl := inputsOf(b, runSeed, arm, profile, sched, nil, renv)
 	var (
 		recTrace  TraceRecord
-		recEvents []rtseam.TraceEvent
+		recWindow rtseam.TraceWindow
 	)
 	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
 	phase := &atomic.Value{}
@@ -900,6 +906,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	var deadlockMainExited bool
 	opts := Options{
 		phase:              phase,
+		startedAt:          wallStart,
 		deadlockMainExited: &deadlockMainExited,
 		Name:               label,
 		BenchName:          b.Name,
@@ -913,6 +920,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		Schedule:           sched,
 		Episode:            episode,
 		Pinned:             renv.pinNames,
+		host:               host,
+		buildID:            &id,
+		inputs:             inputsTpl,
+		env:                renv.env,
 		ExpectsStall:       b.ExpectsStall,
 		// A nil schedule here is the runner's own decision that this arm is fault-free (the control, or a
 		// quiet cell), so Drive must not go behind it and read DSTFAULTS. See Options.Unfaulted.
@@ -923,13 +934,20 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 			}
 			return b.Describe(sys)
 		},
-		OnEvidence: func(tr TraceRecord, evs []rtseam.TraceEvent) {
-			recTrace, recEvents = tr, evs
+		OnEvidence: func(tr TraceRecord, window rtseam.TraceWindow) {
+			recTrace, recWindow = tr, window
 		},
 		OnFail: func() {
-			row := abortRecord(b, runSeed, arm, profile, sched, runDir, recTags, recOverlay, recDirty, renv, recTrace, recEvents)
+			row := abortRecord(b, runSeed, arm, profile, sched, runDir, id, inputsTpl, renv, recTrace, recWindow)
 			if b.OnRecord != nil {
 				b.OnRecord(row)
+			}
+			// A drive error already wrote the specific run-failed row, with
+			// the error the run returned and its checks. The generic abort row
+			// must not overwrite it: "the run's test assertions failed" is
+			// less than the truth.
+			if failureRowsWritten[rowKey(row)] {
+				return
 			}
 			if row.RunDir != "" {
 				if err := writeRecordFile(row.RunDir, row); err != nil {
@@ -1129,9 +1147,9 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		verdicts, regime, time.Since(wallStart), renv)
 	r.Inputs = inputsOf(b, runSeed, arm, profile, sched, r.Nodes, renv)
 	if r.Inputs != nil {
-		r.Inputs.Trace, r.traceEvents = recTrace, recEvents
+		r.Inputs.Trace, r.traceWindow = recTrace, recWindow
 		if r.Inputs.Trace.Hash == "" {
-			r.Inputs.Trace, r.traceEvents = traceSnapshot()
+			r.Inputs.Trace, r.traceWindow = traceSnapshot()
 		}
 	}
 	r.Series = seriesOf(samples, b.Units)

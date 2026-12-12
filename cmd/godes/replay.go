@@ -514,7 +514,8 @@ func envOrEmpty(env map[string]string) map[string]string {
 	return env
 }
 
-// traceEvent is one parsed trace.events line.
+// traceEvent is one parsed trace.events line. Index is absolute: a trace.events
+// file may hold the prefix, the rolling tail, or both.
 type traceEvent struct {
 	Index  uint64
 	Kind   uint8
@@ -523,27 +524,62 @@ type traceEvent struct {
 	Parent uint64
 }
 
-var traceEventRE = regexp.MustCompile(`^EV (\d+) kind=(\d+) actor=(\d+) goid=(\d+) parent=(\d+)$`)
+// traceCheck is one checkpoint hash line: the hash after End events.
+type traceCheck struct {
+	End  uint64
+	Hash uint64
+}
 
-// readTraceEvents reads one trace.events file. A missing file is not an
-// error: replay then reports the hash mismatch without naming an index.
-func readTraceEvents(path string) ([]traceEvent, error) {
+// traceFile is one trace.events file: its retained events, its checkpoint hash
+// chain, and the ranges the header states.
+type traceFile struct {
+	events    []traceEvent
+	checks    []traceCheck
+	eventsN   uint64 // total events the run recorded
+	prefix    uint64 // retained [0, prefix)
+	tailFrom  uint64 // retained [tailFrom, eventsN)
+	hasHeader bool
+}
+
+func (f traceFile) retains(i uint64) bool {
+	if i < f.prefix {
+		return true
+	}
+	return f.tailFrom < f.eventsN && i >= f.tailFrom && i < f.eventsN
+}
+
+var traceEventRE = regexp.MustCompile(`^EV (\d+) kind=(\d+) actor=(\d+) goid=(\d+) parent=(\d+)$`)
+var traceCheckRE = regexp.MustCompile(`^CK (\d+) (\d+)$`)
+
+// readTraceFile reads one trace.events file. A missing file is not an error:
+// replay then reports the hash mismatch without naming an index.
+func readTraceFile(path string) (traceFile, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, err
+		return traceFile{}, err
 	}
 	defer f.Close()
-	var out []traceEvent
+	var out traceFile
 	sc := bufio.NewScanner(f)
 	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
 	for sc.Scan() {
 		line := strings.TrimSpace(sc.Text())
-		if line == "" || strings.HasPrefix(line, "#") {
+		if line == "" {
+			continue
+		}
+		if strings.HasPrefix(line, "#") {
+			parseTraceHeader(&out, strings.TrimPrefix(line, "#"))
+			continue
+		}
+		if m := traceCheckRE.FindStringSubmatch(line); m != nil {
+			end, _ := strconv.ParseUint(m[1], 10, 64)
+			hash, _ := strconv.ParseUint(m[2], 10, 64)
+			out.checks = append(out.checks, traceCheck{End: end, Hash: hash})
 			continue
 		}
 		m := traceEventRE.FindStringSubmatch(line)
 		if m == nil {
-			return nil, fmt.Errorf("%s: malformed event %q", path, line)
+			return traceFile{}, fmt.Errorf("%s: malformed event %q", path, line)
 		}
 		var e traceEvent
 		e.Index, _ = strconv.ParseUint(m[1], 10, 64)
@@ -552,43 +588,122 @@ func readTraceEvents(path string) ([]traceEvent, error) {
 		e.Actor, _ = strconv.ParseUint(m[3], 10, 64)
 		e.Goid, _ = strconv.ParseUint(m[4], 10, 64)
 		e.Parent, _ = strconv.ParseUint(m[5], 10, 64)
-		out = append(out, e)
+		out.events = append(out.events, e)
 	}
 	if err := sc.Err(); err != nil {
-		return nil, err
+		return traceFile{}, err
+	}
+	if !out.hasHeader {
+		// A trace.events file from before the rolling window: the prefix is
+		// everything it holds, and the trace ends there.
+		out.prefix = uint64(len(out.events))
+		out.tailFrom = out.prefix
+		out.eventsN = out.prefix
 	}
 	return out, nil
 }
 
+// parseTraceHeader reads the "# key=value ..." line. Only the range fields
+// matter here; the digest on the same line is the record's.
+func parseTraceHeader(f *traceFile, line string) {
+	f.hasHeader = true
+	for _, field := range strings.Fields(line) {
+		name, value, ok := strings.Cut(field, "=")
+		if !ok {
+			continue
+		}
+		n, err := strconv.ParseUint(value, 10, 64)
+		if err != nil {
+			continue
+		}
+		switch name {
+		case "events":
+			f.eventsN = n
+		case "prefix":
+			f.prefix = n
+		case "tail_from":
+			f.tailFrom = n
+		}
+	}
+}
+
 // firstTraceDivergence names the first event the two streams disagree on. It
-// is the useful half of a hash mismatch: the hash says they differ, this says
-// where.
+// compares the retained ranges by absolute index, then the checkpoint hashes
+// for a divergence between the prefix and the rolling tail. A hash mismatch is
+// not a location; this report is.
 func firstTraceDivergence(wantDir, gotDir string, want, got runner.TraceRecord) string {
-	wantEvents, werr := readTraceEvents(filepath.Join(wantDir, "trace.events"))
-	gotEvents, gerr := readTraceEvents(filepath.Join(gotDir, "trace.events"))
+	wantFile, werr := readTraceFile(filepath.Join(wantDir, "trace.events"))
+	gotFile, gerr := readTraceFile(filepath.Join(gotDir, "trace.events"))
 	if werr != nil || gerr != nil {
 		return "first divergent event: the event streams are unavailable (the record keeps trace.events beside record.json)"
 	}
-	for i := 0; i < len(wantEvents) || i < len(gotEvents); i++ {
+
+	wantBy := make(map[uint64]traceEvent, len(wantFile.events))
+	for _, e := range wantFile.events {
+		wantBy[e.Index] = e
+	}
+	gotBy := make(map[uint64]traceEvent, len(gotFile.events))
+	for _, e := range gotFile.events {
+		gotBy[e.Index] = e
+	}
+	indices := make([]uint64, 0, len(wantBy)+len(gotBy))
+	seen := make(map[uint64]bool, len(wantBy)+len(gotBy))
+	for i := range wantBy {
+		indices = append(indices, i)
+		seen[i] = true
+	}
+	for i := range gotBy {
+		if !seen[i] {
+			indices = append(indices, i)
+		}
+	}
+	sort.Slice(indices, func(a, b int) bool { return indices[a] < indices[b] })
+	for _, i := range indices {
+		w, wok := wantBy[i]
+		g, gok := gotBy[i]
 		switch {
-		case i >= len(wantEvents):
-			e := gotEvents[i]
-			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the record has no event there)",
-				i, traceKindName(e.Kind), e.Goid, e.Parent, e.Actor)
-		case i >= len(gotEvents):
-			e := wantEvents[i]
-			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the rerun has no event there)",
-				i, traceKindName(e.Kind), e.Goid, e.Parent, e.Actor)
-		case !sameTraceEvent(wantEvents[i], gotEvents[i]):
-			w, g := wantEvents[i], gotEvents[i]
+		case wok && gok:
+			if sameTraceEvent(w, g) {
+				continue
+			}
 			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (record: kind=%s goroutine=%d site=%d actor=%d)",
 				i, traceKindName(g.Kind), g.Goid, g.Parent, g.Actor,
 				traceKindName(w.Kind), w.Goid, w.Parent, w.Actor)
+		case wok && wantFile.retains(i):
+			if gotFile.eventsN <= i {
+				return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the rerun has no event there)",
+					i, traceKindName(w.Kind), w.Goid, w.Parent, w.Actor)
+			}
+			// The rerun's retained ranges do not cover this index; the
+			// checkpoint comparison below bounds it.
+		case gok && gotFile.retains(i):
+			if wantFile.eventsN <= i {
+				return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the record has no event there)",
+					i, traceKindName(g.Kind), g.Goid, g.Parent, g.Actor)
+			}
 		}
 	}
+
+	// The events both sides retained agree. The checkpoint chain says where a
+	// divergence in the unretained middle starts.
+	prev := uint64(0)
+	for i := 0; i < len(wantFile.checks) && i < len(gotFile.checks); i++ {
+		wc, gc := wantFile.checks[i], gotFile.checks[i]
+		if wc.Hash == gc.Hash {
+			prev = wc.End
+			continue
+		}
+		return fmt.Sprintf("first divergent checkpoint: events in (%d, %d] hash differently (record %d, rerun %d); "+
+			"neither side retained that range verbatim, so the exact event is not named",
+			prev, wc.End, wc.Hash, gc.Hash)
+	}
 	if want.Hash != got.Hash || want.Events != got.Events {
-		return fmt.Sprintf("the stored prefix of %d event(s) is identical; the trace diverges beyond it (record events=%d, rerun events=%d)",
-			len(wantEvents), want.Events, got.Events)
+		last := prev
+		if n := len(wantFile.checks); n > 0 && wantFile.checks[n-1].End > last {
+			last = wantFile.checks[n-1].End
+		}
+		return fmt.Sprintf("the retained events are identical; the trace diverges after event %d (record events=%d, rerun events=%d)",
+			last, want.Events, got.Events)
 	}
 	return "the stored event streams are identical"
 }

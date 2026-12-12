@@ -53,8 +53,18 @@ func ParsePins(spec string) ([]Pin, error) {
 
 // Pins is the world pins declared for this run: the files named by DSTPINFILE first, then DSTPIN on top of
 // them. A runner-owned pin (the cpu.* rates) is not a world knob, so it is left out; cpuModel reads it.
+//
+// Inside a synctest bubble Pins answers from the snapshot Drive captured before
+// the bubble: a bench's SampleConfig calls ApplyPins from inside it, and the
+// host's DSTPIN is not visible there.
 func Pins() ([]Pin, error) {
-	all, err := allPins()
+	var all []Pin
+	var err error
+	if b := activeBubble.Load(); b != nil {
+		all, err = b.host.pins, b.host.pinsErr
+	} else {
+		all, err = allPins()
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -67,13 +77,19 @@ func Pins() ([]Pin, error) {
 	return out, nil
 }
 
-// allPins is every declared pin, world and runner-owned alike.
+// allPins is every declared pin, world and runner-owned alike, read from the
+// host. It must run outside a bubble; Pins uses the snapshot there.
 func allPins() ([]Pin, error) {
-	fromFiles, err := filePins()
+	return pinsFrom(hostGetenv(pinsEnv), hostGetenv(pinsFileEnv))
+}
+
+// pinsFrom applies the pin files first, then the inline spec on top.
+func pinsFrom(spec, files string) ([]Pin, error) {
+	fromFiles, err := filePins(files)
 	if err != nil {
 		return nil, err
 	}
-	fromEnv, err := ParsePins(os.Getenv(pinsEnv))
+	fromEnv, err := ParsePins(spec)
 	if err != nil {
 		return nil, err
 	}
@@ -81,8 +97,7 @@ func allPins() ([]Pin, error) {
 }
 
 // filePins reads the pin files DSTPINFILE names, in order: a later file overrides an earlier one.
-func filePins() ([]Pin, error) {
-	spec := os.Getenv(pinsFileEnv)
+func filePins(spec string) ([]Pin, error) {
 	var out []Pin
 	for _, path := range strings.Split(spec, ",") {
 		path = strings.TrimSpace(path)

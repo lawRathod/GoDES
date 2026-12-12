@@ -57,13 +57,23 @@ type Options struct {
 	// RecordRoot is DST_RECORD read before the bubble. A failure row is written
 	// from inside it, where the node environment cannot see the host variable.
 	RecordRoot string
-	// RecordTags and RecordOverlay are DST_RECORD_TAGS and DST_RECORD_OVERLAY
-	// read before the bubble. The build identity they name is resolved when a
-	// failure row is written, not here: see Drive.
-	RecordTags    string
-	RecordOverlay string
-	Report        func() string
-	Script        func() *Director
+	// host is the process environment captured before the bubble. Every row
+	// written inside it (a run failure, an abort) resolves its build identity
+	// and pins from this snapshot, never from os.Getenv.
+	host *hostEnv
+	// buildID is the build identity resolved from host before the bubble. It
+	// is what an in-bubble row stamps, so a row written where `git` cannot run
+	// and the node environment is empty still says which code ran.
+	buildID *identity
+	// inputs is the replay description resolved before the bubble. A run that
+	// fails before its checks still leaves a row replay can rerun.
+	inputs *Inputs
+	// env is the host environment captureEnv recorded for this bench: the
+	// declared names and the runner-owned namespaces. Getenv serves a declared
+	// name from it inside the bubble.
+	env    map[string]string
+	Report func() string
+	Script func() *Director
 	// OnFail is called from the bubble's defer when the body failed and
 	// synctest.Test is about to end the test outside the bubble, which skips
 	// the normal record path. It runs while the arm's counters still belong
@@ -71,7 +81,7 @@ type Options struct {
 	OnFail func()
 	// OnEvidence receives the arm's trace digest at the instant the SEAMTRACE
 	// line is printed, so the record stores the same digest a reader sees.
-	OnEvidence func(TraceRecord, []rtseam.TraceEvent)
+	OnEvidence func(TraceRecord, rtseam.TraceWindow)
 }
 
 // captureEvidence snapshots the trace at the evidence point. It is called
@@ -81,8 +91,8 @@ func (o Options) captureEvidence() {
 	if !rtseam.SeamPresent() || o.OnEvidence == nil {
 		return
 	}
-	tr, evs := traceSnapshot()
-	o.OnEvidence(tr, evs)
+	tr, window := traceSnapshot()
+	o.OnEvidence(tr, window)
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -119,16 +129,19 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	t.Helper()
 
 	o.startedAt = time.Now()
-	if o.RecordRoot == "" {
-		o.RecordRoot = recordRoot()
+	// Capture the host environment before the bubble: inside it os.Getenv is
+	// the calling node's environment. Every setting an in-bubble row or a
+	// bench's ApplyPins needs is served from this snapshot afterwards.
+	if o.host == nil {
+		o.host = captureHostEnv()
 	}
-	// A run-failed row is written from inside the bubble, where the node
-	// environment hides DST_RECORD_TAGS and DST_RECORD_OVERLAY. Snapshot the
-	// two names here; the row resolves the values itself after the failure.
-	// Doing less is deliberate: any work before synctest.Test can move the
-	// goroutine ids a bench's virtual timer order depends on.
-	o.RecordTags = os.Getenv("DST_RECORD_TAGS")
-	o.RecordOverlay = os.Getenv("DST_RECORD_OVERLAY")
+	if o.buildID == nil {
+		id := o.host.identity()
+		o.buildID = &id
+	}
+	if o.RecordRoot == "" {
+		o.RecordRoot = o.host.get("DST_RECORD")
+	}
 	if o.phase == nil {
 		o.phase = &atomic.Value{}
 	}
@@ -203,9 +216,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		emitRefusal(o, err.Error())
 		t.Fatalf("runner: %v", err)
 	}
-	if !o.Unfaulted && !armedFaults && profileArmsFaults(os.Getenv("DSTFAULTS")) {
+	if !o.Unfaulted && !armedFaults && profileArmsFaults(hostGetenv("DSTFAULTS")) {
 		msg := fmt.Sprintf("runner: DSTFAULTS=%s asked for faults this build cannot install "+
-			"(needs the patched runtime with -tags dstfault)", os.Getenv("DSTFAULTS"))
+			"(needs the patched runtime with -tags dstfault)", hostGetenv("DSTFAULTS"))
 		emitRefusal(o, msg)
 		t.Fatalf("%s", msg)
 	}
@@ -227,7 +240,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 				// and print the evidence here, while this run's counters are
 				// still its own.
 				if t.Failed() {
-					printSeamEvidence()
+					printSeamEvidence(o.host)
 					o.captureEvidence()
 					if o.OnFail != nil {
 						o.OnFail()
@@ -243,7 +256,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 			if o.deadlockMainExited != nil {
 				*o.deadlockMainExited = isMainExitedDeadlock(r)
 			}
-			if os.Getenv("RUNNER_DUMP_DEADLOCK") != "" {
+			if o.host.get("RUNNER_DUMP_DEADLOCK") != "" {
 				fmt.Fprintf(os.Stderr, "DEADLOCK-DUMP %s: %v\n", o.Name, r)
 				buf := make([]byte, 1<<20)
 				n := runtime.Stack(buf, true)
@@ -265,11 +278,13 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		}
 		// A bench runs in a synctest bubble, always: the bubble is the requirement, not a mode.
 		cal := cpuCalStart()
+		enterBubble(o.host, o.env)
+		defer leaveBubble()
 		synctest.Test(t, body)
 		cpuCalReport(o.BenchArm, cal)
 	}()
 	if rtseam.SeamPresent() {
-		printSeamEvidence()
+		printSeamEvidence(o.host)
 		o.captureEvidence()
 	}
 	// Engagement, not just the declaration: armed > 0 with reached == 0 is the state,
@@ -283,7 +298,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 // printSeamEvidence writes the run's seam counters and trace digest. It runs
 // once per arm: after the bubble on a healthy run, or from the bubble's defer
 // when a failed body made synctest.Test end the test before the normal path.
-func printSeamEvidence() {
+func printSeamEvidence(h *hostEnv) {
 	// What the run carried, first: a reader otherwise has to assume the defaults held, and
 	// "the instrument was on" is not a thing to assume.
 	_, _ = rtseam.SeamFeatureWrite(os.Stdout)
@@ -295,7 +310,7 @@ func printSeamEvidence() {
 	if st := rtseam.SeamPointerStats(); st != nil && st.Overflow > 0 {
 		fmt.Printf("SEAMPTR overflow=%d limit=%d used=%d\n", st.Overflow, st.Limit, st.Used)
 	}
-	if path := os.Getenv("DST_SCHED_TRACE"); path != "" {
+	if path := h.get("DST_SCHED_TRACE"); path != "" {
 		if fi, err := os.Stat(path); err == nil && fi.IsDir() {
 			path = filepath.Join(path, fmt.Sprintf("run-%d.trace", os.Getpid()))
 		}

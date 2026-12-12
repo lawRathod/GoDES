@@ -52,7 +52,10 @@ func (l *FakeListener) Accept() (net.Conn, error) {
 	}
 }
 
-// Close marks the listener as closed, signals any blocked Accept calls, and drains the accept channel.
+// Close marks the listener as closed, signals any blocked Accept calls, and
+// drains every connection the accept queue still holds. The drain runs under
+// the same mutex a sender uses for its non-blocking hand-off, so a dial cannot
+// land a connection just after the drain and leave it unowned.
 func (l *FakeListener) Close() error {
 	l.mu.Lock()
 	if l.closed {
@@ -62,14 +65,9 @@ func (l *FakeListener) Close() error {
 	l.closed = true
 	close(l.closeCh)
 
-	// Drain the accept channel to unblock any sender.
-	select {
-	case conn := <-l.acceptCh:
-		if conn != nil {
-			_ = conn.Close()
-		}
-	default:
-	}
+	// Drain the accept channel to unblock any sender and to close every
+	// connection no Accept took. A real listener's close resets its backlog.
+	l.drainLocked()
 
 	hook := l.onClose
 	l.onClose = nil
@@ -109,7 +107,16 @@ func (l *FakeListener) Addr() net.Addr {
 	return l.reported
 }
 
-// sendConn attempts to deliver a server-side connection to the listener.
+// testHookAfterClosedCheck runs between sendConn's closed check and its
+// hand-off once the backlog is full. A test sets it to pin the close/send
+// ordering; it is nil in every normal run.
+var testHookAfterClosedCheck func()
+
+// sendConn attempts to deliver a server-side connection to the listener. The
+// closed check and the non-blocking hand-off share the listener's mutex with
+// Close's drain: either the connection is queued before the drain and Close
+// closes it, or Close has already run and this sender closes it itself. Neither
+// ordering can leave a live connection that no one owns.
 func (l *FakeListener) sendConn(conn net.Conn) bool {
 	l.mu.Lock()
 	if l.closed {
@@ -117,13 +124,49 @@ func (l *FakeListener) sendConn(conn net.Conn) bool {
 		_ = conn.Close()
 		return false
 	}
-	l.mu.Unlock()
-
 	select {
 	case l.acceptCh <- conn:
+		l.mu.Unlock()
+		return true
+	default:
+	}
+	l.mu.Unlock()
+	if testHookAfterClosedCheck != nil {
+		testHookAfterClosedCheck()
+	}
+
+	// The backlog is full. Wait for room or for Close outside the mutex; on a
+	// send that races the close, the re-check below drains (and closes) the
+	// queue, including this connection.
+	select {
+	case l.acceptCh <- conn:
+		l.mu.Lock()
+		if l.closed {
+			l.drainLocked()
+			l.mu.Unlock()
+			return false
+		}
+		l.mu.Unlock()
 		return true
 	case <-l.closeCh:
 		_ = conn.Close()
 		return false
+	}
+}
+
+// drainLocked closes every connection in the accept queue. The caller holds
+// l.mu; a connection in the queue after Close must be closed, because Accept
+// no longer returns one.
+func (l *FakeListener) drainLocked() {
+	for {
+		select {
+		case conn := <-l.acceptCh:
+			if conn != nil {
+				_ = conn.Close()
+			}
+			continue
+		default:
+		}
+		return
 	}
 }

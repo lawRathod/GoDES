@@ -11,10 +11,29 @@ import (
 // Getenv reads a host environment variable and records that the bench asked
 // for it. A bench test calls Getenv for every environment variable it reads
 // before Run; Run refuses a read that Bench.Env did not declare, because a
-// record that omitted it would replay a different world. A read after Run has
-// begun is not recorded: inside the synctest bubble os.Getenv is the node's
-// environment, never the host's.
+// record that omitted it would replay a different world. A read inside the
+// synctest bubble is served from the captured snapshot when the name was
+// declared in Bench.Env (or belongs to a runner-owned namespace), and is
+// refused loudly otherwise: os.Getenv there is the calling node's environment,
+// never the host's, so the read would silently see "".
 func Getenv(name string) string {
+	if inBubble.Load() {
+		// A declared name is served from the captured environment: its value
+		// is in the record, so replay restores it. An undeclared read would
+		// see the node's empty environment and silently change the world.
+		if b := activeBubble.Load(); b != nil {
+			if v, ok := b.declared[name]; ok {
+				return v
+			}
+		}
+		// A runner-owned namespace (GODES_EXPERIMENT, DST*) is captured when
+		// set and legitimately unset otherwise; the runner, not the host
+		// environment, owns both states.
+		if runnerOwnsEnv(name) {
+			return ""
+		}
+		hostReadRefused(name)
+	}
 	envReads.note(name)
 	return os.Getenv(name)
 }
