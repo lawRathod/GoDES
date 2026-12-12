@@ -62,6 +62,26 @@ type timelineSample struct {
 	Resets    int64          `json:"resets,omitempty"`
 	Fsyncs    int64          `json:"fsyncs,omitempty"`
 	Links     []timelineLink `json:"links,omitempty"`
+	// Runnable is the most goroutines in _Grunnable in the step: the run
+	// queue's depth. It is a maximum, not a point sample, because synctest
+	// cannot advance virtual time while a goroutine is runnable.
+	Runnable uint32 `json:"runnable,omitempty"`
+	// Blocked is the node's goroutines in _Gwaiting at the end of the step,
+	// by wait reason. Omitted when all categories are zero.
+	Blocked *timelineBlocked `json:"blocked,omitempty"`
+	// TimersFired is how many bubble timers fired in the step, counted on the
+	// node that armed them.
+	TimersFired uint32 `json:"timers_fired,omitempty"`
+}
+
+// timelineBlocked is the wait-reason breakdown of a node's blocked goroutines.
+type timelineBlocked struct {
+	Chan   uint32 `json:"chan,omitempty"`
+	Select uint32 `json:"select,omitempty"`
+	Mutex  uint32 `json:"mutex,omitempty"`
+	Net    uint32 `json:"net,omitempty"`
+	Timer  uint32 `json:"timer,omitempty"`
+	Other  uint32 `json:"other,omitempty"`
 }
 
 // timelineLink is one link's share of a node's step. It is present only when
@@ -92,11 +112,11 @@ type timelineEvent struct {
 // buildTimeline assembles the whole file from the run's finished evidence. It
 // is called once, after the bubble, so allocating and sorting here cannot move
 // the run.
-func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) ([]byte, error) {
+func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger, sched rtseam.SchedLedger) ([]byte, error) {
 	nodes := timelineNodes(r.Nodes)
-	buckets, spanMs, truncated := timelineSpan(r, netObs, disk, ledger)
+	buckets, spanMs, truncated := timelineSpan(r, netObs, disk, ledger, sched)
 
-	signals := timelineSignals(netObs, disk, ledger)
+	signals := timelineSignals(netObs, disk, ledger, sched)
 	cpuSpanMs := int64(0)
 	if ledger.BucketNs > 0 && ledger.Buckets > 0 {
 		cpuSpanMs = min(spanMs, int64(ledger.Buckets)*ledger.BucketNs/1e6)
@@ -124,6 +144,10 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 	}
 
 	syncs := disk.syncSeries()
+	schedByNode := make(map[uint32]*rtseam.SchedNode, len(sched.Nodes))
+	for i := range sched.Nodes {
+		schedByNode[sched.Nodes[i].Index] = &sched.Nodes[i]
+	}
 	for b := 0; b < buckets; b++ {
 		at := int64(b * netBucketMs)
 		for _, n := range nodes {
@@ -134,6 +158,9 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 				NodeIndex: n.Index,
 				CPUBusyMs: busyAt(ledger, n.Index, b),
 				Fsyncs:    at64(syncs[syncKey(n)], b),
+			}
+			if schedNode := schedByNode[n.Index]; schedNode != nil {
+				s.Runnable, s.Blocked, s.TimersFired = schedAt(schedNode, b)
 			}
 			if netObs != nil {
 				netObs.fillSample(&s, b, n.Name, n.Index)
@@ -182,7 +209,7 @@ func timelineNodes(nodes []NodeRecord) []timelineNode {
 
 // timelineSpan is the grid length: the longest evidence the run left, capped
 // at 200 s of 100 ms buckets. The cap is stated, never silently applied.
-func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) (buckets int, spanMs int64, truncated bool) {
+func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger, sched rtseam.SchedLedger) (buckets int, spanMs int64, truncated bool) {
 	// The ledger's slice is its fixed capacity, not the run's length. The
 	// virtual span is what the runner measured, extended by the last bucket
 	// any node actually used.
@@ -222,6 +249,13 @@ func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CP
 			}
 		}
 	}
+	if sched.BucketNs > 0 {
+		for _, n := range sched.Nodes {
+			if end := int64(n.LastBucket+1) * (sched.BucketNs / 1e6); end > spanMs {
+				spanMs = end
+			}
+		}
+	}
 	buckets = int((spanMs + netBucketMs - 1) / netBucketMs)
 	if buckets < 1 {
 		buckets = 1
@@ -234,7 +268,7 @@ func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CP
 
 // timelineSignals lists the signals the file actually carries, so a viewer
 // does not draw an empty lane for a plane the bench never installed.
-func timelineSignals(netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) []string {
+func timelineSignals(netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger, sched rtseam.SchedLedger) []string {
 	var out []string
 	for _, n := range ledger.Nodes {
 		if n.BusyPs > 0 {
@@ -282,7 +316,62 @@ func timelineSignals(netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger
 		}
 		disk.syncMu.Unlock()
 	}
+	var runnable, blocked, timers bool
+	for _, n := range sched.Nodes {
+		for _, v := range n.Runnable {
+			if v > 0 {
+				runnable = true
+				break
+			}
+		}
+		for _, w := range n.Wait {
+			for _, v := range w {
+				if v > 0 {
+					blocked = true
+				}
+			}
+		}
+		for _, v := range n.Timers {
+			if v > 0 {
+				timers = true
+			}
+		}
+	}
+	if runnable {
+		out = append(out, "runnable")
+	}
+	if blocked {
+		out = append(out, "blocked")
+	}
+	if timers {
+		out = append(out, "timers")
+	}
 	return out
+}
+
+// schedAt carries one node's goroutine evidence to bucket b. The wait counts
+// carry past the node's last stamped bucket: a goroutine still blocked when
+// nothing else happened stays blocked. Runnable and timer counts do not carry:
+// one is a per-bucket maximum, the other a count of fires in the bucket.
+func schedAt(n *rtseam.SchedNode, b int) (runnable uint32, blocked *timelineBlocked, timers uint32) {
+	if b < len(n.Runnable) {
+		runnable = n.Runnable[b]
+		timers = n.Timers[b]
+	}
+	if len(n.Wait) == 0 {
+		return runnable, nil, timers
+	}
+	i := b
+	if i >= len(n.Wait) {
+		i = len(n.Wait) - 1
+	}
+	w := n.Wait[i]
+	v := timelineBlocked{Chan: w[rtseam.WaitChan], Select: w[rtseam.WaitSelect], Mutex: w[rtseam.WaitMutex],
+		Net: w[rtseam.WaitNet], Timer: w[rtseam.WaitTimer], Other: w[rtseam.WaitOther]}
+	if v != (timelineBlocked{}) {
+		blocked = &v
+	}
+	return runnable, blocked, timers
 }
 
 // busyAt is one node's modelled CPU busy in bucket b, in milliseconds. The

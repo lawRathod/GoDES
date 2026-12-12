@@ -311,7 +311,7 @@ func TestContractScheduledNodeCrashHost(t *testing.T) {
 func TestContractScheduledNodePause(t *testing.T) {
 	declareContract(t,
 		"faulthooks/runtime/proc.hook:19",
-		"hooks/runtime/runtime2.hook:58",
+		"hooks/runtime/runtime2.hook:62",
 	)
 	runner.Run(t, nodePauseBench())
 }
@@ -456,7 +456,7 @@ func TestChildNodeFaultDeterminism(t *testing.T) {
 func TestContractNodeFaultDeterminism(t *testing.T) {
 	declareContract(t,
 		"faulthooks/runtime/proc.hook:19",
-		"hooks/runtime/runtime2.hook:58",
+		"hooks/runtime/runtime2.hook:62",
 		"hooks/runtime/proc.hook:131",
 	)
 	env := map[string]string{"OVERLAY_CHILD_NODE": "1"}

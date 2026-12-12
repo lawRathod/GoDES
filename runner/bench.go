@@ -1263,7 +1263,8 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	// adds no goroutine, timer or sample point inside the run, so the trace and
 	// fingerprint are unchanged. The file is written beside record.json.
 	ledger, _ := rtseam.CPUSnapshot()
-	if tl, err := buildTimeline(r, netObs, disk, ledger); err != nil {
+	goroutines, _ := rtseam.GoroutineSnapshot()
+	if tl, err := buildTimeline(r, netObs, disk, ledger, goroutines); err != nil {
 		t.Errorf("runner: %s: %v", label, err)
 	} else {
 		r.timeline = tl

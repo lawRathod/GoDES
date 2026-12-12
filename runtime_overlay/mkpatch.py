@@ -144,6 +144,7 @@ MODULES = [
     ("wedge.go", "runtime/zz_seam_wedge.go"),
     ("identity.go", "runtime/zz_seam_identity.go"),
     ("cpu.go", "runtime/zz_seam_cpu.go"),
+    ("sched.go", "runtime/zz_seam_sched.go"),
     ("faults.go", "runtime/zz_seam_faults.go"),
     ("net/net.go", "net/zz_seam_net.go"),
     ("adopt.go", "runtime/zz_seam_adopt.go"),

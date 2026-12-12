@@ -30,7 +30,8 @@ const viewUsage = `godes view <record.json|run dir|sweep root> [-control <record
 Write one self-contained HTML page for a run. The page reads record.json beside
 the run and timeline.ndjson, which every run writes on the same 100ms virtual
 grid: CPU busy, transport messages/bytes/drops per link, dials, resets and
-fsyncs per node, plus fault windows, crashes, restarts, pauses and phases.
+fsyncs per node, plus runnable goroutines, blocked-by-wait-reason counts and
+timers fired, and fault windows, crashes, restarts, pauses and phases.
 
   -control PATH   draw another run faintly under it (the quiet control)
   -o PATH         output file (default view.html beside the record)
@@ -74,18 +75,31 @@ type viewRecord struct {
 
 // viewSample is one timeline line for one node.
 type viewSample struct {
-	Type      string     `json:"type"`
-	AtMs      int64      `json:"at_ms"`
-	Node      string     `json:"node"`
-	NodeIndex uint32     `json:"node_index"`
-	CPUBusyMs float64    `json:"cpu_busy_ms"`
-	Messages  int64      `json:"messages,omitempty"`
-	Bytes     int64      `json:"bytes,omitempty"`
-	Drops     int64      `json:"drops,omitempty"`
-	Dials     int64      `json:"dials,omitempty"`
-	Resets    int64      `json:"resets,omitempty"`
-	Fsyncs    int64      `json:"fsyncs,omitempty"`
-	Links     []viewLink `json:"links,omitempty"`
+	Type        string       `json:"type"`
+	AtMs        int64        `json:"at_ms"`
+	Node        string       `json:"node"`
+	NodeIndex   uint32       `json:"node_index"`
+	CPUBusyMs   float64      `json:"cpu_busy_ms"`
+	Messages    int64        `json:"messages,omitempty"`
+	Bytes       int64        `json:"bytes,omitempty"`
+	Drops       int64        `json:"drops,omitempty"`
+	Dials       int64        `json:"dials,omitempty"`
+	Resets      int64        `json:"resets,omitempty"`
+	Fsyncs      int64        `json:"fsyncs,omitempty"`
+	Links       []viewLink   `json:"links,omitempty"`
+	Runnable    uint32       `json:"runnable,omitempty"`
+	Blocked     *viewBlocked `json:"blocked,omitempty"`
+	TimersFired uint32       `json:"timers_fired,omitempty"`
+}
+
+// viewBlocked is the node's blocked goroutines by wait reason.
+type viewBlocked struct {
+	Chan   uint32 `json:"chan,omitempty"`
+	Select uint32 `json:"select,omitempty"`
+	Mutex  uint32 `json:"mutex,omitempty"`
+	Net    uint32 `json:"net,omitempty"`
+	Timer  uint32 `json:"timer,omitempty"`
+	Other  uint32 `json:"other,omitempty"`
 }
 
 type viewLink struct {

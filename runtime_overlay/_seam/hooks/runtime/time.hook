@@ -10,6 +10,17 @@
 # The anchor is the rest of the line after the TAB, or a <<< ... >>> block
 # when one line is not unique. A block runs to the next marker; trailing
 # blank lines are not part of it, so blank lines may separate blocks.
-
 @@ replace				t.rand = cheaprand()
 			t.rand = dstTimerRand()
+@@ after		rand    uint32 // randomizes order of timers at same instant; only set when isFake
+	// dstNode is the simulated node that armed this timer. A fire is charged
+	// to it in the goroutine ledger, even though the fire runs on the timer
+	// goroutine, which belongs to no node. It takes the padding the next
+	// int64 requires, so the timer struct's size does not change.
+	dstNode uint32
+@@ after	func (t *timer) modify(when, period int64, f func(arg any, seq uintptr, delay int64), arg any, seq uintptr) bool {
+	dstSchedTimerArm(t)
+@@ before		f(arg, seq, delay)
+	if bubble != nil {
+		dstSchedTimerFire(t, now)
+	}

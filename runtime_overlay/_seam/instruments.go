@@ -200,6 +200,9 @@ func dstNodeSet(index uint32) uint32 {
 	}
 	prev := g.dstNode
 	g.dstNode = index
+	// A goroutine entering a node is not inside a transport wait: the mark
+	// belongs to the park it was set before, which is over.
+	g.dstWaitMark = 0
 	if dstSchedPolicy == dstSchedPriority {
 		g.dstPrio = uint64(dstNodeClass(index))
 	}

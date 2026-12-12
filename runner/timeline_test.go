@@ -39,6 +39,20 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 			{Index: 1, BusyPs: 2_000_000_000, Series: []uint64{2_000_000_000, 0}},
 		},
 	}
+	sched := rtseam.SchedLedger{
+		BucketNs: 100 * time.Millisecond.Nanoseconds(),
+		Buckets:  2000,
+		Nodes: []rtseam.SchedNode{{
+			Index:      1,
+			LastBucket: 1,
+			Runnable:   []uint32{3, 0},
+			Wait: [][rtseam.WaitKinds]uint32{
+				{1, 0, 0, 2, 0, 0},
+				{0, 1, 0, 3, 1, 0},
+			},
+			Timers: []uint32{0, 4},
+		}},
+	}
 	rec := Record{
 		Bench: "x", Seed: 1, Arm: "quiet", Profile: "quiet",
 		Nodes: []NodeRecord{{Name: "m0", Index: 1}},
@@ -48,7 +62,7 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 			{Name: "fault/node/crash.host", StartMs: 100, EndMs: 200},
 		},
 	}
-	b, err := buildTimeline(rec, obs, disk, ledger)
+	b, err := buildTimeline(rec, obs, disk, ledger, sched)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,7 +78,7 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 	if len(meta.Nodes) != 2 || meta.Nodes[0].Name != "harness" || meta.Nodes[1].Name != "m0" || meta.Nodes[1].Index != 1 {
 		t.Fatalf("meta nodes = %+v, want harness then m0 index 1", meta.Nodes)
 	}
-	for _, sig := range []string{"cpu_busy", "messages", "bytes", "dials", "resets", "fsync"} {
+	for _, sig := range []string{"cpu_busy", "messages", "bytes", "dials", "resets", "fsync", "runnable", "blocked", "timers"} {
 		if !slices.Contains(meta.Signals, sig) {
 			t.Errorf("signals = %v, want %q", meta.Signals, sig)
 		}
@@ -78,8 +92,14 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 	if s0.AtMs != 0 || s0.Node != "m0" || s0.CPUBusyMs != 2 || s0.Messages != 1 || s0.Bytes != 10 {
 		t.Fatalf("first m0 sample = %+v, want at 0, 2ms CPU, 1 message of 10 bytes", s0)
 	}
+	if s0.Runnable != 3 || s0.Blocked == nil || s0.Blocked.Chan != 1 || s0.Blocked.Net != 2 || s0.TimersFired != 0 {
+		t.Fatalf("first m0 goroutine sample = %+v blocked=%+v, want runnable 3, 1 chan + 2 net blocked", s0, s0.Blocked)
+	}
 	if s1.AtMs != 100 || s1.Node != "m0" || s1.Dials != 1 || s1.Resets != 1 || s1.Fsyncs != 1 {
 		t.Fatalf("second m0 sample = %+v, want at 100 with 1 dial, 1 reset, 1 fsync", s1)
+	}
+	if s1.Runnable != 0 || s1.Blocked == nil || s1.Blocked.Select != 1 || s1.Blocked.Net != 3 || s1.Blocked.Timer != 1 || s1.TimersFired != 4 {
+		t.Fatalf("second m0 goroutine sample = %+v blocked=%+v, want 1 select + 3 net + 1 timer blocked and 4 timers fired", s1, s1.Blocked)
 	}
 	if len(s1.Links) != 1 || s1.Links[0].Resets != 1 || s1.Links[0].Link != "a:1 -> b:2" {
 		t.Fatalf("second m0 sample links = %+v, want the reset on a:1 -> b:2", s1.Links)
@@ -99,7 +119,7 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 
 	// The same finished evidence must produce the same bytes: the file is
 	// compared across processes, so a map iteration order must not reach it.
-	again, err := buildTimeline(rec, obs, disk, ledger)
+	again, err := buildTimeline(rec, obs, disk, ledger, sched)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,17 +151,17 @@ func TestTimelineSpanUsesTheRunNotTheLedgersCapacity(t *testing.T) {
 	rec := Record{CPU: &CPU{HorizonMs: 71}}
 	ledger := rtseam.CPULedger{BucketNs: 100 * time.Millisecond.Nanoseconds(), Buckets: 2000,
 		Nodes: []rtseam.CPUNode{{Index: 0, Series: []uint64{1_000_000}}}}
-	buckets, span, truncated := timelineSpan(rec, nil, nil, ledger)
+	buckets, span, truncated := timelineSpan(rec, nil, nil, ledger, rtseam.SchedLedger{})
 	if truncated || buckets != 1 || span != 100 {
 		t.Fatalf("span = %dms in %d bucket(s), truncated=%v; want 100ms in 1, not the ledger's capacity", span, buckets, truncated)
 	}
 	rec.CPU.HorizonMs = 61_000
-	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger)
+	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger, rtseam.SchedLedger{})
 	if truncated || buckets != 610 || span != 61_000 {
 		t.Fatalf("61s run = %dms in %d bucket(s), truncated=%v; want the timeline's own 100ms grid", span, buckets, truncated)
 	}
 	rec.CPU.HorizonMs = 201_000
-	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger)
+	buckets, span, truncated = timelineSpan(rec, nil, nil, ledger, rtseam.SchedLedger{})
 	if !truncated || buckets != timelineMaxBuckets || span != timelineMaxBuckets*netBucketMs {
 		t.Fatalf("201s run = %dms in %d bucket(s), truncated=%v; want a stated %d-bucket cap", span, buckets, truncated, timelineMaxBuckets)
 	}
