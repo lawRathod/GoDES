@@ -87,19 +87,26 @@ func (h *hostEnv) identity() identity {
 // environment, so it is refused instead of returning "".
 var inBubble atomic.Bool
 
-// activeHost is the snapshot in force for the arm Drive is running. Pins and
-// the identity paths read it, because a bench calls ApplyPins and World from
-// inside the bubble.
-var activeHost atomic.Pointer[hostEnv]
+// bubbleSettings is the arm Drive is running: the host snapshot and the
+// declared environment captureEnv recorded. Pins and the identity paths read
+// the host; Getenv serves a declared name from the captured map, so a bench
+// knob declared in Bench.Env keeps working inside the bubble instead of
+// reading the node's empty environment.
+type bubbleSettings struct {
+	host     *hostEnv
+	declared map[string]string
+}
 
-func enterBubble(h *hostEnv) {
-	activeHost.Store(h)
+var activeBubble atomic.Pointer[bubbleSettings]
+
+func enterBubble(h *hostEnv, declared map[string]string) {
+	activeBubble.Store(&bubbleSettings{host: h, declared: declared})
 	inBubble.Store(true)
 }
 
 func leaveBubble() {
 	inBubble.Store(false)
-	activeHost.Store(nil)
+	activeBubble.Store(nil)
 }
 
 func hostReadRefused(name string) {

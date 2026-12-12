@@ -39,6 +39,32 @@ func TestPinsApplyInsideBubble(t *testing.T) {
 	})
 }
 
+// TestGetenvServesDeclaredNameInsideBubble pins the other half of the guard:
+// a name declared in Bench.Env is in the record, so a read inside the bubble
+// returns the captured value. The Temporal bench reads its dump knobs here; on
+// main they silently saw "".
+func TestGetenvServesDeclaredNameInsideBubble(t *testing.T) {
+	t.Setenv("GODES_DECLARED_PROBE", "captured-value")
+	var got string
+	Run(t, Bench[struct{}]{
+		Name:   "declared-in-bubble",
+		Seeds:  []int64{1},
+		Budget: time.Minute,
+		Env:    []string{"GODES_DECLARED_PROBE"},
+		Build: func(*testing.T, Env) (struct{}, error) {
+			got = Getenv("GODES_DECLARED_PROBE")
+			if v := Getenv("DST_UNSET_PROBE"); v != "" {
+				t.Errorf("an unset DST_* knob inside the bubble = %q, want the empty state the runner owns", v)
+			}
+			return struct{}{}, nil
+		},
+		Drive: func(*testing.T, struct{}) error { return nil },
+	})
+	if got != "captured-value" {
+		t.Fatalf("Getenv inside the bubble = %q, want the captured value: a declared name is served from the pre-bubble snapshot", got)
+	}
+}
+
 const envGuardHelperEnv = "RUNNER_ENV_GUARD_HELPER"
 
 // TestGetenvGuardHelperProcess is the child half of the guard test: it reads a

@@ -68,6 +68,10 @@ type Options struct {
 	// inputs is the replay description resolved before the bubble. A run that
 	// fails before its checks still leaves a row replay can rerun.
 	inputs *Inputs
+	// env is the host environment captureEnv recorded for this bench: the
+	// declared names and the runner-owned namespaces. Getenv serves a declared
+	// name from it inside the bubble.
+	env    map[string]string
 	Report func() string
 	Script func() *Director
 	// OnFail is called from the bubble's defer when the body failed and
@@ -274,7 +278,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		}
 		// A bench runs in a synctest bubble, always: the bubble is the requirement, not a mode.
 		cal := cpuCalStart()
-		enterBubble(o.host)
+		enterBubble(o.host, o.env)
 		defer leaveBubble()
 		synctest.Test(t, body)
 		cpuCalReport(o.BenchArm, cal)

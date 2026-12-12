@@ -60,8 +60,8 @@ func ParsePins(spec string) ([]Pin, error) {
 func Pins() ([]Pin, error) {
 	var all []Pin
 	var err error
-	if h := activeHost.Load(); h != nil {
-		all, err = h.pins, h.pinsErr
+	if b := activeBubble.Load(); b != nil {
+		all, err = b.host.pins, b.host.pinsErr
 	} else {
 		all, err = allPins()
 	}

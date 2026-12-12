@@ -923,6 +923,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		host:               host,
 		buildID:            &id,
 		inputs:             inputsTpl,
+		env:                renv.env,
 		ExpectsStall:       b.ExpectsStall,
 		// A nil schedule here is the runner's own decision that this arm is fault-free (the control, or a
 		// quiet cell), so Drive must not go behind it and read DSTFAULTS. See Options.Unfaulted.
