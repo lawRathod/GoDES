@@ -110,6 +110,96 @@ func TestRecordGoldens(t *testing.T) {
 	for _, msg := range compareRecordGoldens(set.Records, got, set.Regen) {
 		t.Error(msg)
 	}
+	if t.Failed() {
+		return
+	}
+	replayGoldenCells(t, root, dir, set.Cells)
+}
+
+// replayGoldenCells reruns each cell's nominal record and verifies its
+// fingerprint and trace digest. It is the replay promise applied to the table:
+// a golden digest can agree while the record is no longer replayable, and this
+// is what catches that. A dirty worktree cannot be replayed by design, so a
+// local run skips with the reason; CI runs from a clean checkout.
+func replayGoldenCells(t *testing.T, root, recordDir string, cells []recordGoldenCell) {
+	if os.Getenv("GODES_GOLDEN_REPLAY") == "0" {
+		t.Log("record golden replay disabled by GODES_GOLDEN_REPLAY=0")
+		return
+	}
+	if DirtyWorktree(root) {
+		t.Log("skipping record golden replay: the checkout has tracked modifications, and replay refuses a dirty tree")
+		return
+	}
+	paths, err := primaryGoldenRecords(recordDir, cells)
+	if err != nil {
+		t.Fatalf("finding the golden cells' nominal records: %v", err)
+	}
+	for _, cell := range cells {
+		path := paths[fmt.Sprintf("%s/%d/%s", cell.Bench, cell.Seed, cell.Faults)]
+		if path == "" {
+			path = paths[fmt.Sprintf("%s/%d/%s", filepath.Base(cell.Bench), cell.Seed, cell.Faults)]
+		}
+		if path == "" {
+			t.Errorf("cell %s seed=%d faults=%s wrote no quiet/armed record to replay", cell.Bench, cell.Seed, cell.Faults)
+			continue
+		}
+		cmd := exec.Command("go", "tool", "godes", "replay", path)
+		cmd.Dir = root
+		cmd.Env = os.Environ()
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Errorf("replaying %s (cell %s seed=%d faults=%s): %v\n%s", path, cell.Bench, cell.Seed, cell.Faults, err, tail(out, 8000))
+			continue
+		}
+		if !strings.Contains(string(out), "replay: PASS") {
+			t.Errorf("replaying %s printed no PASS:\n%s", path, tail(out, 8000))
+		}
+	}
+}
+
+// primaryGoldenRecords maps a cell key to its nominal record path: the quiet
+// arm for a quiet cell, the armed arm otherwise. The -again and control rows
+// are the same world by another name.
+func primaryGoldenRecords(root string, cells []recordGoldenCell) (map[string]string, error) {
+	want := map[string]bool{}
+	for _, c := range cells {
+		want[fmt.Sprintf("%s/%d/%s", c.Bench, c.Seed, c.Faults)] = true
+		want[fmt.Sprintf("%s/%d/%s", filepath.Base(c.Bench), c.Seed, c.Faults)] = true
+	}
+	out := map[string]string{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || d.Name() != "record.json" {
+			return nil
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		var meta struct {
+			Bench   string `json:"bench"`
+			Seed    int64  `json:"seed"`
+			Profile string `json:"profile"`
+			Arm     string `json:"arm"`
+		}
+		if err := json.Unmarshal(b, &meta); err != nil {
+			return fmt.Errorf("%s: %w", path, err)
+		}
+		nominal := meta.Arm == "quiet" || meta.Arm == "armed"
+		if !nominal {
+			return nil
+		}
+		for _, bench := range []string{meta.Bench, filepath.Base(meta.Bench)} {
+			key := fmt.Sprintf("%s/%d/%s", bench, meta.Seed, meta.Profile)
+			if want[key] && out[key] == "" {
+				out[key] = path
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
 // goldenRepoRoot is the checkout root, from this test file's path, so the test

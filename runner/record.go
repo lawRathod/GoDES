@@ -9,7 +9,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -43,10 +45,17 @@ type Record struct {
 	Phase         string `json:"phase,omitempty"`
 	Failure       string `json:"failure,omitempty"`
 	Commit        string `json:"commit,omitempty"`
-	Toolchain     string `json:"toolchain,omitempty"`
-	Tags          string `json:"tags,omitempty"`
-	Overlay       string `json:"overlay,omitempty"`
-	At            string `json:"at,omitempty"`
+	// Dirty says the GoDES checkout had tracked modifications when the row was
+	// written. A replay refuses a row from a dirty tree: a commit alone does
+	// not name the code that ran.
+	Dirty     bool   `json:"dirty"`
+	Toolchain string `json:"toolchain,omitempty"`
+	Tags      string `json:"tags,omitempty"`
+	Overlay   string `json:"overlay,omitempty"`
+	// XSys is the golang.org/x/sys version the tracked copy was cut from. The
+	// benches build against that copy, so it is part of the runtime a row saw.
+	XSys string `json:"xsys,omitempty"`
+	At   string `json:"at,omitempty"`
 
 	World    any    `json:"world,omitempty"`
 	Describe string `json:"describe,omitempty"`
@@ -92,6 +101,11 @@ type Record struct {
 	// Wedge is present only when the run stopped making progress: the
 	// goroutines stuck on each node and why. A healthy run omits it.
 	Wedge *Wedge `json:"wedge,omitempty"`
+	// Inputs is everything replay needs to rerun this exact arm: the command's
+	// target, the resolved fault schedule, the pins' values, the scheduler, the
+	// node declarations, and the trace digest. The build identity (commit,
+	// toolchain, overlay, x/sys) lives in the top-level fields it already had.
+	Inputs *Inputs `json:"inputs,omitempty"`
 
 	Faults Faults `json:"faults"`
 
@@ -117,6 +131,10 @@ type Record struct {
 	// written beside record.json. It is not a JSON field, so it is outside
 	// the fingerprint and a reader never sees it in the row.
 	timeline []byte
+	// traceEvents is the arm's verbatim trace prefix, written beside
+	// record.json as trace.events. It is captured in recordOf, while the
+	// seam's counters still belong to this arm, and is not serialised.
+	traceEvents []rtseam.TraceEvent
 }
 
 // Sched is the effective scheduler state for one row: the policy the run
@@ -281,6 +299,381 @@ type Bucket struct {
 	MaxQueue int64 `json:"max_queue,omitempty"`
 }
 
+// Inputs is one arm's replay description. Every field is a value the run used,
+// not a value it concluded: replay reruns the same command from this block and
+// compares the fingerprint and the trace digest.
+type Inputs struct {
+	// Kind is "bench" or "test": which GoDES subcommand reruns it.
+	Kind string `json:"kind"`
+	// Target is the bench name or directory (for a bench), or the package
+	// argument (for a test), exactly as the command was given it.
+	Target string `json:"target,omitempty"`
+	// Dir is the working directory the command was launched from. Replay runs
+	// there so relative targets and a user's local replaces mean the same.
+	Dir string `json:"dir,omitempty"`
+	// Package is the import path replay's package argument named, when it can
+	// be read from go.mod.
+	Package string `json:"package,omitempty"`
+	// PackageDir is the package's source directory as the test process saw it.
+	PackageDir string `json:"package_dir,omitempty"`
+	// Test is the Go test that called godes.Run, without its seed subtest.
+	// TestFn is the go test -run expression that selects it (or the bench's
+	// own -run selection).
+	Test   string `json:"test,omitempty"`
+	TestFn string `json:"test_fn,omitempty"`
+	// Arm names the row: quiet, armed, control and their again forms.
+	Arm     string `json:"arm"`
+	Seed    int64  `json:"seed"`
+	Profile string `json:"profile"`
+	// BudgetMs is the wall-clock budget the command gave the arm.
+	BudgetMs int64 `json:"budget_ms,omitempty"`
+	// Strict is the raw-syscall verdict's mode, which can change the checks.
+	Strict bool `json:"strict,omitempty"`
+	// Pins are the resolved world and runner knobs as name=value, files
+	// already applied. Replay passes them as DSTPIN.
+	Pins []string `json:"pins,omitempty"`
+	// Faults is the resolved schedule in declaration order, not the profile
+	// name it came from. Windows is the same schedule with anchored windows
+	// resolved to absolute milliseconds.
+	Faults  []FaultInput  `json:"faults,omitempty"`
+	Windows []WindowInput `json:"windows,omitempty"`
+	Sched   SchedInput    `json:"sched"`
+	// Nodes is the run's simulated-node table, so a replay can refuse a
+	// different declaration rather than merely a different outcome.
+	Nodes []NodeRecord `json:"nodes,omitempty"`
+	// Trace is the schedule trace's digest: the value replay compares after it
+	// reruns. Stored is how many events the sibling trace.events file keeps
+	// verbatim; Hash covers every event.
+	Trace TraceRecord `json:"trace"`
+	// TestFailed says the seed's test assertions failed. Replaying such a
+	// record must fail again; a record from a passing cell must not.
+	TestFailed bool `json:"test_failed,omitempty"`
+}
+
+// TraceRecord is the schedule trace's digest as the record states it.
+type TraceRecord struct {
+	Events uint64 `json:"events"`
+	Hash   string `json:"hash"`
+	Stored uint64 `json:"stored,omitempty"`
+}
+
+// SchedInput is the replay-relevant part of the scheduler: the policy, pct's
+// level count and the priority table. Procs and async preemption are forced by
+// the tool and are not inputs.
+type SchedInput struct {
+	Policy  string           `json:"policy"`
+	K       uint32           `json:"k,omitempty"`
+	Classes map[string]uint8 `json:"classes,omitempty"`
+}
+
+// FaultInput is one resolved fault. Durations are exact strings (for example
+// "5ms") so a sub-millisecond declaration reruns unchanged, and the field set
+// is the whole of faults.Fault: a replay that ignored one would not rerun the
+// same schedule.
+type FaultInput struct {
+	Site      string `json:"site"`
+	Kind      string `json:"kind"`
+	Key       string `json:"key,omitempty"`
+	Node      string `json:"node,omitempty"`
+	Peer      string `json:"peer,omitempty"`
+	Start     string `json:"start,omitempty"`
+	End       string `json:"end,omitempty"`
+	Anchor    string `json:"anchor,omitempty"`
+	Rate      uint64 `json:"rate,omitempty"`
+	Count     uint64 `json:"count,omitempty"`
+	Scale     uint64 `json:"scale,omitempty"`
+	Bandwidth uint64 `json:"bandwidth,omitempty"`
+	Offset    string `json:"offset,omitempty"`
+	Jitter    string `json:"jitter,omitempty"`
+	Repeat    uint64 `json:"repeat,omitempty"`
+	Draw      string `json:"draw,omitempty"`
+}
+
+// WindowInput is one window with its anchor resolved to an absolute instant.
+// An anchored window states both its declaration (FaultInput.Anchor) and where
+// that anchor landed, so a replay can prove it resolved the same way.
+type WindowInput struct {
+	Site     string `json:"site"`
+	Kind     string `json:"kind"`
+	StartMs  int64  `json:"start_ms"`
+	EndMs    int64  `json:"end_ms,omitempty"`
+	Anchored bool   `json:"anchored,omitempty"`
+	Resolved bool   `json:"resolved"`
+	Node     string `json:"node,omitempty"`
+	Peer     string `json:"peer,omitempty"`
+}
+
+// FaultInput renders one fault for the record.
+func FaultInputOf(f faults.Fault) FaultInput {
+	out := FaultInput{
+		Site: string(f.Site), Kind: string(f.Kind), Key: f.Key, Node: f.Node, Peer: f.Peer,
+		Start: durString(f.Start), End: durString(f.End), Anchor: f.Anchor,
+		Rate: f.Rate, Count: f.Count, Scale: f.Scale, Bandwidth: f.Bandwidth,
+		Offset: durString(f.Offset), Jitter: durString(f.Jitter), Repeat: f.Repeat,
+		Draw: f.Draw.String(),
+	}
+	if f.Draw == faults.DrawEvent {
+		out.Draw = ""
+	}
+	return out
+}
+
+// Fault turns a record row back into the declaration it was rendered from.
+func (f FaultInput) Fault() (faults.Fault, error) {
+	start, err := parseDur(f.Start)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: start: %w", f.Kind, f.Site, err)
+	}
+	end, err := parseDur(f.End)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: end: %w", f.Kind, f.Site, err)
+	}
+	offset, err := parseDur(f.Offset)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: offset: %w", f.Kind, f.Site, err)
+	}
+	jitter, err := parseDur(f.Jitter)
+	if err != nil {
+		return faults.Fault{}, fmt.Errorf("fault %s at %s: jitter: %w", f.Kind, f.Site, err)
+	}
+	out := faults.Fault{
+		Site: faults.Site(f.Site), Kind: faults.Kind(f.Kind), Key: f.Key, Node: f.Node, Peer: f.Peer,
+		Start: start, End: end, Anchor: f.Anchor, Rate: f.Rate, Count: f.Count, Scale: f.Scale,
+		Bandwidth: f.Bandwidth, Offset: offset, Jitter: jitter, Repeat: f.Repeat,
+	}
+	switch f.Draw {
+	case "", "DrawEvent":
+		out.Draw = faults.DrawEvent
+	case "DrawQuantum":
+		out.Draw = faults.DrawQuantum
+	default:
+		return out, fmt.Errorf("fault %s at %s: draw %q is not DrawEvent or DrawQuantum", f.Kind, f.Site, f.Draw)
+	}
+	return out, nil
+}
+
+// durString renders a duration exactly, and the zero value as absent.
+func durString(d time.Duration) string {
+	if d == 0 {
+		return ""
+	}
+	return d.String()
+}
+
+// parseDur reads a duration the record rendered.
+func parseDur(s string) (time.Duration, error) {
+	if s == "" {
+		return 0, nil
+	}
+	return time.ParseDuration(s)
+}
+
+// WindowsOf renders a schedule's resolved windows for the record.
+func WindowsOf(s *faults.Schedule) []WindowInput {
+	windows := s.ResolvedWindows()
+	if len(windows) == 0 {
+		return nil
+	}
+	out := make([]WindowInput, len(windows))
+	for i, w := range windows {
+		out[i] = WindowInput{
+			Site: string(w.Site), Kind: string(w.Kind), StartMs: w.StartMs, EndMs: w.EndMs,
+			Anchored: w.Anchored, Resolved: w.Resolved, Node: w.Node, Peer: w.Peer,
+		}
+	}
+	return out
+}
+
+// runEnv is the command's replay description as the host named it. It is read
+// before the bubble because a node's environment is the node's whole
+// environment: the host's GODES_RUN_* and pin names are not visible inside.
+type runEnv struct {
+	target   string
+	dir      string
+	testFn   string
+	strict   bool
+	pins     []string
+	pinNames []string
+}
+
+// captureRunEnv reads the run description before the bubble starts.
+func captureRunEnv() runEnv {
+	e := runEnv{
+		target: os.Getenv("GODES_RUN_TARGET"),
+		dir:    os.Getenv("GODES_RUN_DIR"),
+		testFn: os.Getenv("GODES_RUN_TEST_FN"),
+		strict: os.Getenv("DSTSTRICT") != "",
+	}
+	if pins, err := allPins(); err == nil {
+		for _, p := range pins {
+			e.pins = append(e.pins, p.Name+"="+p.Value)
+		}
+	}
+	e.pinNames = PinNames()
+	return e
+}
+
+// inputsOf is one arm's replay description. nodes is the row's own node table,
+// read after the arm so it names the identities the arm really declared.
+func inputsOf[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, nodes []NodeRecord, env runEnv) *Inputs {
+	in := &Inputs{
+		Kind:     "bench",
+		Target:   env.target,
+		Dir:      env.dir,
+		Arm:      arm,
+		Seed:     seed,
+		Profile:  profile,
+		BudgetMs: budgetOf(b).Milliseconds(),
+		Strict:   env.strict,
+		Nodes:    nodes,
+	}
+	if cwd, err := os.Getwd(); err == nil {
+		in.PackageDir = cwd
+		in.Package = packageImportPath(cwd)
+	}
+	if in.Dir == "" {
+		in.Dir = in.PackageDir
+	}
+	if b.TestName != "" {
+		in.Kind = "test"
+		in.Test = strings.TrimSuffix(b.TestName, seedSubtest(b.TestName))
+		in.Test = strings.TrimSuffix(in.Test, "/")
+		in.TestFn = anchoredTestPattern(in.Test)
+		if in.Target == "" {
+			in.Target = in.Package
+			if in.Target == "" {
+				in.Target = "."
+			}
+		}
+	} else if env.testFn != "" {
+		in.TestFn = env.testFn
+	} else {
+		in.TestFn = "^TestBench$"
+	}
+	if in.Target == "" {
+		in.Target = b.Name
+	}
+	in.Pins = env.pins
+	if sched != nil {
+		for _, f := range sched.Faults() {
+			in.Faults = append(in.Faults, FaultInputOf(f))
+		}
+		in.Windows = WindowsOf(sched)
+	}
+	in.Sched = SchedInput{Policy: "fifo"}
+	if sc := schedBlock(); sc != nil {
+		in.Sched = SchedInput{Policy: sc.Policy, K: sc.K, Classes: sc.Classes}
+	}
+	return in
+}
+
+// seedSubtest is the trailing "/seed=N" component godes.Run adds, or "".
+func seedSubtest(name string) string {
+	i := strings.LastIndex(name, "/seed=")
+	if i < 0 {
+		return ""
+	}
+	return name[i:]
+}
+
+// anchoredTestPattern turns a test name into the anchored go test -run pattern
+// that selects it and its enclosing subtests.
+func anchoredTestPattern(name string) string {
+	if name == "" {
+		return ""
+	}
+	parts := strings.Split(name, "/")
+	for i, p := range parts {
+		parts[i] = "^" + regexp.QuoteMeta(p) + "$"
+	}
+	return strings.Join(parts, "/")
+}
+
+// packageImportPath reads the nearest go.mod's module path and joins the
+// package's directory to it. It is a file read, not a go list, so a record's
+// writer does not spawn a process after the bubble.
+func packageImportPath(dir string) string {
+	rel := ""
+	for {
+		b, err := os.ReadFile(filepath.Join(dir, "go.mod"))
+		if err == nil {
+			module := ""
+			for _, line := range strings.Split(string(b), "\n") {
+				line = strings.TrimSpace(line)
+				if strings.HasPrefix(line, "module ") {
+					module = strings.TrimSpace(strings.TrimPrefix(line, "module "))
+					break
+				}
+			}
+			if module == "" {
+				return ""
+			}
+			if rel == "" {
+				return module
+			}
+			return module + "/" + filepath.ToSlash(rel)
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return ""
+		}
+		base := filepath.Base(dir)
+		if rel == "" {
+			rel = base
+		} else {
+			rel = filepath.Join(base, rel)
+		}
+		dir = parent
+	}
+}
+
+// abortRecord is the row a user assertion failure leaves. synctest.Test ends
+// the test outside the bubble when the body failed, so the normal record path
+// never runs; this row still carries the inputs and the trace, which is what a
+// replay compares. Its fingerprint covers the empty check set both runs see.
+func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, runDir, tags, overlay string,
+	dirty bool, env runEnv, tr TraceRecord, evs []rtseam.TraceEvent) Record {
+	r := Record{
+		Bench:         b.Name,
+		SchemaVersion: 1,
+		Exp:           expOf(b, profile),
+		Seed:          seed,
+		Arm:           arm,
+		Profile:       profile,
+		Outcome:       "test-failed",
+		Failure:       "the run's test assertions failed",
+		RunDir:        runDir,
+		Nodes:         nodeRecords(),
+		Sched:         schedBlock(),
+		Pinned:        PinNames(),
+		buildID: &identity{
+			toolchain: runtime.Version(),
+			commit:    headCommitFiles(),
+			dirty:     dirty,
+			tags:      tags,
+			overlay:   hashFile(overlay),
+			xsys:      xsysVersionOf(recordRootDir()),
+		},
+	}
+	r.Inputs = inputsOf(b, seed, arm, profile, sched, r.Nodes, env)
+	if r.Inputs != nil {
+		r.Inputs.Trace, r.traceEvents = tr, evs
+		if r.Inputs.Trace.Hash == "" {
+			r.Inputs.Trace, r.traceEvents = traceSnapshot()
+		}
+		r.Inputs.TestFailed = b.TestName != ""
+	}
+	r.Fingerprint = fingerprintOf(r)
+	return r
+}
+
+// traceSnapshot is the current arm's trace digest and its verbatim prefix.
+func traceSnapshot() (TraceRecord, []rtseam.TraceEvent) {
+	events, hash := rtseam.SeamTraceStats()
+	evs := rtseam.SeamTraceEvents()
+	return TraceRecord{Events: events, Hash: strconv.FormatUint(hash, 10), Stored: uint64(len(evs))}, evs
+}
+
 // --- the sink ---------------------------------------------------------------------------------------
 
 // recordRoot is the sink. DST_RECORD=<dir> is the ROOT of a run-per-directory layout; unset writes
@@ -332,9 +725,11 @@ func newRunDir(root, bench, exp string, seed int64, at time.Time) (string, error
 
 type identity struct {
 	commit    string
+	dirty     bool
 	toolchain string
 	tags      string
 	overlay   string
+	xsys      string
 }
 
 var (
@@ -342,22 +737,112 @@ var (
 	identityValue identity
 )
 
+// recordRootDir is the GoDES checkout whose commit and x/sys copy a row names.
+// The tools set GODES_RUN_GODES_ROOT for a run in another module; a run inside
+// the checkout falls back to its working tree.
+func recordRootDir() string {
+	for _, name := range []string{"GODES_RUN_GODES_ROOT", "GODES_ROOT"} {
+		if dir := os.Getenv(name); dir != "" {
+			return dir
+		}
+	}
+	return ""
+}
+
 func identityOf() identity {
 	identityOnce.Do(func() {
+		root := recordRootDir()
 		identityValue = identity{
 			toolchain: runtime.Version(),
 			tags:      os.Getenv("DST_RECORD_TAGS"),
-			commit:    headCommit(),
+			commit:    headCommit(root),
+			dirty:     dirtyFromEnvOrGit(root),
 			overlay:   hashFile(os.Getenv("DST_RECORD_OVERLAY")),
+			xsys:      xsysVersionOf(root),
 		}
 	})
 	return identityValue
 }
 
+// dirtyFromEnv is the dirty flag the tools resolved before the run, so a
+// failure row written inside the bubble does not have to run git there. When
+// no tool set it, a normal row asks git itself in dirtyWorktree.
+func dirtyFromEnvOrGit(root string) bool {
+	switch os.Getenv("GODES_RUN_DIRTY") {
+	case "1", "true":
+		return true
+	case "0", "false":
+		return false
+	}
+	return dirtyWorktree(root)
+}
+
+// dirtyWorktree reports whether root's tracked files differ from HEAD. It is
+// the flag replay refuses on: a commit alone does not name uncommitted code.
+// Untracked files are ignored because a run writes its records under ignored
+// output directories, and their presence is not a source change.
+func dirtyWorktree(root string) bool {
+	if root == "" {
+		var err error
+		if root, err = os.Getwd(); err != nil {
+			return false
+		}
+	}
+	cmd := exec.Command("git", "-C", root, "status", "--porcelain", "--untracked-files=no")
+	cmd.Env = append(os.Environ(), "GIT_OPTIONAL_LOCKS=0")
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	return len(strings.TrimSpace(string(out))) > 0
+}
+
+// xsysVersionOf reads the tracked x/sys copy's provenance. The version is part
+// of the patched runtime a bench builds against, so a record states it.
+func xsysVersionOf(root string) string {
+	if root == "" {
+		var err error
+		if root, err = os.Getwd(); err != nil {
+			return ""
+		}
+	}
+	b, err := os.ReadFile(filepath.Join(root, "third_party", "x-sys", "PROVENANCE.json"))
+	if err != nil {
+		return ""
+	}
+	var p struct {
+		Version string `json:"version"`
+	}
+	if err := json.Unmarshal(b, &p); err != nil {
+		return ""
+	}
+	return p.Version
+}
+
+// HeadCommit is the commit of the checkout at root, in the same short form a
+// record states. Replay uses it so its identity check names exactly what a row
+// carries.
+func HeadCommit(root string) string { return headCommit(root) }
+
+// XSysVersion is the tracked x/sys copy's version for a GoDES checkout. Replay
+// compares it with the row's value.
+func XSysVersion(root string) string { return xsysVersionOf(root) }
+
+// DirtyWorktree reports whether root's tracked files differ from HEAD.
+func DirtyWorktree(root string) bool { return dirtyWorktree(root) }
+
+// OverlayDigest is the same digest a record stores for an overlay file.
+func OverlayDigest(path string) string { return hashFile(path) }
+
 // headCommit is the GoDES commit this binary was built from, or empty when git
-// cannot answer.
-func headCommit() string {
-	out, err := exec.Command("git", "rev-parse", "--short", "HEAD").Output()
+// cannot answer. root is the checkout named by the tools; empty means the
+// current directory.
+func headCommit(root string) string {
+	args := []string{"rev-parse", "--short", "HEAD"}
+	if root != "" {
+		args = append([]string{"-C", root}, args...)
+	}
+	out, err := exec.Command("git", args...).Output()
 	if err != nil {
 		return ""
 	}
@@ -371,6 +856,9 @@ func headCommitFiles() string {
 	dir, err := os.Getwd()
 	if err != nil {
 		return ""
+	}
+	if root := recordRootDir(); root != "" {
+		dir = root
 	}
 	for {
 		git := filepath.Join(dir, ".git")
@@ -492,6 +980,7 @@ func (r *Record) stamp() {
 		id = *r.buildID
 	}
 	r.Commit, r.Toolchain, r.Tags, r.Overlay = id.commit, id.toolchain, id.tags, id.overlay
+	r.Dirty, r.XSys = id.dirty, id.xsys
 	if r.At == "" {
 		r.At = time.Now().UTC().Format(time.RFC3339)
 	}
@@ -509,12 +998,6 @@ func emitRow(r Record) error {
 	if root == "" && r.RunDir == "" {
 		return nil
 	}
-	r.stamp()
-	b, err := json.MarshalIndent(r, "", "  ")
-	if err != nil {
-		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
-	}
-	b = append(b, '\n')
 	dir := r.RunDir
 	if dir == "" {
 		at := time.Now()
@@ -527,10 +1010,38 @@ func emitRow(r Record) error {
 		if exp == "" {
 			exp = r.Profile
 		}
+		var err error
 		if dir, err = newRunDir(root, r.Bench, exp, r.Seed, at); err != nil {
 			return err
 		}
 	}
+	return writeRecordFile(dir, r)
+}
+
+// WriteRecord writes one record and its trace beside it in dir, and returns
+// the record's path. godes.Run uses it to keep a failing seed's record in a
+// fresh directory: its replay command names that file.
+func WriteRecord(dir string, r Record) (string, error) {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return "", fmt.Errorf("runner: creating %s: %w", dir, err)
+	}
+	if err := writeRecordFile(dir, r); err != nil {
+		return "", err
+	}
+	return filepath.Join(dir, "record.json"), nil
+}
+
+// writeRecordFile is the one writer for record.json and its trace.events
+// sibling. The trace is written from the arm's captured prefix, never from the
+// process's current counters, so a later arm cannot replace an earlier row's
+// events.
+func writeRecordFile(dir string, r Record) error {
+	r.stamp()
+	b, err := json.MarshalIndent(r, "", "  ")
+	if err != nil {
+		return fmt.Errorf("runner: encoding the record for %s@%d: %w", r.Bench, r.Seed, err)
+	}
+	b = append(b, '\n')
 	path := filepath.Join(dir, "record.json")
 	if err := os.WriteFile(path, b, 0o644); err != nil {
 		return fmt.Errorf("runner: writing %s: %w", path, err)
@@ -540,6 +1051,36 @@ func emitRow(r Record) error {
 		if err := os.WriteFile(tpath, r.timeline, 0o644); err != nil {
 			return fmt.Errorf("runner: writing %s: %w", tpath, err)
 		}
+	}
+	tr := TraceRecord{}
+	if r.Inputs != nil {
+		tr = r.Inputs.Trace
+	}
+	if len(r.traceEvents) > 0 || tr.Events > 0 {
+		if err := writeTraceEvents(filepath.Join(dir, "trace.events"), r.traceEvents, tr); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeTraceEvents writes the verbatim event prefix and a header naming the
+// digest it is a prefix of. A replay compares these lines to name the first
+// divergent event; the digest alone can only say that one exists.
+func writeTraceEvents(path string, events []rtseam.TraceEvent, tr TraceRecord) error {
+	f, err := os.Create(path)
+	if err != nil {
+		return fmt.Errorf("runner: writing %s: %w", path, err)
+	}
+	fmt.Fprintf(f, "# events=%d hash=%s stored=%d\n", tr.Events, tr.Hash, len(events))
+	for i, e := range events {
+		if _, err := fmt.Fprintf(f, "EV %d kind=%d actor=%d goid=%d parent=%d\n", i, e.Kind, e.Actor, e.Goid, e.Parent); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("runner: writing %s: %w", path, err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		return fmt.Errorf("runner: writing %s: %w", path, err)
 	}
 	return nil
 }
@@ -578,8 +1119,10 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		buildID: &identity{
 			toolchain: runtime.Version(),
 			commit:    headCommitFiles(),
+			dirty:     os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true",
 			tags:      o.RecordTags,
 			overlay:   hashFile(o.RecordOverlay),
+			xsys:      xsysVersionOf(recordRootDir()),
 		},
 	}
 	verdictsInto(&row, verdicts)

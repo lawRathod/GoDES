@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults, network and the cpu ledger. The only exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir (host path), and commit, toolchain, tags, overlay (build identity). Regenerate on purpose with `make goldens` and review the diff.",
+  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults, network, the cpu ledger and the replay inputs. Every row now gains dirty, xsys and an inputs block (resolved faults and windows, pin values, scheduler, nodes, command/package and trace digest); stripping inputs, dirty and xsys from the regenerated rows reproduces every old digest exactly. The exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir, inputs.dir and inputs.package_dir (host paths), commit, toolchain, tags, overlay and dirty (build identity) and inputs.trace (a PC-dependent digest replay checks, not a behaviour golden). Regenerate on purpose with `make goldens` and review the diff; the table's test also replays each cell's nominal record.",
   "regen": "make goldens",
   "cells": [
     {
@@ -53,25 +53,25 @@
     }
   ],
   "records": {
-    "etcd/1/partition/armed": "d9902ac4ccafd934",
-    "etcd/1/partition/control": "d4ab9f9a89b47291",
-    "etcd/1/partition/control-again": "4ca20851a8e31851",
-    "etcd/1/quiet/quiet": "b7f1a22b48a76691",
-    "etcd/1/quiet/quiet-again": "44056309edf141d5",
-    "etcd/2/partition/armed": "bb6fbe9916b0044e",
-    "etcd/2/partition/control": "e9c4f69993307efd",
-    "etcd/2/partition/control-again": "c2fb4fefb23f1509",
-    "etcd/2/quiet/quiet": "53cf37f69354f973",
-    "etcd/2/quiet/quiet-again": "f49b8ffb98358cd1",
-    "workerpool/1/adversarial/armed": "8bcbac76e9a98086",
-    "workerpool/1/adversarial/control": "11601aacfa1698d7",
-    "workerpool/1/adversarial/control-again": "715ec5a45bd899b8",
-    "workerpool/1/quiet/quiet": "ffb96d0aa2be77ff",
-    "workerpool/1/quiet/quiet-again": "37acded6622529c8",
-    "workerpool/2/adversarial/armed": "3e4e1021b0e644ec",
-    "workerpool/2/adversarial/control": "b0a0a6dcac16ae5f",
-    "workerpool/2/adversarial/control-again": "747c93a4cf43f3c6",
-    "workerpool/2/quiet/quiet": "02c5e58f4b608df9",
-    "workerpool/2/quiet/quiet-again": "4e789c6f1b20af30"
+    "etcd/1/partition/armed": "e952d7dd8eb6121b",
+    "etcd/1/partition/control": "053eecd60f2e32e1",
+    "etcd/1/partition/control-again": "69a7d7bc54d57857",
+    "etcd/1/quiet/quiet": "4e65ac04d863c601",
+    "etcd/1/quiet/quiet-again": "dd066ef5ed16cc47",
+    "etcd/2/partition/armed": "fd29cc6b9d389e8c",
+    "etcd/2/partition/control": "1e547a78928e40a4",
+    "etcd/2/partition/control-again": "89fbab84705f9523",
+    "etcd/2/quiet/quiet": "778937b3a42b60f0",
+    "etcd/2/quiet/quiet-again": "42c1c9ab4e38a4e5",
+    "workerpool/1/adversarial/armed": "517311ca858a2dbe",
+    "workerpool/1/adversarial/control": "baf2427867efe4ce",
+    "workerpool/1/adversarial/control-again": "fb4bec6feead38c7",
+    "workerpool/1/quiet/quiet": "ac35343ad0b17272",
+    "workerpool/1/quiet/quiet-again": "880f968e2c8dfd6c",
+    "workerpool/2/adversarial/armed": "6fcaa86b29fe455c",
+    "workerpool/2/adversarial/control": "ca9884e829dfef81",
+    "workerpool/2/adversarial/control-again": "7bc048dbeb594f88",
+    "workerpool/2/quiet/quiet": "d925838581b7eac2",
+    "workerpool/2/quiet/quiet-again": "0a1fe4029087b6c5"
   }
 }

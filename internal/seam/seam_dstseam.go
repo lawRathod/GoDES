@@ -180,9 +180,6 @@ func dstGateMask() uint64
 //go:linkname dstSeedValue runtime.dstSeedValue
 func dstSeedValue() uint64
 
-//go:linkname dstReplayOverflow runtime.dstReplayOverflow
-func dstReplayOverflow() uint64
-
 //go:linkname dstSwitchDelayK runtime.dstSwitchDelayK
 func dstSwitchDelayK() uint32
 
@@ -251,8 +248,6 @@ func dstEscOverflow() uint64
 func seamGateMask() uint64 { return dstGateMask() }
 
 func seamSeedValue() uint64 { return dstSeedValue() }
-
-func seamReplayOverflow() uint64 { return dstReplayOverflow() }
 
 func seamSwitchDelayK() uint32 { return dstSwitchDelayK() }
 

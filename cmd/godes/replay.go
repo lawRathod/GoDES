@@ -1,0 +1,575 @@
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"runtime"
+	"sort"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/lawRathod/GoDES/runner"
+)
+
+const replayUsage = `godes replay <record.json>
+
+Rerun the exact world one record describes and verify it reproduced.
+
+The record holds every input a rerun needs: the seed, the resolved fault
+schedule, the pins' values, the scheduler policy, the node declarations, the
+test or bench and its package, plus the build identity (toolchain, overlay
+digest, x/sys version, commit and dirty flag) and the trace digest. Replay
+rebuilds the command from those inputs, runs it in a fresh process, and
+compares the fingerprint and the SEAMTRACE hash.
+
+A record from a different toolchain, overlay, x/sys version or commit is
+refused instead of rerun. A record from a dirty worktree is refused too: a
+commit alone does not name the code that ran.
+
+On a mismatch replay names the first divergent trace event -- its index, kind,
+goroutine and site -- from the record's trace.events beside record.json. A
+spawn's or ready's site is the parent or waker goroutine; a park's site is the
+caller PC.
+`
+
+// replayRecord is the part of record.json replay reads. It is deliberately a
+// separate type: the writer's full Record carries evidence a replay does not
+// need, and an older row without Inputs must be refused as "predates replay"
+// rather than half-read.
+type replayRecord struct {
+	Schema       int            `json:"schema_version"`
+	Bench        string         `json:"bench"`
+	Seed         int64          `json:"seed"`
+	Arm          string         `json:"arm"`
+	Profile      string         `json:"profile"`
+	Outcome      string         `json:"outcome"`
+	Commit       string         `json:"commit"`
+	Dirty        bool           `json:"dirty"`
+	Toolchain    string         `json:"toolchain"`
+	Tags         string         `json:"tags"`
+	Overlay      string         `json:"overlay"`
+	XSys         string         `json:"xsys"`
+	Fingerprint  string         `json:"fingerprint"`
+	FingerprintC string         `json:"fingerprint_control"`
+	Inputs       *runner.Inputs `json:"inputs"`
+}
+
+// replayCommand implements `godes replay`.
+func replayCommand(args []string) error { return runReplay(args, os.Stdout, os.Stderr) }
+
+func runReplay(args []string, stdout, stderr io.Writer) error {
+	if len(args) == 1 && (args[0] == "-h" || args[0] == "--help") {
+		fmt.Fprint(stdout, replayUsage)
+		return nil
+	}
+	if len(args) != 1 {
+		return &exitErr{code: 2, err: errors.New("replay: want exactly one record.json")}
+	}
+	path := args[0]
+	rec, err := loadReplayRecord(path)
+	if err != nil {
+		return &exitErr{code: 2, err: err}
+	}
+	if rec.Inputs == nil {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s predates replay inputs (no inputs block); a record must state the seed, the resolved schedule, the pins, the scheduler, the node declarations and the trace digest", path)}
+	}
+	in := rec.Inputs
+	if in.Kind != "bench" && in.Kind != "test" {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states inputs.kind=%q; want bench or test", path, in.Kind)}
+	}
+	if in.Kind == "test" && (in.Test == "" || in.TestFn == "") {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s is a test row but states no test or -run selector", path)}
+	}
+	if in.Arm == "" {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states no arm", path)}
+	}
+	if in.Trace.Hash == "" {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states no trace digest; it cannot be verified", path)}
+	}
+	if in.Dir == "" {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states no working directory", path)}
+	}
+	if fi, err := os.Stat(in.Dir); err != nil || !fi.IsDir() {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: the record's working directory %s does not exist", in.Dir)}
+	}
+
+	root, err := replayRoot(in.Dir)
+	if err != nil {
+		return &exitErr{code: 1, err: err}
+	}
+	if err := checkReplayIdentity(rec, root); err != nil {
+		return &exitErr{code: 1, err: err}
+	}
+
+	end, endPath, err := replayRerun(rec, path, stdout, stderr)
+	if err != nil {
+		return err
+	}
+	return compareReplay(rec, path, end, endPath, stdout)
+}
+
+// loadReplayRecord decodes one record and rejects trailing data, so a file
+// with two rows is not silently replayed as its first.
+func loadReplayRecord(path string) (replayRecord, error) {
+	var rec replayRecord
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return rec, fmt.Errorf("replay: %w", err)
+	}
+	dec := json.NewDecoder(bytes.NewReader(b))
+	if err := dec.Decode(&rec); err != nil {
+		return rec, fmt.Errorf("replay: %s: %w", path, err)
+	}
+	if _, err := dec.Token(); err != io.EOF {
+		return rec, fmt.Errorf("replay: %s has trailing data after its record", path)
+	}
+	return rec, nil
+}
+
+// replayRoot finds the GoDES checkout this invocation runs from. The record's
+// own directory is not used: the refusal must compare the record with the
+// checkout that will actually rerun it.
+func replayRoot(recordDir string) (string, error) {
+	if dir := os.Getenv("GODES_ROOT"); dir != "" {
+		if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+			return "", fmt.Errorf("replay: GODES_ROOT=%s is not a directory", dir)
+		}
+		return dir, nil
+	}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return "", err
+	}
+	// The invocation's own checkout wins over the record's directory: the
+	// refusal must compare the record with the code that will rerun it.
+	if root, err := testRootFor(cwd); err == nil {
+		return root, nil
+	}
+	if root, err := testRootFor(recordDir); err == nil {
+		return root, nil
+	}
+	return "", fmt.Errorf("replay: cannot find the GoDES checkout for %s; run from inside it, use a local replace, or set GODES_ROOT", recordDir)
+}
+
+// checkReplayIdentity refuses a record the current checkout cannot reproduce,
+// naming every value that differs. The order is the one a reader repairs:
+// toolchain, overlay, x/sys, commit, dirty tree.
+func checkReplayIdentity(rec replayRecord, root string) error {
+	var diffs []string
+	if rec.Toolchain == "" {
+		diffs = append(diffs, "toolchain: the record states none")
+	} else if cur := currentToolchain(); cur != rec.Toolchain {
+		diffs = append(diffs, fmt.Sprintf("toolchain: record %s, current %s", rec.Toolchain, cur))
+	}
+	if rec.Tags == "" {
+		diffs = append(diffs, "tags: the record states no build tags")
+	}
+	overlay, err := overlayFor(root, rec.Tags)
+	if err != nil {
+		diffs = append(diffs, fmt.Sprintf("overlay: %v", err))
+	} else if rec.Overlay == "" || rec.Overlay == "none" {
+		diffs = append(diffs, "overlay: the record states no overlay digest")
+	} else if cur := runner.OverlayDigest(overlay); cur != rec.Overlay {
+		diffs = append(diffs, fmt.Sprintf("overlay: record %s, current %s (%s)", rec.Overlay, cur, overlay))
+	}
+	if rec.XSys == "" {
+		diffs = append(diffs, "x/sys: the record states no version")
+	} else if cur := runner.XSysVersion(root); cur != rec.XSys {
+		diffs = append(diffs, fmt.Sprintf("x/sys: record %s, current %s", rec.XSys, cur))
+	}
+	curCommit := runner.HeadCommit(root)
+	if rec.Commit == "" {
+		diffs = append(diffs, "commit: the record states none")
+	} else if curCommit == "" {
+		diffs = append(diffs, fmt.Sprintf("commit: cannot resolve %s's HEAD", root))
+	} else if curCommit != rec.Commit {
+		diffs = append(diffs, fmt.Sprintf("commit: record %s, current %s", rec.Commit, curCommit))
+	}
+	if rec.Dirty {
+		diffs = append(diffs, "dirty: the record was written from a dirty worktree; a commit alone does not name the code that ran")
+	} else if runner.DirtyWorktree(root) {
+		diffs = append(diffs, fmt.Sprintf("dirty: the current checkout has tracked modifications; the record was taken from clean commit %s", rec.Commit))
+	}
+	if len(diffs) == 0 {
+		return nil
+	}
+	return fmt.Errorf("replay: the record cannot be reproduced from this checkout:\n  - %s", strings.Join(diffs, "\n  - "))
+}
+
+// currentToolchain is the toolchain the rerun's go command will use, not
+// necessarily the one this binary was built with.
+func currentToolchain() string {
+	cmd := exec.Command("go", "env", "GOVERSION")
+	cmd.Env = withEnv(os.Environ(), map[string]string{"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local")})
+	out, err := cmd.Output()
+	if err != nil {
+		return runtime.Version()
+	}
+	if v := strings.TrimSpace(string(out)); v != "" {
+		return v
+	}
+	return runtime.Version()
+}
+
+// replayRerun builds and runs the recorded command, then finds the record the
+// rerun wrote for the same arm.
+func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (replayRecord, string, error) {
+	in := rec.Inputs
+	dir, err := os.MkdirTemp("", "godes-replay-run-")
+	if err != nil {
+		return replayRecord{}, "", err
+	}
+	args := rerunArgs(rec, dir)
+	budget := time.Duration(in.BudgetMs) * time.Millisecond
+	if budget <= 0 {
+		budget = 5 * time.Minute
+	}
+	timeout := budget + 10*time.Minute
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd.Dir = in.Dir
+	cmd.Env = replayEnv(rec)
+	var out bytes.Buffer
+	cmd.Stdout = io.MultiWriter(stdout, &out)
+	cmd.Stderr = io.MultiWriter(stderr, &out)
+	fmt.Fprintf(stdout, "replay: rerunning %s (arm=%s seed=%d profile=%s) from %s\n", in.Kind, in.Arm, in.Seed, in.Profile, in.Dir)
+	runErr := cmd.Run()
+	if ctx.Err() == context.DeadlineExceeded {
+		return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun did not finish within %s", timeout)}
+	}
+	end, endPath, findErr := findRerunRecord(dir, rec)
+	if findErr == nil {
+		fmt.Fprintf(stdout, "replay: rerun record: %s\n", endPath)
+	}
+	if findErr != nil {
+		if runErr != nil {
+			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun produced no record for arm %s (exit: %v):\n%s", rec.Arm, runErr, tailLines(out.String(), 12))}
+		}
+		return replayRecord{}, "", &exitErr{code: 1, err: findErr}
+	}
+	if in.Kind == "test" {
+		if in.TestFailed && runErr == nil {
+			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: %s is a failed seed's record, but the rerun passed", path)}
+		}
+		if !in.TestFailed && runErr != nil {
+			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun failed with %v, but the record is from a passing seed:\n%s", runErr, tailLines(out.String(), 12))}
+		}
+	}
+	return end, endPath, nil
+}
+
+// rerunArgs rebuilds the command the record describes. The target and the
+// working directory come from the record; the selectors are the recorded ones,
+// not whatever the shell has set now.
+func rerunArgs(rec replayRecord, recordDir string) []string {
+	in := rec.Inputs
+	args := []string{"tool", "godes", in.Kind}
+	target := in.Target
+	if target == "" {
+		target = "."
+	}
+	args = append(args, target,
+		"-seed", strconv.FormatInt(in.Seed, 10),
+		"-faults", profileOr(in.Profile, "quiet"),
+		"-sched", schedFlag(in.Sched),
+		"-record", recordDir,
+	)
+	if in.BudgetMs > 0 {
+		args = append(args, "-budget", durationFlag(in.BudgetMs))
+	}
+	if in.TestFn != "" {
+		args = append(args, "-run", in.TestFn)
+	}
+	// A test's build tags are part of the code that ran. A bench's tags come
+	// from its registered build, and `godes bench` has no -tags flag.
+	if in.Kind == "test" && rec.Tags != "" && rec.Tags != "stock" {
+		args = append(args, "-tags", rec.Tags)
+	}
+	return append(args, "--", "-timeout", rerunTestTimeout(in.BudgetMs))
+}
+
+// schedFlag is the CLI spelling of the recorded scheduler.
+func schedFlag(s runner.SchedInput) string {
+	if s.Policy == "" || s.Policy == "fifo" {
+		return "fifo"
+	}
+	if s.K == 0 {
+		return s.Policy
+	}
+	return fmt.Sprintf("%s:%d", s.Policy, s.K)
+}
+
+// durationFlag is the recorded budget as a Go duration.
+func durationFlag(ms int64) string {
+	return (time.Duration(ms) * time.Millisecond).String()
+}
+
+func rerunTestTimeout(ms int64) string {
+	d := time.Duration(ms) * time.Millisecond
+	if d <= 0 {
+		d = 5 * time.Minute
+	}
+	return (d + 2*time.Minute).String()
+}
+
+// replayEnv is a clean environment plus the record's inputs. Selectors that
+// would let the shell change the rerun are dropped, so the record is the only
+// source of the world.
+func replayEnv(rec replayRecord) []string {
+	in := rec.Inputs
+	drop := map[string]bool{}
+	for _, name := range []string{
+		"DSTSEED", "DSTFAULTS", "DSTSCHED", "DSTBUDGET", "DSTDOSE", "DSTANCHOR", "DSTRATE",
+		"DSTWINDOW", "DSTPIN", "DSTPINFILE", "DSTSTRICT", "DSTFAULTS_RESOLVED", "DST_RECORD",
+		"DST_RECORD_TAGS", "DST_RECORD_OVERLAY", "GODES_SEED_CHILD", "GODES_RUN_TARGET",
+		"GODES_RUN_DIR", "GODES_RUN_TEST_FN", "GODES_RUN_GODES_ROOT", "GODES_RUN_DIRTY",
+	} {
+		drop[name] = true
+	}
+	out := make([]string, 0, len(os.Environ())+8)
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if drop[name] {
+			continue
+		}
+		out = append(out, kv)
+	}
+	out = append(out,
+		"GOTOOLCHAIN="+firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
+		"GOWORK=off",
+		"GOMAXPROCS=1",
+		"GODEBUG="+appendDebug(os.Getenv("GODEBUG"), "asyncpreemptoff=1"),
+	)
+	if in.Strict {
+		out = append(out, "DSTSTRICT=1")
+	}
+	if len(in.Pins) > 0 {
+		out = append(out, "DSTPIN="+strings.Join(in.Pins, ","))
+	}
+	if in.Arm == "armed" && len(in.Faults) > 0 {
+		if raw, err := json.Marshal(in.Faults); err == nil {
+			out = append(out, "DSTFAULTS_RESOLVED="+string(raw))
+		}
+	}
+	return out
+}
+
+// findRerunRecord returns the rerun's row for the same arm. A cell can write
+// several rows (armed, control, again); the arm in the record selects one.
+func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error) {
+	var paths []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if d.IsDir() || d.Name() != "record.json" {
+			return nil
+		}
+		paths = append(paths, path)
+		return nil
+	})
+	if err != nil {
+		return replayRecord{}, "", fmt.Errorf("replay: reading the rerun's records: %w", err)
+	}
+	sort.Strings(paths)
+	var (
+		matches      []replayRecord
+		matchedPaths []string
+	)
+	for _, path := range paths {
+		var meta struct {
+			Bench   string `json:"bench"`
+			Seed    int64  `json:"seed"`
+			Arm     string `json:"arm"`
+			Profile string `json:"profile"`
+		}
+		b, err := os.ReadFile(path)
+		if err != nil {
+			return replayRecord{}, "", err
+		}
+		if err := json.Unmarshal(b, &meta); err != nil {
+			return replayRecord{}, "", fmt.Errorf("replay: %s: %w", path, err)
+		}
+		if meta.Bench != rec.Bench || meta.Seed != rec.Seed || meta.Arm != rec.Arm || meta.Profile != rec.Profile {
+			continue
+		}
+		r, err := loadReplayRecord(path)
+		if err != nil {
+			return replayRecord{}, "", err
+		}
+		matches = append(matches, r)
+		matchedPaths = append(matchedPaths, path)
+	}
+	switch len(matches) {
+	case 0:
+		return replayRecord{}, "", fmt.Errorf("replay: the rerun wrote no record for %s@%d/%s/%s (wrote %d record(s))", rec.Bench, rec.Seed, rec.Profile, rec.Arm, len(paths))
+	case 1:
+		return matches[0], matchedPaths[0], nil
+	default:
+		return replayRecord{}, "", fmt.Errorf("replay: the rerun wrote %d records for %s@%d/%s/%s; the record does not identify one", len(matches), rec.Bench, rec.Seed, rec.Profile, rec.Arm)
+	}
+}
+
+// compareReplay checks what the record promises: the same inputs resolved, the
+// same fingerprint, and the same trace digest.
+func compareReplay(want replayRecord, path string, got replayRecord, gotPath string, stdout io.Writer) error {
+	if diffs := compareReplayInputs(want.Inputs, got.Inputs); len(diffs) > 0 {
+		return &exitErr{code: 1, err: fmt.Errorf("replay: the rerun resolved different inputs than %s:\n  - %s", path, strings.Join(diffs, "\n  - "))}
+	}
+	fpOK := want.Fingerprint == got.Fingerprint
+	traceOK := want.Inputs.Trace.Hash == got.Inputs.Trace.Hash && want.Inputs.Trace.Events == got.Inputs.Trace.Events
+	if fpOK && traceOK {
+		fmt.Fprintf(stdout, "replay: PASS %s fingerprint=%s trace_events=%d trace_hash=%s\n",
+			path, want.Fingerprint, want.Inputs.Trace.Events, want.Inputs.Trace.Hash)
+		return nil
+	}
+	var b strings.Builder
+	fmt.Fprintf(&b, "replay: %s", path)
+	if fpOK {
+		fmt.Fprintf(&b, "\n  fingerprint: %s (matches)", want.Fingerprint)
+	} else {
+		fmt.Fprintf(&b, "\n  fingerprint: record %s, rerun %s", want.Fingerprint, got.Fingerprint)
+	}
+	if traceOK {
+		fmt.Fprintf(&b, "\n  trace: events=%d hash=%s (matches)", want.Inputs.Trace.Events, want.Inputs.Trace.Hash)
+	} else {
+		fmt.Fprintf(&b, "\n  trace: record events=%d hash=%s, rerun events=%d hash=%s",
+			want.Inputs.Trace.Events, want.Inputs.Trace.Hash, got.Inputs.Trace.Events, got.Inputs.Trace.Hash)
+		fmt.Fprintf(&b, "\n%s", firstTraceDivergence(filepath.Dir(path), filepath.Dir(gotPath), want.Inputs.Trace, got.Inputs.Trace))
+	}
+	return &exitErr{code: 1, err: errors.New(strings.TrimRight(b.String(), "\n"))}
+}
+
+// compareReplayInputs names every input the rerun resolved differently. An
+// older rerun without inputs is already refused, so both sides are present.
+func compareReplayInputs(want, got *runner.Inputs) []string {
+	if want == nil || got == nil {
+		return []string{"inputs: the rerun wrote no inputs block"}
+	}
+	var diffs []string
+	add := func(name string, w, g any) {
+		wb, _ := json.Marshal(w)
+		gb, _ := json.Marshal(g)
+		if !bytes.Equal(wb, gb) {
+			diffs = append(diffs, fmt.Sprintf("%s: record %s, rerun %s", name, wb, gb))
+		}
+	}
+	add("kind", want.Kind, got.Kind)
+	add("target", want.Target, got.Target)
+	add("seed", want.Seed, got.Seed)
+	add("profile", want.Profile, got.Profile)
+	add("arm", want.Arm, got.Arm)
+	add("faults", want.Faults, got.Faults)
+	add("windows", want.Windows, got.Windows)
+	add("pins", want.Pins, got.Pins)
+	add("sched", want.Sched, got.Sched)
+	add("nodes", want.Nodes, got.Nodes)
+	return diffs
+}
+
+// traceEvent is one parsed trace.events line.
+type traceEvent struct {
+	Index  uint64
+	Kind   uint8
+	Actor  uint64
+	Goid   uint64
+	Parent uint64
+}
+
+var traceEventRE = regexp.MustCompile(`^EV (\d+) kind=(\d+) actor=(\d+) goid=(\d+) parent=(\d+)$`)
+
+// readTraceEvents reads one trace.events file. A missing file is not an
+// error: replay then reports the hash mismatch without naming an index.
+func readTraceEvents(path string) ([]traceEvent, error) {
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []traceEvent
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 0, 64*1024), 1<<20)
+	for sc.Scan() {
+		line := strings.TrimSpace(sc.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		m := traceEventRE.FindStringSubmatch(line)
+		if m == nil {
+			return nil, fmt.Errorf("%s: malformed event %q", path, line)
+		}
+		var e traceEvent
+		e.Index, _ = strconv.ParseUint(m[1], 10, 64)
+		k, _ := strconv.ParseUint(m[2], 10, 64)
+		e.Kind = uint8(k)
+		e.Actor, _ = strconv.ParseUint(m[3], 10, 64)
+		e.Goid, _ = strconv.ParseUint(m[4], 10, 64)
+		e.Parent, _ = strconv.ParseUint(m[5], 10, 64)
+		out = append(out, e)
+	}
+	if err := sc.Err(); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// firstTraceDivergence names the first event the two streams disagree on. It
+// is the useful half of a hash mismatch: the hash says they differ, this says
+// where.
+func firstTraceDivergence(wantDir, gotDir string, want, got runner.TraceRecord) string {
+	wantEvents, werr := readTraceEvents(filepath.Join(wantDir, "trace.events"))
+	gotEvents, gerr := readTraceEvents(filepath.Join(gotDir, "trace.events"))
+	if werr != nil || gerr != nil {
+		return "first divergent event: the event streams are unavailable (the record keeps trace.events beside record.json)"
+	}
+	for i := 0; i < len(wantEvents) || i < len(gotEvents); i++ {
+		switch {
+		case i >= len(wantEvents):
+			e := gotEvents[i]
+			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the record has no event there)",
+				i, traceKindName(e.Kind), e.Goid, e.Parent, e.Actor)
+		case i >= len(gotEvents):
+			e := wantEvents[i]
+			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (the rerun has no event there)",
+				i, traceKindName(e.Kind), e.Goid, e.Parent, e.Actor)
+		case !sameTraceEvent(wantEvents[i], gotEvents[i]):
+			w, g := wantEvents[i], gotEvents[i]
+			return fmt.Sprintf("first divergent event: index=%d kind=%s goroutine=%d site=%d actor=%d (record: kind=%s goroutine=%d site=%d actor=%d)",
+				i, traceKindName(g.Kind), g.Goid, g.Parent, g.Actor,
+				traceKindName(w.Kind), w.Goid, w.Parent, w.Actor)
+		}
+	}
+	if want.Hash != got.Hash || want.Events != got.Events {
+		return fmt.Sprintf("the stored prefix of %d event(s) is identical; the trace diverges beyond it (record events=%d, rerun events=%d)",
+			len(wantEvents), want.Events, got.Events)
+	}
+	return "the stored event streams are identical"
+}
+
+func sameTraceEvent(a, b traceEvent) bool {
+	return a.Kind == b.Kind && a.Actor == b.Actor && a.Goid == b.Goid && a.Parent == b.Parent
+}
+
+func traceKindName(k uint8) string {
+	switch k {
+	case 1:
+		return "spawn"
+	case 2:
+		return "ready"
+	case 3:
+		return "park"
+	default:
+		return fmt.Sprintf("kind%d", k)
+	}
+}

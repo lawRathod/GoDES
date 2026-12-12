@@ -58,6 +58,25 @@ type Options struct {
 	RecordOverlay string
 	Report        func() string
 	Script        func() *Director
+	// OnFail is called from the bubble's defer when the body failed and
+	// synctest.Test is about to end the test outside the bubble, which skips
+	// the normal record path. It runs while the arm's counters still belong
+	// to it, so a user assertion failure can still leave a replayable row.
+	OnFail func()
+	// OnEvidence receives the arm's trace digest at the instant the SEAMTRACE
+	// line is printed, so the record stores the same digest a reader sees.
+	OnEvidence func(TraceRecord, []rtseam.TraceEvent)
+}
+
+// captureEvidence snapshots the trace at the evidence point. It is called
+// immediately after printSeamEvidence, so the record and the printed line
+// cover the same events.
+func (o Options) captureEvidence() {
+	if !rtseam.SeamPresent() || o.OnEvidence == nil {
+		return
+	}
+	tr, evs := traceSnapshot()
+	o.OnEvidence(tr, evs)
 }
 
 // setPhase records which step the run is in, as the caller moves through its bench's lifecycle (build,
@@ -198,10 +217,15 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 			r := recover()
 			if r == nil {
 				// synctest.Test calls t.FailNow outside the bubble when the
-				// body failed, which skips the evidence below. Print it here,
-				// while this run's counters are still its own.
+				// body failed, which skips the evidence below. Keep the row
+				// and print the evidence here, while this run's counters are
+				// still its own.
 				if t.Failed() {
 					printSeamEvidence()
+					o.captureEvidence()
+					if o.OnFail != nil {
+						o.OnFail()
+					}
 				}
 				return
 			}
@@ -237,6 +261,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 	}()
 	if rtseam.SeamPresent() {
 		printSeamEvidence()
+		o.captureEvidence()
 	}
 	// Engagement, not just the declaration: armed > 0 with reached == 0 is the state,
 	// and it has to be visible on the run's own evidence surface. Silent when nothing is armed.

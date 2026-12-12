@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 const usage = `godes — run one GoDES cell, or the tools around it.
@@ -26,6 +27,7 @@ usage:
   godes bench determinism <bench|dir> [-n N] [-seeds LIST] [-run REGEX] [-budget DUR] [-record DIR]
   godes test <package> [flags] [go test flags]
   godes view <record.json|run dir> [-control <record.json>] [-o out.html]
+  godes replay <record.json>
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
@@ -113,6 +115,8 @@ func main() {
 		err = testCommand(os.Args[2:])
 	case "view":
 		err = viewCommand(os.Args[2:])
+	case "replay":
+		err = replayCommand(os.Args[2:])
 	case "record":
 		err = recordCommand(os.Args[2:])
 	case "sweep":
@@ -267,6 +271,21 @@ func takePositional(args []string) (string, []string) {
 	return "", args
 }
 
+// runSelectorOf is the go test -run expression a bench command used. It is
+// part of the replay description: `godes bench` defaults to TestBench, but a
+// determinism cell names another test function.
+func runSelectorOf(extra []string) string {
+	for i, a := range extra {
+		if a == "-run" && i+1 < len(extra) {
+			return extra[i+1]
+		}
+		if v, ok := strings.CutPrefix(a, "-run="); ok {
+			return v
+		}
+	}
+	return "^TestBench$"
+}
+
 func benchRun(args []string) error {
 	if len(args) == 0 {
 		return errors.New("bench run: want a bench name or directory")
@@ -376,12 +395,9 @@ func benchRun(args []string) error {
 	// A path target resolves relative -record and -pinfile against the caller's working directory,
 	// because the package may live in another module. A registered name keeps the historic
 	// behavior: relative paths are resolved against the GoDES checkout root.
-	cwd := ""
-	if target.path {
-		cwd, err = os.Getwd()
-		if err != nil {
-			return err
-		}
+	cwd, err := os.Getwd()
+	if err != nil {
+		return err
 	}
 	root, err := benchRoot(target.dir)
 	if err != nil {
@@ -455,7 +471,14 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, sched, budget, recordPath, pins, resolvedPins, listPins, arms, strict)
+	env := environment(root, spec, tags, overlay, seed, faults, sched, budget, recordPath, pins, resolvedPins, listPins, arms, strict,
+		runContext{
+			Target:    args[0],
+			Dir:       cwd,
+			TestFn:    runSelectorOf(extra),
+			GodesRoot: root,
+			Dirty:     boolToken(runner.DirtyWorktree(root)),
+		})
 
 	fmt.Printf("# %s: %s%s\n", name, tagsOrNone(tags), faultsSuffix(faults))
 	if target.path {
@@ -913,13 +936,30 @@ func overlayFor(root, tags string) (string, error) {
 	return path, nil
 }
 
+// runContext is the replay-relevant description of the command that launched
+// a bench: the target exactly as the user wrote it, the directory it ran from,
+// the go test -run selector, and the checkout whose build identity the records
+// carry.
+type runContext struct {
+	Target    string
+	Dir       string
+	TestFn    string
+	GodesRoot string
+	Dirty     string
+}
+
 func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched, budget, record string,
-	pins, pinfiles []string, listPins, arms, strict bool) []string {
+	pins, pinfiles []string, listPins, arms, strict bool, rc runContext) []string {
 	env := map[string]string{
-		"GOMAXPROCS":  "1",
-		"GODEBUG":     "asyncpreemptoff=1",
-		"GOMEMLIMIT":  firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
-		"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
+		"GOMAXPROCS":           "1",
+		"GODEBUG":              "asyncpreemptoff=1",
+		"GOMEMLIMIT":           firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
+		"GOTOOLCHAIN":          firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
+		"GODES_RUN_TARGET":     rc.Target,
+		"GODES_RUN_DIR":        rc.Dir,
+		"GODES_RUN_TEST_FN":    rc.TestFn,
+		"GODES_RUN_GODES_ROOT": rc.GodesRoot,
+		"GODES_RUN_DIRTY":      rc.Dirty,
 	}
 	if seed != "" {
 		env["DSTSEED"] = seed

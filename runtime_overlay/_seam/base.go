@@ -759,9 +759,6 @@ func dstFeaturesFromEnv() {
 	if s := gogetenv("DSTTRACE"); s != "" {
 		dstTraceOn = dstEnvUint("DSTTRACE", s, 1)
 	}
-	if s := gogetenv("DSTREPLAY"); s != "" {
-		dstReplayMode = dstEnvUint("DSTREPLAY", s, 2)
-	}
 	if s := gogetenv("DSTCPUCLOCK"); s != "" {
 		dstCPUClockOn = dstEnvUint("DSTCPUCLOCK", s, 1)
 	}
@@ -794,8 +791,6 @@ const (
 	dstGateTrace
 )
 
-const dstGateReplayShift = 8
-
 //go:linkname dstGateMask
 func dstGateMask() uint64 {
 	var m uint64
@@ -814,7 +809,7 @@ func dstGateMask() uint64 {
 	if dstTraceOn != 0 {
 		m |= dstGateTrace
 	}
-	return m | uint64(dstReplayMode&3)<<dstGateReplayShift
+	return m
 }
 
 //go:linkname dstSeedValue

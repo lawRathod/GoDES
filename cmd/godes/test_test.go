@@ -169,7 +169,7 @@ func TestGodesTestSampleModule(t *testing.T) {
 		t.Fatalf("plain go test failed without the seam message:\n%s", out)
 	}
 
-	t.Log("a failing seed's rerun reproduces its failure and trace")
+	t.Log("a failing seed replays from its record")
 	out, code = runGodes(".", "-run", "^TestPlantedFailure$", "-v")
 	if code == 0 {
 		t.Fatalf("TestPlantedFailure passed:\n%s", out)
@@ -182,18 +182,45 @@ func TestGodesTestSampleModule(t *testing.T) {
 		t.Fatalf("start run printed %d traces, want seed 1 and seed 2:\n%s", len(all), out)
 	}
 	seed2 := all[1]
-	rerun := rerunCommandIn(t, out)
+	replay := replayCommandIn(t, out)
 	for attempt := 0; attempt < 2; attempt++ {
-		again, code := runCmd(t, dir, "sh", "-c", rerun)
-		if code == 0 {
-			t.Fatalf("rerun attempt %d passed; want the same failure:\n%s", attempt, again)
+		again, code := runCmd(t, dir, "sh", "-c", replay)
+		if code != 0 {
+			t.Fatalf("replay attempt %d failed; want the verified reproduction (exit 0):\n%s", attempt, again)
+		}
+		if !strings.Contains(again, "replay: PASS") {
+			t.Fatalf("replay attempt %d printed no PASS:\n%s", attempt, again)
 		}
 		if !strings.Contains(again, "planted failure for seed 2") {
-			t.Fatalf("rerun attempt %d did not reproduce the failure:\n%s", attempt, again)
+			t.Fatalf("replay attempt %d did not show the failure:\n%s", attempt, again)
 		}
-		if got := oneTrace(t, again, "rerun"); got != seed2 {
-			t.Fatalf("rerun attempt %d trace %v, start run %v; command %q", attempt, got, seed2, rerun)
+		if got := oneTrace(t, again, "replay"); got != seed2 {
+			t.Fatalf("replay attempt %d trace %v, start run %v; command %q", attempt, got, seed2, replay)
 		}
+	}
+
+	t.Log("a perturbed rerun names the first divergent event")
+	out, code = runGodes(".", "-run", "^TestPerturbedGoroutine$", "-v")
+	if code == 0 {
+		t.Fatalf("TestPerturbedGoroutine passed:\n%s", out)
+	}
+	replay = replayCommandIn(t, out)
+	baseline := recordPathFromReplayCommand(t, replay)
+	perturbed, code := runCmdEnv(t, dir, []string{"GODES_SAMPLE_EXTRA_GOROUTINE=1"}, "sh", "-c", replay)
+	if code == 0 {
+		t.Fatalf("the perturbed replay passed; want the first divergent event:\n%s", perturbed)
+	}
+	if !strings.Contains(perturbed, "first divergent event:") {
+		t.Fatalf("the perturbed replay did not name a divergent event:\n%s", perturbed)
+	}
+	rerunRecord := rerunRecordPath(t, perturbed)
+	got := divergenceIndex(t, perturbed)
+	want := firstDifferingEvent(t, filepath.Dir(baseline), filepath.Dir(rerunRecord))
+	if got != want {
+		t.Fatalf("replay reported first divergence at index %d, the trace files first differ at %d:\n%s", got, want, perturbed)
+	}
+	if !strings.Contains(perturbed, "kind=spawn") {
+		t.Fatalf("the planted extra goroutine's first divergence is not a spawn:\n%s", perturbed)
 	}
 }
 
@@ -203,7 +230,10 @@ type traceLine struct {
 }
 
 var traceRE = regexp.MustCompile(`(?m)^\s*SEAMTRACE events=(\d+) hash=(\d+)\s*$`)
-var rerunRE = regexp.MustCompile(`(?m)^\s*(go tool godes test .*)$`)
+var rerunRE = regexp.MustCompile(`(?m)^\s*(go tool godes replay .*)$`)
+var rerunRecordRE = regexp.MustCompile(`(?m)^replay: rerun record: (.+)$`)
+var divergenceRE = regexp.MustCompile(`first divergent event: index=(\d+)`)
+var traceEventLineRE = regexp.MustCompile(`^EV (\d+) kind=(\d+) actor=(\d+) goid=(\d+) parent=(\d+)$`)
 
 func allTraces(out string) []traceLine {
 	var got []traceLine
@@ -222,13 +252,77 @@ func oneTrace(t *testing.T, out, what string) traceLine {
 	return got[0]
 }
 
-func rerunCommandIn(t *testing.T, out string) string {
+func replayCommandIn(t *testing.T, out string) string {
 	t.Helper()
 	all := rerunRE.FindAllStringSubmatch(out, -1)
 	if len(all) == 0 {
-		t.Fatalf("no rerun command in:\n%s", out)
+		t.Fatalf("no replay command in:\n%s", out)
 	}
 	return strings.TrimSpace(all[len(all)-1][1])
+}
+
+// recordPathFromReplayCommand is the record a replay command names.
+func recordPathFromReplayCommand(t *testing.T, command string) string {
+	t.Helper()
+	path := strings.TrimSpace(strings.TrimPrefix(command, "go tool godes replay"))
+	return strings.Trim(strings.TrimSpace(path), "'")
+}
+
+// rerunRecordPath is the record the rerun wrote, printed by replay so the
+// divergence check can read the same trace.events file the reporter read.
+func rerunRecordPath(t *testing.T, out string) string {
+	t.Helper()
+	m := rerunRecordRE.FindAllStringSubmatch(out, -1)
+	if len(m) == 0 {
+		t.Fatalf("replay printed no rerun record path:\n%s", out)
+	}
+	return strings.TrimSpace(m[len(m)-1][1])
+}
+
+// divergenceIndex is the event index the replay report named.
+func divergenceIndex(t *testing.T, out string) int {
+	t.Helper()
+	m := divergenceRE.FindStringSubmatch(out)
+	if m == nil {
+		t.Fatalf("no divergent event index in:\n%s", out)
+	}
+	n := 0
+	if _, err := fmt.Sscanf(m[1], "%d", &n); err != nil {
+		t.Fatalf("bad divergence index %q: %v", m[1], err)
+	}
+	return n
+}
+
+// firstDifferingEvent is the test's own comparison of the two trace files:
+// the first index whose event tuple differs, or whose stream ends.
+func firstDifferingEvent(t *testing.T, wantDir, gotDir string) int {
+	t.Helper()
+	want := readEventTuples(t, filepath.Join(wantDir, "trace.events"))
+	got := readEventTuples(t, filepath.Join(gotDir, "trace.events"))
+	for i := 0; i < len(want) || i < len(got); i++ {
+		if i >= len(want) || i >= len(got) || want[i] != got[i] {
+			return i
+		}
+	}
+	return -1
+}
+
+// readEventTuples parses trace.events without the replay reporter's code, so
+// the index it reports is checked independently.
+func readEventTuples(t *testing.T, path string) []string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	var out []string
+	for _, line := range strings.Split(string(b), "\n") {
+		line = strings.TrimSpace(line)
+		if m := traceEventLineRE.FindStringSubmatch(line); m != nil {
+			out = append(out, strings.Join(m[1:], "/"))
+		}
+	}
+	return out
 }
 
 // writeSampleModule builds the external module: its own go.mod, a local
@@ -282,9 +376,16 @@ func fileHashes(t *testing.T, dir string, names ...string) string {
 // outer test process's environment cannot choose the sample's seed.
 func runCmd(t *testing.T, dir, name string, args ...string) (string, int) {
 	t.Helper()
+	return runCmdEnv(t, dir, nil, name, args...)
+}
+
+// runCmdEnv is runCmd with the named extra environment entries. It is how the
+// perturbed replay gets its test-only knob without the baseline run seeing it.
+func runCmdEnv(t *testing.T, dir string, extra []string, name string, args ...string) (string, int) {
+	t.Helper()
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	cmd.Env = sanitizedEnv()
+	cmd.Env = append(sanitizedEnv(), extra...)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return string(out), 0
@@ -302,6 +403,9 @@ func sanitizedEnv() []string {
 		"DSTDOSE": true, "DSTANCHOR": true, "DSTRATE": true, "DSTWINDOW": true,
 		"GOMAXPROCS": true, "GODEBUG": true, "GOFLAGS": true, "GOWORK": true,
 		"GODES_SEED_CHILD": true,
+		// The sample module's perturbed-rerun knob is set explicitly by the
+		// one command that wants it.
+		"GODES_SAMPLE_EXTRA_GOROUTINE": true,
 	}
 	out := make([]string, 0, len(os.Environ())+2)
 	for _, kv := range os.Environ() {

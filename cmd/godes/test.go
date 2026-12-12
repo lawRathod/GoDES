@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/lawRathod/GoDES/internal/seam"
+	"github.com/lawRathod/GoDES/runner"
 )
 
 const testUsage = `godes test <package> [godes flags] [go test flags]
@@ -28,7 +29,7 @@ godes flags:
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
   -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K)
   -budget DUR          DSTBUDGET, the wall-clock budget for one seed
-  -record DIR          write record.json and timeline.ndjson under DIR
+  -record DIR          write record.json, trace.events and timeline.ndjson under DIR
 
 Everything else is passed to go test; -overlay, -modfile and -mod are refused
 because godes test supplies them. Run from inside the module under test.
@@ -148,7 +149,7 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 	cmdArgs = append(cmdArgs, opts.args...)
 	cmd := exec.Command("go", cmdArgs...)
 	cmd.Dir = cwd
-	cmd.Env = testEnv(opts)
+	cmd.Env = testEnv(opts, cwd, root, tags, overlay)
 	cmd.Stdin = os.Stdin
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(stdout, &out)
@@ -241,15 +242,24 @@ func parseTestArgs(args []string) (testOptions, error) {
 
 // testEnv is the child go test process's environment: one P, no async
 // preemption, the seed/profile/policy the caller named, and no prior DSTSEED
-// (which would otherwise override every declared seed).
-func testEnv(o testOptions) []string {
+// (which would otherwise override every declared seed). The GODES_RUN_* names
+// are the replay description a record writes: where the command ran, which
+// checkout supplied the overlay, and whether its tree was dirty.
+func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 	env := map[string]string{
 		"GOMAXPROCS":  "1",
 		"GODEBUG":     appendDebug(os.Getenv("GODEBUG"), "asyncpreemptoff=1"),
 		"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
 		// -modfile cannot be used in workspace mode; the generated file is the
 		// module graph for this run.
-		"GOWORK": "off",
+		"GOWORK":               "off",
+		"GODES_RUN_DIR":        cwd,
+		"GODES_RUN_GODES_ROOT": root,
+		"GODES_RUN_DIRTY":      boolToken(runner.DirtyWorktree(root)),
+		"DST_RECORD_TAGS":      tagsOrStock(tags),
+	}
+	if overlay != "" {
+		env["DST_RECORD_OVERLAY"] = overlay
 	}
 	if o.seed != "" {
 		env["DSTSEED"] = o.seed
@@ -264,7 +274,11 @@ func testEnv(o testOptions) []string {
 		env["DSTBUDGET"] = o.budget
 	}
 	if o.record != "" {
-		env["DST_RECORD"] = o.record
+		record := o.record
+		if !filepath.IsAbs(record) {
+			record = filepath.Join(cwd, record)
+		}
+		env["DST_RECORD"] = record
 	}
 	out := make([]string, 0, len(os.Environ())+len(env))
 	for _, kv := range os.Environ() {
@@ -284,6 +298,14 @@ func testEnv(o testOptions) []string {
 		out = append(out, k+"="+v)
 	}
 	return out
+}
+
+// boolToken is a boolean's environment form: "1" or "0".
+func boolToken(v bool) string {
+	if v {
+		return "1"
+	}
+	return "0"
 }
 
 // appendDebug adds one GODEBUG setting without dropping the caller's others.

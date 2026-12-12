@@ -32,6 +32,10 @@ var volatileRecordFields = []VolatileField{
 	{Path: "tags", Why: "build tags; build identity, not run behaviour"},
 	{Path: "overlay", Why: "hash of the generated overlay; it changes when the overlay is regenerated even when behaviour does not"},
 	{Path: "run_dir", Why: "host path of the run directory; the field is not serialised today, and listing it keeps it out if it ever is"},
+	{Path: "dirty", Why: "worktree state; a golden is recorded from whatever tree runs it, and replay refuses a dirty row anyway"},
+	{Path: "inputs.dir", Why: "absolute host path of the command that wrote the row"},
+	{Path: "inputs.package_dir", Why: "absolute host path of the package the test process ran in"},
+	{Path: "inputs.trace", Why: "schedule-trace digest; park sites are caller PCs, so it moves with the binary's layout and is replay's evidence, not a behaviour golden"},
 }
 
 // VolatileRecordFields returns the committed exclusion list for the record

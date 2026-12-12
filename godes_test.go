@@ -28,14 +28,20 @@ func TestRunPatternQuotesEveryComponent(t *testing.T) {
 	}
 }
 
-func TestRerunCommandIsPasteable(t *testing.T) {
-	tests := []struct{ name, want string }{
-		{"TestX/seed=3", `go tool godes test . -run '^TestX$/^seed=3$' -seed 3`},
-		{"TestX/case.one/seed=3", `go tool godes test . -run '^TestX$/^case\.one$/^seed=3$' -seed 3`},
+func TestMarkerPathTakesTheLastRecord(t *testing.T) {
+	out := "noise\nGODESRECORD /tmp/a/record.json\nmore\n  GODESRECORD /tmp/b/record.json  \n"
+	if got := markerPath(out); got != "/tmp/b/record.json" {
+		t.Fatalf("markerPath = %q, want the last announced record", got)
 	}
-	for _, tt := range tests {
-		if got := rerunCommand(tt.name, 3); got != tt.want {
-			t.Errorf("rerunCommand(%q) = %q, want %q", tt.name, got, tt.want)
-		}
+	if got := markerPath("no marker"); got != "" {
+		t.Fatalf("markerPath without a marker = %q, want empty", got)
+	}
+}
+
+func TestReplayCommandIsPasteable(t *testing.T) {
+	got := "go tool godes replay " + shellQuote("/tmp/a dir/record.json")
+	want := `go tool godes replay '/tmp/a dir/record.json'`
+	if got != want {
+		t.Fatalf("replay command = %q, want %q", got, want)
 	}
 }

@@ -429,7 +429,7 @@ func TestEnvironmentResolvesPinFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := environment(root, benchSpec{Name: "x"}, "dstseam", "", "1", "", "", "", "",
-		nil, []string{"world.pins"}, false, false, false)
+		nil, []string{"world.pins"}, false, false, false, runContext{})
 	found := false
 	for _, kv := range env {
 		if kv == "DSTPINFILE="+path {
