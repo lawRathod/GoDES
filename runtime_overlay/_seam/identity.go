@@ -16,6 +16,7 @@ const (
 	dstIdentityDefaultUID      = 1000
 	dstIdentityDefaultGID      = 1000
 	dstIdentityDefaultNumCPU   = 4
+	dstIdentityDefaultMemBytes = 4 << 30
 	dstIdentityDefaultZone     = "UTC"
 	dstIdentityMaxNodes        = 1024
 )
@@ -29,6 +30,7 @@ type dstNodeIdentity struct {
 	uid      uint32
 	gid      uint32
 	ncpu     int32
+	mem      int64
 	offset   int32
 	set      bool
 }
@@ -52,7 +54,7 @@ func dstInBubble() bool {
 // and the seam declares nodes under GOMAXPROCS=1.
 //
 //go:linkname dstNodeIdentitySet
-func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, offset int32) {
+func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone string, uid, gid uint32, ncpu int32, mem int64, offset int32) {
 	if index == 0 || index >= dstIdentityMaxNodes {
 		return
 	}
@@ -65,6 +67,7 @@ func dstNodeIdentitySet(index uint32, hostname, username, name, home, zone strin
 	d.uid = uid
 	d.gid = gid
 	d.ncpu = ncpu
+	d.mem = mem
 	d.offset = offset
 	d.set = true
 }
@@ -139,6 +142,22 @@ func dstNodeNumCPU() (int, bool) {
 		return dstIdentityDefaultNumCPU, true
 	}
 	return int(d.ncpu), true
+}
+
+// dstNodeMemBytes is the memory /proc/meminfo reports for this goroutine's
+// node. It is the node's declared MemBytes, or the 4 GiB default.
+//
+//go:linkname dstNodeMemBytes
+//go:nosplit
+func dstNodeMemBytes() (int64, bool) {
+	d, inside := dstIdentityForNode()
+	if !inside {
+		return 0, false
+	}
+	if d == nil {
+		return dstIdentityDefaultMemBytes, true
+	}
+	return d.mem, true
 }
 
 // dstNodeZone is the fixed time zone time.Local resolves to for this goroutine.

@@ -72,18 +72,20 @@ func (e *NodeError) Unwrap() error { return ErrOtherNode }
 // Interposer routes the os calls a bubble's goroutines make on paths under a node's scratch
 // directory ([Mount.Dir]) to that node's mount. The calling goroutine's node, which the runtime
 // stamps on every goroutine a node started, must own the mount: a path under another node's
-// mount fails with a [NodeError]. `/proc/self/*` and `/proc/<the node's simulated pid>/*` answer
-// from the synthetic view (see proc.go), even when the node mounted nothing; a path under no
-// mount reaches the host unchanged and is counted as a bypass.
+// mount fails with a [NodeError]. `/proc/self/*`, `/proc/<the node's simulated pid>/*`,
+// `/proc/cpuinfo` and `/proc/meminfo` answer from the synthetic view (see proc.go), even when the
+// node mounted nothing; every other path under /proc is denied and counted, so the host's view
+// cannot leak through package os. A path under no mount reaches the host unchanged and is counted
+// as a bypass.
 //
 // Routed: os.OpenFile (and Open, Create, ReadFile, WriteFile, CreateTemp), os.Stat and Lstat,
 // (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename and
-// os.Chtimes; on a descriptor it opened, syscall.Fsync and Fdatasync (os.File.Sync included)
-// commit the file or the directory, os.File's Write, WriteAt and Truncate are journaled first,
-// and Close forgets it. Not routed: reads (the descriptor reads the kernel object directly, and
-// bbolt's mmap reads are neither charged nor faulted), writes that bypass internal/poll (raw
-// syscall.Write, writev, copy_file_range, a writable mmap), and os.Truncate, Link, Symlink,
-// Readlink, Chmod and Chown by path. Directory entries read through a routed directory
+// os.Chtimes, and os.Readlink for the synthetic /proc links; on a descriptor it opened,
+// syscall.Fsync and Fdatasync (os.File.Sync included) commit the file or the directory, os.File's
+// Write, WriteAt and Truncate are journaled first, and Close forgets it. Not routed: reads (the
+// descriptor reads the kernel object directly, and bbolt's mmap reads are neither charged nor
+// faulted), writes that bypass internal/poll (raw syscall.Write, writev, copy_file_range, a
+// writable mmap), and os.Truncate, Link, Symlink, Chmod and Chown by path. Directory entries read through a routed directory
 // descriptor report files as symlinks, the scratch mirror's own type.
 //
 // Outside a bubble nothing is routed: a host path under the scratch directory reaches the live
@@ -128,6 +130,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 		return nil, ErrNoSeam
 	}
 	seam.RegisterVFSProcDir(ip.procDirNames)
+	seam.RegisterVFSReadlink(ip.readlink)
 	return ip, nil
 }
 
@@ -139,6 +142,7 @@ func (ip *Interposer) Uninstall() {
 	}
 	seam.RegisterVFS(nil)
 	seam.RegisterVFSProcDir(nil)
+	seam.RegisterVFSReadlink(nil)
 	ip.mu.Lock()
 	ip.fds = map[int]*hookFD{}
 	ip.mu.Unlock()
@@ -176,7 +180,7 @@ func HookedPath(fd int) (string, bool) {
 	ip.mu.Lock()
 	h := ip.fds[fd]
 	ip.mu.Unlock()
-	if h == nil {
+	if h == nil || h.proc != nil || h.m == nil {
 		return "", false
 	}
 	return "vfs:" + h.m.node + "/" + h.path, true
@@ -191,16 +195,18 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 	}
 	if op == opOpen || op == opStat || op == opLstat {
 		if abs, ok := ip.abs(name); ok {
-			if suffix, own, handled := ip.procPath(node, abs); handled {
-				if !own {
-					key := "pid"
-					if suffix != "" {
-						key += "/" + suffix
-					}
-					ip.countProcDenied(key)
-					return -1, 0, 0, 0, 0, true, syscall.ENOENT
-				}
+			suffix, view, key := ip.procPath(node, abs)
+			switch view {
+			case procSelf:
 				return ip.procOp(node, op, suffix, flag, perm)
+			case procGlobal:
+				return ip.procGlobalOp(node, op, suffix, flag, perm)
+			case procDenied:
+				ip.countProcDenied(key)
+				return -1, 0, 0, 0, 0, true, syscall.ENOENT
+			}
+			if abs == ip.exePath(node) {
+				return ip.exeOp(node, op, flag, perm)
 			}
 		}
 	}
@@ -281,6 +287,37 @@ func bare(err error) error {
 }
 
 // abs makes name absolute without consulting a mount.
+// readlink answers the synthetic /proc links: a node's exe is its stable
+// executable path, and /proc/self/fd/<n> names the descriptor's logical target.
+// A descriptor the interposer does not own keeps the host's answer, so the net
+// seam's own /proc/self/fd lookup for a socket still works. Every other link
+// under /proc is denied and counted, like an open.
+func (ip *Interposer) readlink(node uint32, name string) (string, bool, error) {
+	abs, ok := ip.abs(name)
+	if !ok {
+		return "", false, nil
+	}
+	suffix, view, key := ip.procPath(node, abs)
+	switch view {
+	case procSelf:
+		if suffix == "exe" {
+			return ip.exePath(node), true, nil
+		}
+		if fd, ok := procFDNumber(suffix); ok {
+			if target, ok := ip.procFDLink(node, fd); ok {
+				return target, true, nil
+			}
+			return "", false, nil
+		}
+		ip.countProcDenied("self/" + suffix)
+		return "", true, syscall.ENOENT
+	case procDenied:
+		ip.countProcDenied(key)
+		return "", true, syscall.ENOENT
+	}
+	return "", false, nil
+}
+
 func (ip *Interposer) abs(name string) (string, bool) {
 	if filepath.IsAbs(name) {
 		return filepath.Clean(name), true

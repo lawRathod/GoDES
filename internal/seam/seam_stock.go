@@ -112,3 +112,6 @@ func seamEscapeCap() uint32 { return 0 }
 func seamEscapeTotal() uint64 { return 0 }
 
 func seamEscapeOverflow() uint64 { return 0 }
+
+func nodeNumCPU() (int, bool)     { return 0, false }
+func nodeMemBytes() (int64, bool) { return 0, false }

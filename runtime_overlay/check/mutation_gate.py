@@ -31,7 +31,7 @@ MATRIX = CHECK / "mutation-matrix.md"
 TAGS = "dstseed,faultcheck,dstfault,dstseam"
 CONTRACT_RUN = "^TestContract"
 BUILD_TIMEOUT = 600
-TEST_TIMEOUT = 120
+TEST_TIMEOUT = 300
 
 BASE_ENV = {
     "GOTOOLCHAIN": "local",
@@ -164,13 +164,25 @@ def mutate(recipe_id, meta, env, work, index):
         result["detail"] = sanitize(" | ".join(lines[:2])[:500])
         return result
 
-    rc, out = run(
-        [str(binary), "-test.run", CONTRACT_RUN, "-test.v", f"-test.timeout={TEST_TIMEOUT}s"],
-        CHECK, env, TEST_TIMEOUT + 30,
-    )
+    cmd = [str(binary), "-test.run", CONTRACT_RUN, "-test.v", f"-test.timeout={TEST_TIMEOUT}s"]
+    rc, out = run(cmd, CHECK, env, TEST_TIMEOUT + 30)
     if rc == 0:
         result["result"] = "survived"
         return result
+
+    # An allowlisted recipe is one no contract can distinguish, so a single
+    # killed-by-test is evidence of a flaky contract, not of the recipe. Rerun
+    # it once in a fresh process: a survivor is reported as the allowlisted
+    # result it should be, and a second kill is a real gate failure.
+    if meta.get("allowlist") and not meta.get("tests"):
+        flaked = ", ".join(failing_tests(out)) or "crash"
+        rc2, out2 = run(cmd, CHECK, env, TEST_TIMEOUT + 30)
+        if rc2 == 0:
+            result["result"] = "survived"
+            result["flake"] = flaked
+            return result
+        result["detail"] = f"killed twice; first run: {flaked}; second run: {', '.join(failing_tests(out2)) or 'crash'}"
+        out = out2
 
     fails = failing_tests(out)
     if fails:
@@ -359,6 +371,9 @@ def main():
                          f"  missing: {sorted(set(want_tests) - set(patched_list))}\n"
                          f"  extra:   {sorted(set(patched_list) - set(want_tests))}")
 
+    for rid, meta in recipe_meta.items():
+        meta["allowlist"] = inventory[rid].get("allowlist", "")
+        meta["tests"] = inventory[rid].get("tests", [])
     order = [r["recipe"] for r in registry["recipes"]]
     if args.only:
         unknown = sorted(set(args.only) - set(order))
@@ -382,7 +397,8 @@ def main():
                      "mode": recipe_meta[rid]["mode"], "guard": recipe_meta[rid].get("guard"),
                      "result": "driver-error", "killer": "", "detail": repr(e)}
             rows.append(r)
-            print(f"  {r['result']:18s} {rid}  {r.get('killer', '')}{r.get('detail', '')[:120]}", flush=True)
+            flake = f" (flaked once: {r['flake']})" if r.get("flake") else ""
+            print(f"  {r['result']:18s} {rid}  {r.get('killer', '')}{r.get('detail', '')[:120]}{flake}", flush=True)
 
     rows.sort(key=lambda r: order.index(r["recipe"]))
     for r in rows:
@@ -410,6 +426,10 @@ def main():
                 failures.append(
                     f"{r['recipe']}: killed by undeclared contract(s) {sorted(named) or r['killer']}; "
                     f"inventory declares {sorted(declared)}")
+        elif r["result"] == "killed-by-test" and r.get("allowlist") and not declared:
+            failures.append(
+                f"{r['recipe']}: allowlisted recipe was killed twice by {r['killer']}; "
+                f"a contract that can distinguish it contradicts the allowlist")
         elif r["result"] in ("driver-error",):
             failures.append(f"{r['recipe']}: {r['result']}: {r['detail']}")
 

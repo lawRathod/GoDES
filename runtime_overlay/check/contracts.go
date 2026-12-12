@@ -170,42 +170,42 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/map.hook:2",
-		Behaviour: "The generic map get, lookup, PutSlot and grow paths hash a pointer key by its virtual identity instead of its address, so a key inserted before a grow is found after it.",
+		Behaviour: "The generic map get, lookup, PutSlot and grow paths hash a pointer key, and the pointer-bearing parts of a struct or array key, by virtual identity instead of address, so a key inserted before a grow is found after it.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/map.hook:4",
-		Behaviour: "Growing a small map into a table rehashes each moved pointer key by its virtual identity, so the moved entry stays findable.",
+		Behaviour: "Growing a small map into a table rehashes each moved pointer key, or pointer field in a struct key, by its virtual identity, so the moved entry stays findable.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/runtime.hook:2",
-		Behaviour: "The generic runtime map access and assign paths hash a pointer key by its virtual identity, so they agree with each other and with the fast paths.",
+		Behaviour: "The generic runtime map access and assign paths hash a pointer key, or a struct key containing one, by its virtual identity, so they agree with each other and with the fast paths.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/runtime_fast64.hook:2",
-		Behaviour: "The fast64 map access and assign paths hash an eight-byte pointer key by its virtual identity instead of its address.",
+		Behaviour: "The fast64 map access and assign paths hash an eight-byte pointer key, or an eight-byte struct key holding one, by its virtual identity instead of its address.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/runtime_fast64.hook:10",
-		Behaviour: "The fast64 pointer-key assign path hashes the pointer by its virtual identity, so an insert agrees with the generic lookup that finds it.",
+		Behaviour: "The fast64 pointer-key assign path hashes the pointer, or the pointer field of the eight-byte key, by its virtual identity, so an insert agrees with the generic lookup that finds it.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/table.hook:2",
-		Behaviour: "Rehashing after tombstone pruning hashes each moved pointer key by its virtual identity, so a delete followed by a grow cannot lose an entry.",
+		Behaviour: "Rehashing after tombstone pruning hashes each moved pointer key, or pointer field in a struct key, by its virtual identity, so a delete followed by a grow cannot lose an entry.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/internal/runtime/maps/table.hook:4",
-		Behaviour: "Table split and grow rehash each moved pointer key by its virtual identity, so a map remains consistent across growth.",
+		Behaviour: "Table split and grow rehash each moved pointer key, or pointer field in a struct key, by its virtual identity, so a map remains consistent across growth.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
 		Recipe:    "hooks/runtime/alg.hook:2",
-		Behaviour: "typehash hashes a pointer-like value (pointer, unsafe pointer, channel, map or func) by its virtual identity, so an interface key holding one (the context-cancellation child set is one) is ordered by the seed rather than by the address.",
+		Behaviour: "typehash hashes every pointer a value contains by its virtual identity: a pointer, unsafe pointer, channel, map or func, and the pointer fields of a struct or array held in an interface or a reflected map. An interface key holding one (the context-cancellation child set is one) is ordered by the seed rather than by the address.",
 		Tests:     []string{"TestContractPointerMapHashCrossProcess", "TestContractPointerIdentityOverflow"},
 	},
 	{
@@ -578,8 +578,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/os/file.hook:16",
-		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, and counts a path under no mount as a bypass.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing"},
+		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo) or denies and counts every other /proc path.",
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo"},
 	},
 	{
 		Recipe:    "hooks/os/file.hook:20",
@@ -612,6 +612,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSStatAcrossProcesses"},
 	},
 	{
+		Recipe:    "hooks/os/file_unix.hook:12",
+		Behaviour: "readlink routes a synthetic /proc link: /proc/self/exe (and /proc/<the node's simulated pid>/exe) is the node's stable executable path, /proc/self/fd/<n> is the logical target of a VFS descriptor, and every other /proc link is denied and counted. A host link keeps the stock syscall.",
+		Tests:     []string{"TestContractProcExeIdentity"},
+	},
+	{
 		Recipe:    "hooks/os/file_unix.hook:5",
 		Behaviour: "Remove unlinks a file or empty directory on the node's mount.",
 		Tests:     []string{"TestContractVFSRemove"},
@@ -623,13 +628,13 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/os/stat.hook:5",
-		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity"},
+		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused, and a synthetic /proc or executable path answers with the same regular file a stat of its target reports.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcExeIdentity", "TestContractProcCPUInfoMemInfo"},
 	},
 	{
 		Recipe:    "hooks/os/stat.hook:9",
-		Behaviour: "Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractProcSelfIdentity"},
+		Behaviour: "Lstat on a mounted path reports the file, not the scratch mirror's symlink, with the virtual size and mtime; /proc/self/exe lstat is a symlink.",
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractProcSelfIdentity", "TestContractProcExeIdentity"},
 	},
 	{
 		Recipe:    "hooks/internal/poll/fd_posix.hook:4",

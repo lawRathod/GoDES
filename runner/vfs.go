@@ -22,9 +22,11 @@ type VFSRecord struct {
 	// Bypass counts, by os operation, the bubble's path calls the disk did not own: a path under
 	// no node's mount reached the host file system.
 	Bypass map[string]uint64 `json:"vfs_bypass"`
-	// ProcDenied counts, by normalized /proc/self suffix, the reads the synthetic
+	// ProcDenied counts, by normalized path below /proc, the reads the synthetic
 	// view refused with ENOENT. It is present when a run tried to read a path the
-	// view does not synthesize (for example /proc/self/exe or /proc/self/maps).
+	// view does not synthesize (for example /proc/self/maps, /proc/net/tcp or
+	// another simulated pid's /proc entry). /proc/self, /proc/cpuinfo and
+	// /proc/meminfo are synthesized.
 	ProcDenied map[string]uint64 `json:"proc_denied,omitempty"`
 	// Reads states what the disk does not see.
 	Reads string `json:"reads"`

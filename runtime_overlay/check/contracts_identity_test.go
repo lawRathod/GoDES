@@ -30,12 +30,13 @@ type nodeIdentity struct {
 	uid      uint32
 	gid      uint32
 	ncpu     int32
+	mem      int64
 	offset   int32
 }
 
 var (
-	nodeOne = nodeIdentity{"node-one", "alice", "Alice", "/home/alice", "CET", 2001, 2001, 2, 3600}
-	nodeTwo = nodeIdentity{"node-two", "bob", "Bob", "/home/bob", "PST", 2002, 2002, 3, -8 * 3600}
+	nodeOne = nodeIdentity{"node-one", "alice", "Alice", "/home/alice", "CET", 2001, 2001, 2, 2 << 30, 3600}
+	nodeTwo = nodeIdentity{"node-two", "bob", "Bob", "/home/bob", "PST", 2002, 2002, 3, 6 << 30, -8 * 3600}
 )
 
 func identityFor(index uint32) nodeIdentity {
@@ -50,7 +51,7 @@ func identityFor(index uint32) nodeIdentity {
 
 func installIdentity(index uint32, id nodeIdentity) {
 	dstNodeIdentitySet(index, id.hostname, id.username, id.name, id.home, id.zone,
-		id.uid, id.gid, id.ncpu, id.offset)
+		id.uid, id.gid, id.ncpu, id.mem, id.offset)
 }
 
 // observeAtNodes runs observe under nodes 1..n and then on the unlabelled

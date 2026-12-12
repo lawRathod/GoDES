@@ -1,10 +1,10 @@
 package runtime
 
 import (
+	"internal/abi"
 	"internal/runtime/atomic"
 	"internal/runtime/maps"
-
-	_ "unsafe" // for go:linkname
+	"unsafe"
 )
 
 const (
@@ -375,6 +375,114 @@ func dstPtrHash(p, seed uintptr) (uintptr, bool) {
 		return 0, false
 	}
 	return uintptr(dstMix(dstPtrID(p)*0x9E3779B97F4A7C15 ^ uint64(seed))), true
+}
+
+// ---- struct and array keys that contain a pointer ----
+//
+// A struct or array key whose fields include a pointer is regular memory in
+// the compiler's equality signature: it emits one memhash over the bytes, so
+// the pointer word is hashed by address. The map entry points above only see a
+// bare pointer key, so such a key still followed the allocator even after
+// #36. dstPtrTypeHash hashes the pointer-bearing parts of a value through the
+// same virtual identity, and leaves every pointer-free subtree to the type's
+// own hasher, which preserves equality's rules for strings, interfaces and
+// -0/+0.
+//
+// The type walk is memoised in a small direct-mapped table: the answer is a
+// pure function of the type descriptor, and map hashing runs at one P with
+// async preemption off, like dstPtrID's table.
+
+const dstTypeCacheLen = 256
+
+var dstTypeCache [dstTypeCacheLen]struct {
+	typ *abi.Type
+	has uint8
+}
+
+// dstTypeHasPtr reports whether t's representation contains a pointer that a
+// map hash must treat by identity. Interfaces and strings are left to their
+// own hashers: typehash (patched for this case) follows an interface's
+// dynamic value, and a string is hashed by its contents.
+//
+//go:linkname dstTypeHasPtr
+func dstTypeHasPtr(t *abi.Type) bool {
+	i := (uintptr(unsafe.Pointer(t)) >> 4) & (dstTypeCacheLen - 1)
+	if e := &dstTypeCache[i]; e.typ == t {
+		return e.has == 1
+	}
+	has := dstTypeHasPtrWalk(t)
+	e := &dstTypeCache[i]
+	e.typ, e.has = t, 0
+	if has {
+		e.has = 1
+	}
+	return has
+}
+
+func dstTypeHasPtrWalk(t *abi.Type) bool {
+	switch t.Kind() {
+	case abi.Pointer, abi.UnsafePointer, abi.Chan, abi.Map, abi.Func:
+		return true
+	case abi.Array:
+		a := (*abi.ArrayType)(unsafe.Pointer(t))
+		return a.Len != 0 && dstTypeHasPtr(a.Elem)
+	case abi.Struct:
+		s := (*abi.StructType)(unsafe.Pointer(t))
+		for i := range s.Fields {
+			f := &s.Fields[i]
+			if f.Name.IsBlank() {
+				continue
+			}
+			if dstTypeHasPtr(f.Typ) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// dstPtrTypeHash hashes a map key, interface value or reflected value of type
+// t through the virtual identity of every pointer it contains. ok=false means
+// the seam is off or t has no pointer field, and the caller keeps the stock
+// hasher. h is the running hash that stock hashers would thread through the
+// type.
+//
+//go:linkname dstPtrTypeHash
+func dstPtrTypeHash(t *abi.Type, p unsafe.Pointer, h uintptr) (uintptr, bool) {
+	if dstSeedState == 0 || !dstTypeHasPtr(t) {
+		return 0, false
+	}
+	return dstPtrTypeFields(t, p, h), true
+}
+
+func dstPtrTypeFields(t *abi.Type, p unsafe.Pointer, h uintptr) uintptr {
+	if !dstTypeHasPtr(t) {
+		return typehash(t, p, h)
+	}
+	switch t.Kind() {
+	case abi.Pointer, abi.UnsafePointer, abi.Chan, abi.Map, abi.Func:
+		if v, ok := dstPtrHash(uintptr(*(*unsafe.Pointer)(p)), h); ok {
+			return v
+		}
+		return typehash(t, p, h)
+	case abi.Array:
+		a := (*abi.ArrayType)(unsafe.Pointer(t))
+		for i := uintptr(0); i < a.Len; i++ {
+			h = dstPtrTypeFields(a.Elem, add(p, i*a.Elem.Size_), h)
+		}
+		return h
+	case abi.Struct:
+		s := (*abi.StructType)(unsafe.Pointer(t))
+		for i := range s.Fields {
+			f := &s.Fields[i]
+			if f.Name.IsBlank() {
+				continue
+			}
+			h = dstPtrTypeFields(f.Typ, add(p, f.Offset), h)
+		}
+		return h
+	}
+	return typehash(t, p, h)
 }
 
 // ---- process map hash seed ----

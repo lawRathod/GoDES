@@ -33,3 +33,13 @@ func RegisterVFSProcDir(fn VFSProcDirHandler) bool {
 // MarkVFSFD marks fd as a routed descriptor, or clears the mark. It reports false when fd is past
 // the runtime's table, so the caller must not hand that descriptor out.
 func MarkVFSFD(fd int, on bool) bool { return dstVFSFdMark(fd, on) }
+
+//go:linkname dstVFSReadlinkRegister runtime.dstVFSReadlinkRegister
+func dstVFSReadlinkRegister(fn VFSReadlinkHandler)
+
+// RegisterVFSReadlink installs fn as the runtime's readlink handler; nil removes it. It reports
+// false in a build with no vfs seam.
+func RegisterVFSReadlink(fn VFSReadlinkHandler) bool {
+	dstVFSReadlinkRegister(fn)
+	return true
+}

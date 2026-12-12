@@ -45,6 +45,14 @@ const (
 	// uid is 1000 or whose CPU count is the default 4 (as CI's may be).
 	scoreboardProbeUID  = 43210
 	scoreboardProbeNCPU = 4001
+	// The two nodes declare different memory; the meminfo row proves the value
+	// follows the node table.
+	scoreboardMemBytesA int64 = 2 << 30
+	scoreboardMemBytesB int64 = 6 << 30
+	// /proc/cpuinfo is read once under these counts so its per-node content
+	// differs and the processor blocks can be counted.
+	scoreboardProbeNCPUA = 3
+	scoreboardProbeNCPUB = 5
 	// scoreboardEnvKey is declared with a different value on each node. The
 	// child also puts it in the host environment, so the environ row proves the
 	// host value is not visible inside the bubble.
@@ -54,13 +62,14 @@ const (
 type scoreboardNode struct {
 	index    uint32
 	name     string
+	mem      int64
 	env      string
 	envValue string
 }
 
 var scoreboardNodes = []scoreboardNode{
-	{index: scoreboardNodeA, name: "score-a", env: "SCORE_ROLE", envValue: "alpha"},
-	{index: scoreboardNodeB, name: "score-b", env: "SCORE_ROLE", envValue: "beta"},
+	{index: scoreboardNodeA, name: "score-a", mem: scoreboardMemBytesA, env: "SCORE_ROLE", envValue: "alpha"},
+	{index: scoreboardNodeB, name: "score-b", mem: scoreboardMemBytesB, env: "SCORE_ROLE", envValue: "beta"},
 }
 
 // scoreboardSource is one row of the committed table. A reason is written into
@@ -83,13 +92,15 @@ var scoreboardSources = []scoreboardSource{
 	{name: "environ"},
 	{name: "file_mtime"},
 	{name: "proc_self"},
+	{name: "proc_exe"},
+	{name: "proc_cpuinfo"},
+	{name: "proc_meminfo"},
 	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
 	{name: "pointer_map_order"},
-	// The heap base is seed-derived, so the pointer bytes this probe's struct
-	// keys hash are the same in every process for one seed. The hasher still
-	// reads the address; PR #39's virtual identity is the deeper fix, but the
-	// order a run can observe is now a function of the seed.
+	// Struct keys hash their pointer-bearing fields through the virtual
+	// identity, so the order is a function of the seed even when DST_HEAPBASE
+	// varies the heap base within one seed.
 	{name: "pointer_struct_key_order"},
 }
 
@@ -97,13 +108,13 @@ var scoreboardSources = []scoreboardSource{
 // node. They are compared across the three child processes for one node.
 var scoreboardPerNodeKeys = []string{
 	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random", "mtime",
-	"procpid", "xpid", "xuid", "xtime", "xrandom",
+	"procpid", "xpid", "xuid", "xtime", "xrandom", "exe", "cpuinfo", "meminfo",
 }
 
 // scoreboardNodeKeys must differ between the two nodes: the plan declares
 // hostname, pid, uname's nodename, the environment and getrandom per node. Each node writes its
 // file an hour later than the one before, so its mount's mtime differs too.
-var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime", "procpid", "xpid", "xrandom"}
+var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime", "procpid", "xpid", "xrandom", "exe", "cpuinfo", "meminfo"}
 
 // scoreboardProcess is one child process's report.
 type scoreboardProcess struct {
@@ -170,6 +181,8 @@ func verdict(leaks bool) string {
 // scoreboard looks for the same facts from inside one.
 type hostFacts struct {
 	pid       int
+	exe       string
+	memTotal  int64
 	hostname  string
 	uid       int
 	gid       int
@@ -202,6 +215,14 @@ func hostFactsOf(t *testing.T) hostFacts {
 	if err != nil {
 		t.Fatalf("hostname: %v", err)
 	}
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatalf("os.Executable: %v", err)
+	}
+	hostMem, err := os.ReadFile("/proc/meminfo")
+	if err != nil {
+		t.Fatalf("host /proc/meminfo: %v", err)
+	}
 	pid, err := procPid()
 	if err != nil {
 		t.Fatalf("/proc/self before bubble: %v", err)
@@ -215,6 +236,8 @@ func hostFactsOf(t *testing.T) hostFacts {
 	}
 	return hostFacts{
 		pid:       os.Getpid(),
+		exe:       exe,
+		memTotal:  memTotal(t, hostMem),
 		hostname:  hostname,
 		uid:       os.Getuid(),
 		gid:       os.Getgid(),
@@ -249,7 +272,7 @@ func declareScoreboardNodes(t *testing.T) {
 // node table rather than a host that happens to report the same default.
 func declareScoreboardIdentity(n scoreboardNode, ncpu int) {
 	dstNodeIdentitySet(n.index, n.name, "godes", "godes", "/home/godes",
-		scoreboardZone, scoreboardUID, scoreboardGID, int32(ncpu), scoreboardZoneOffs)
+		scoreboardZone, scoreboardUID, scoreboardGID, int32(ncpu), n.mem, scoreboardZoneOffs)
 }
 
 // TestChildLeakScoreboard is the child half of TestLeakScoreboard. It declares
@@ -282,6 +305,10 @@ func TestChildLeakScoreboard(t *testing.T) {
 	gidOverrides := make([]int, 0, len(scoreboardNodes))
 	mtimes := make([]time.Time, 0, len(scoreboardNodes))
 	mtimeWant := make([]time.Time, 0, len(scoreboardNodes))
+	exes := make([]string, 0, len(scoreboardNodes))
+	cpuinfos := make([]string, 0, len(scoreboardNodes))
+	meminfos := make([]string, 0, len(scoreboardNodes))
+	memTotals := make([]int64, 0, len(scoreboardNodes))
 	diskBase := t.TempDir() + "/disk"
 
 	synctest.Test(t, func(t *testing.T) {
@@ -348,6 +375,51 @@ func TestChildLeakScoreboard(t *testing.T) {
 			declareScoreboardIdentity(n, scoreboardProbeNCPU)
 			ncpuProbes = append(ncpuProbes, runtime.NumCPU())
 			declareScoreboardIdentity(n, scoreboardNumCPU)
+
+			// os.Executable, its /proc link and the two synthesized files.
+			exePath, err := os.Executable()
+			if err != nil {
+				t.Fatalf("node %s os.Executable: %v", n.name, err)
+			}
+			target, err := os.Readlink("/proc/self/exe")
+			if err != nil || target != exePath {
+				t.Fatalf("node %s readlink /proc/self/exe = %q/%v, os.Executable = %q", n.name, target, err, exePath)
+			}
+			fi, err := os.Stat(exePath)
+			if err != nil || !fi.Mode().IsRegular() || fi.Mode().Perm() != 0555 {
+				t.Fatalf("node %s stat %s = %v/%v, want a regular 0555 file", n.name, exePath, fi, err)
+			}
+			probeCPU, probeMEM := scoreboardProbeNCPUA, scoreboardMemBytesA
+			if n.index == scoreboardNodeB {
+				probeCPU, probeMEM = scoreboardProbeNCPUB, scoreboardMemBytesB
+			}
+			declareScoreboardIdentity(n, probeCPU)
+			cpuinfo, err := os.ReadFile("/proc/cpuinfo")
+			if err != nil {
+				t.Fatalf("node %s /proc/cpuinfo: %v", n.name, err)
+			}
+			blocks := 0
+			for _, line := range strings.Split(string(cpuinfo), "\n") {
+				if strings.HasPrefix(line, "processor\t:") {
+					blocks++
+				}
+			}
+			if blocks != probeCPU {
+				t.Fatalf("node %s /proc/cpuinfo has %d processor blocks, want %d", n.name, blocks, probeCPU)
+			}
+			declareScoreboardIdentity(n, scoreboardNumCPU)
+			meminfo, err := os.ReadFile("/proc/meminfo")
+			if err != nil {
+				t.Fatalf("node %s /proc/meminfo: %v", n.name, err)
+			}
+			total := memTotal(t, meminfo)
+			if total != probeMEM/1024 {
+				t.Fatalf("node %s MemTotal = %d kB, want %d kB", n.name, total, probeMEM/1024)
+			}
+			memTotals = append(memTotals, total)
+			exes = append(exes, exePath)
+			cpuinfos = append(cpuinfos, digest(string(cpuinfo)))
+			meminfos = append(meminfos, digest(string(meminfo)))
 			zone, offset := time.Now().In(time.Local).Zone()
 			zones = append(zones, zone)
 			offsets = append(offsets, offset)
@@ -372,7 +444,7 @@ func TestChildLeakScoreboard(t *testing.T) {
 			if err := os.WriteFile(path, []byte("x"), 0o600); err != nil {
 				t.Fatalf("write on %s's mount: %v", n.name, err)
 			}
-			fi, err := os.Stat(path)
+			fi, err = os.Stat(path)
 			if err != nil {
 				t.Fatalf("stat on %s's mount: %v", n.name, err)
 			}
@@ -415,10 +487,11 @@ func TestChildLeakScoreboard(t *testing.T) {
 		}
 
 		for i, n := range scoreboardNodes {
-			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d procpid=%d xpid=%d xuid=%d xtime=%d xrandom=%x\n",
+			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d procpid=%d xpid=%d xuid=%d xtime=%d xrandom=%x exe=%s cpuinfo=%s meminfo=%s\n",
 				n.index, hostnames[i], pids[i], uids[i], gids[i], ncpus[i], zones[i], offsets[i],
 				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i], mtimes[i].UnixNano(),
-				procPids[i], xsys[i].pid, xsys[i].uid, xsys[i].timeDelta, xsys[i].random)
+				procPids[i], xsys[i].pid, xsys[i].uid, xsys[i].timeDelta, xsys[i].random,
+				exes[i], cpuinfos[i], meminfos[i])
 		}
 
 		results := map[string]string{
@@ -433,6 +506,9 @@ func TestChildLeakScoreboard(t *testing.T) {
 			"environ":           verdict(envs[0] != scoreboardNodes[0].env+"="+scoreboardNodes[0].envValue || envs[1] != scoreboardNodes[1].env+"="+scoreboardNodes[1].envValue || os.Getenv(scoreboardEnvKey) == fmt.Sprintf("host-%d", host.pid) || len(host.env) == 0),
 			"file_mtime":        verdict(fileLeaks),
 			"proc_self":         verdict(procLeaks),
+			"proc_exe":          verdict(exes[0] == host.exe || exes[1] == host.exe || exes[0] == exes[1]),
+			"proc_cpuinfo":      verdict(cpuinfos[0] == cpuinfos[1]),
+			"proc_meminfo":      verdict(meminfos[0] == meminfos[1] || memTotals[0] == host.memTotal || memTotals[1] == host.memTotal),
 			"x_sys_unix_direct": verdict(xsysLeaks),
 		}
 		for _, src := range scoreboardSources {
@@ -534,9 +610,14 @@ func TestLeakScoreboard(t *testing.T) {
 	expected := leakTable(t)
 	var procs []scoreboardProcess
 	for i := 0; i < 3; i++ {
+		// Vary the heap base inside the one seed: after #51 the base is
+		// seed-derived, so three processes would otherwise allocate at the same
+		// addresses and an address hash would look seed-stable. A virtual
+		// identity is blind to the base; the struct row says so.
 		out := mustChild(t, "TestChildLeakScoreboard", map[string]string{
 			"OVERLAY_CHILD_LEAKSCORE": "1",
 			"DSTSEED":                 "42",
+			"DST_HEAPBASE":            strconv.Itoa(i + 1),
 		}, 60*time.Second)
 		procs = append(procs, parseScoreboard(t, out))
 	}

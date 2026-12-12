@@ -17,9 +17,10 @@ import _ "unsafe" // for go:linkname
 const dstVFSMaxFD = 1 << 16
 
 var (
-	dstVFSHandler func(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error)
-	dstVFSProcDir func(fd int) ([]string, bool)
-	dstVFSMarks   [dstVFSMaxFD]uint8
+	dstVFSHandler    func(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error)
+	dstVFSProcDir    func(fd int) ([]string, bool)
+	dstVFSReadlinkFn func(node uint32, name string) (target string, handled bool, err error)
+	dstVFSMarks      [dstVFSMaxFD]uint8
 )
 
 // dstVFSRegister installs the handler. nil removes it and clears every mark, so a descriptor
@@ -30,10 +31,18 @@ func dstVFSRegister(fn func(op, node uint32, fd int, name, name2 string, flag in
 	dstVFSHandler = fn
 	if fn == nil {
 		dstVFSProcDir = nil
+		dstVFSReadlinkFn = nil
 		for i := range dstVFSMarks {
 			dstVFSMarks[i] = 0
 		}
 	}
+}
+
+// dstVFSReadlinkRegister installs the readlink handler. nil removes it.
+//
+//go:linkname dstVFSReadlinkRegister
+func dstVFSReadlinkRegister(fn func(node uint32, name string) (target string, handled bool, err error)) {
+	dstVFSReadlinkFn = fn
 }
 
 // dstVFSProcDirRegister installs the listing reader for a marked synthetic /proc directory.
@@ -80,6 +89,18 @@ func dstVFSPath(op uint32, name, name2 string, flag int, perm uint32, a int64) (
 		return -1, 0, 0, 0, 0, false, nil
 	}
 	return fn(op, dstNodeGet(), -1, name, name2, flag, perm, a, nil)
+}
+
+// dstVFSReadlink offers a readlink to the handler. Only a path operation inside a bubble, like
+// dstVFSPath; a handler that does not own the link reports false and the stock syscall runs.
+//
+//go:linkname dstVFSReadlink
+func dstVFSReadlink(name string) (target string, handled bool, err error) {
+	fn := dstVFSReadlinkFn
+	if fn == nil || !dstInBubble() {
+		return "", false, nil
+	}
+	return fn(dstNodeGet(), name)
 }
 
 // dstVFSFd offers a descriptor operation to the handler when fd is marked.

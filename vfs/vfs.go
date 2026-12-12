@@ -44,9 +44,10 @@
 // [Install] routes a bubble's os calls on paths under a node's scratch directory to that node's
 // mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, and fsync, fdatasync,
 // write, pwrite and ftruncate on the descriptors it opened. The same interposer answers
-// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`) from a small synthetic view built
-// from the node's identity and its open VFS descriptors; an unknown path there is ENOENT and is
-// counted. Without an interposer the caller reports each fsync of a raw handle with [Mount.Sync].
+// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo` and `/proc/meminfo`
+// from a small synthetic view built from the node's identity and its open VFS descriptors; every
+// other path under /proc is ENOENT and is counted. Without an interposer the caller reports each
+// fsync of a raw handle with [Mount.Sync].
 //
 // # Faults
 //

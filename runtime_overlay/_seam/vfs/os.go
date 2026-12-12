@@ -83,3 +83,19 @@ func dstVFSChtimes(name string, mtime time.Time) (bool, error) {
 	_, _, _, _, _, ok, err := dstVFSPath(dstVFSOpChtimes, name, "", 0, 0, a)
 	return ok, err
 }
+
+//go:linkname dstVFSReadlinkPath runtime.dstVFSReadlink
+func dstVFSReadlinkPath(name string) (target string, handled bool, err error)
+
+// dstVFSReadlink is readlink's routed branch: a simulated link answers from the interposer, and
+// any other path keeps the stock syscall. A handler error is wrapped like os.readlink's own.
+func dstVFSReadlink(name string) (string, bool, error) {
+	target, ok, err := dstVFSReadlinkPath(name)
+	if !ok {
+		return "", false, nil
+	}
+	if err != nil {
+		return "", true, &PathError{Op: "readlink", Path: name, Err: err}
+	}
+	return target, true, nil
+}

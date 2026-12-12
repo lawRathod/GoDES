@@ -140,6 +140,13 @@ func TestContractGCSuppressed(t *testing.T) {
 // seam. With one P and a non-cooperative spinner, the main goroutine's 100ms
 // timer cannot fire until the spinner finishes; with the seam off, sysmon
 // retakes the P and the timer fires on schedule.
+//
+// The verdict is the outcome ("done" or "timer"), not an elapsed-time bound:
+// time.Since reads the host clock, and a loaded machine can deschedule the
+// child for seconds after sysmon has already retaken the P. The seam-on case
+// only checks that the spinner really outlasted the 100ms timer, so the
+// "done" outcome proves the timer could not run; load makes that interval
+// longer, never shorter.
 func TestContractSysmonOff(t *testing.T) {
 	declareContract(t, "hooks/runtime/proc.hook:55")
 
@@ -153,8 +160,8 @@ func TestContractSysmonOff(t *testing.T) {
 	if _, err := fmt.Sscanf(field(t, on, "SYSMON"), "done elapsed=%d", &onElapsed); err != nil {
 		t.Fatalf("bad SYSMON line: %v", err)
 	}
-	if onElapsed < 300 {
-		t.Fatalf("seam on: timer fired after %dms, sysmon retook the P", onElapsed)
+	if onElapsed < 100 {
+		t.Fatalf("seam on: the spinner finished after %dms, before the 100ms timer was armed", onElapsed)
 	}
 
 	off := mustChild(t, "TestChildSysmon", map[string]string{
@@ -168,9 +175,9 @@ func TestContractSysmonOff(t *testing.T) {
 	if _, err := fmt.Sscanf(field(t, off, "SYSMON"), "timer elapsed=%d", &offElapsed); err != nil {
 		t.Fatalf("bad SYSMON line: %v", err)
 	}
-	if offElapsed > 8000 {
-		t.Fatalf("seam off: timer fired after %dms, expected about 100ms", offElapsed)
-	}
+	// "timer" is the whole contract: the 100ms timer fired while the spinner
+	// was still runnable, so sysmon retook the P. offElapsed includes any time
+	// the host descheduled the child and is deliberately not bounded.
 }
 
 func TestChildSysmon(t *testing.T) {

@@ -23,6 +23,8 @@ type Node struct {
 	UID      int    `json:"uid"`
 	GID      int    `json:"gid"`
 	NumCPU   int    `json:"num_cpu"`
+	// MemBytes is the memory the node reports in /proc/meminfo's MemTotal.
+	MemBytes int64  `json:"mem_bytes"`
 	Zone     string `json:"zone"`
 	// EnvKeys is the environment variable names the node declared, sorted. It
 	// carries keys only: a record must not copy a service's secret values.
@@ -35,13 +37,16 @@ type Node struct {
 // CPUs, and UTC. A zero UID, GID, NumCPU or ZoneOffset in a partly filled
 // value also means the default; NumCPU must be positive.
 type NodeIdentity struct {
-	Hostname   string
-	Username   string
-	Name       string
-	UID        int
-	GID        int
-	Home       string
-	NumCPU     int
+	Hostname string
+	Username string
+	Name     string
+	UID      int
+	GID      int
+	Home     string
+	NumCPU   int
+	// MemBytes is the node's physical memory, as /proc/meminfo's MemTotal.
+	// The zero value means DefaultNodeIdentity's 4 GiB.
+	MemBytes   int64
 	Zone       string
 	ZoneOffset time.Duration
 }
@@ -61,6 +66,7 @@ func DefaultNodeIdentity(name string) NodeIdentity {
 		GID:      1000,
 		Home:     "/home/godes",
 		NumCPU:   4,
+		MemBytes: 4 << 30,
 		Zone:     "UTC",
 	}
 }
@@ -89,6 +95,9 @@ func (id NodeIdentity) withDefaults(name string) NodeIdentity {
 	}
 	if id.NumCPU <= 0 {
 		id.NumCPU = def.NumCPU
+	}
+	if id.MemBytes <= 0 {
+		id.MemBytes = def.MemBytes
 	}
 	if id.Zone == "" {
 		id.Zone = def.Zone
@@ -241,6 +250,16 @@ func NodeNameAt(index uint32) string {
 	return ""
 }
 
+// NodeNumCPU is the processor count the calling goroutine's node reports. It
+// is the same value runtime.NumCPU returns inside the bubble and the one
+// /proc/cpuinfo enumerates; ok is false outside a bubble.
+func NodeNumCPU() (int, bool) { return nodeNumCPU() }
+
+// NodeMemoryBytes is the physical memory the calling goroutine's node reports
+// as /proc/meminfo's MemTotal; zero means the default in DefaultNodeIdentity.
+// ok is false outside a bubble.
+func NodeMemoryBytes() (int64, bool) { return nodeMemBytes() }
+
 // NodeSyscallValues is the pid, ppid, tid and uid/gid family the raw-syscall
 // layer answers for index, plus the node's name. The values use the same
 // defaults as the runtime table: pid 1000+index, every other id 1000, unless
@@ -284,6 +303,7 @@ func Nodes() []Node {
 			UID:      uid,
 			GID:      gid,
 			NumCPU:   identity.NumCPU,
+			MemBytes: identity.MemBytes,
 			Zone:     identity.Zone,
 			EnvKeys:  envKeys(cfg.Env),
 		}

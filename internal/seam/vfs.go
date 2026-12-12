@@ -12,3 +12,8 @@ type VFSHandler = func(op, node uint32, fd int, name, name2 string, flag int, pe
 // false when fd was not opened by the handler as such a directory, so package os takes its
 // stock readdir path.
 type VFSProcDirHandler = func(fd int) ([]string, bool)
+
+// VFSReadlinkHandler returns the target of a simulated symbolic link. handled=false sends the
+// call down its stock path (a path outside /proc, or a descriptor the handler does not own, so a
+// library that readlinks /proc/self/fd for a socket still sees the host's answer).
+type VFSReadlinkHandler = func(node uint32, name string) (target string, handled bool, err error)

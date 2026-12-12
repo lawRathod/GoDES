@@ -9,3 +9,7 @@
 		}
 		return nil
 	}
+@@ after	func readlink(name string) (string, error) {
+	if target, ok, err := dstVFSReadlink(name); ok {
+		return target, err
+	}
