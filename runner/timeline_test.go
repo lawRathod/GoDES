@@ -33,7 +33,7 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 
 	ledger := rtseam.CPULedger{
 		BucketNs: 100 * time.Millisecond.Nanoseconds(),
-		Buckets:  600,
+		Buckets:  2000,
 		Nodes: []rtseam.CPUNode{
 			{Index: 0},
 			{Index: 1, BusyPs: 2_000_000_000, Series: []uint64{2_000_000_000, 0}},
@@ -125,11 +125,11 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 }
 
 // TestTimelineSpanUsesTheRunNotTheLedgersCapacity pins the workerpool-shaped
-// case: the CPU ledger always has 600 buckets, but a 71ms run must not write a
-// 60s timeline.
+// case: the CPU ledger has 2000 buckets (200 s), but a 71ms run must not write a
+// 200 s timeline.
 func TestTimelineSpanUsesTheRunNotTheLedgersCapacity(t *testing.T) {
 	rec := Record{CPU: &CPU{HorizonMs: 71}}
-	ledger := rtseam.CPULedger{BucketNs: 100 * time.Millisecond.Nanoseconds(), Buckets: 600,
+	ledger := rtseam.CPULedger{BucketNs: 100 * time.Millisecond.Nanoseconds(), Buckets: 2000,
 		Nodes: []rtseam.CPUNode{{Index: 0, Series: []uint64{1_000_000}}}}
 	buckets, span, truncated := timelineSpan(rec, nil, nil, ledger)
 	if truncated || buckets != 1 || span != 100 {

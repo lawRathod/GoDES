@@ -35,7 +35,7 @@ type timelineMeta struct {
 	GridMs  int64  `json:"grid_ms"`
 	SpanMs  int64  `json:"span_ms"`
 	// CPUSpanMs is where the CPU ledger's evidence ends when the run outlives
-	// its 600 buckets. Omitted when the ledger covers the whole span.
+	// its 200 s table. Omitted when the ledger covers the whole span.
 	CPUSpanMs int64          `json:"cpu_span_ms,omitempty"`
 	Truncated bool           `json:"truncated,omitempty"`
 	Nodes     []timelineNode `json:"nodes"`
@@ -181,7 +181,7 @@ func timelineNodes(nodes []NodeRecord) []timelineNode {
 }
 
 // timelineSpan is the grid length: the longest evidence the run left, capped
-// at the CPU ledger's 600 buckets. The cap is stated, never silently applied.
+// at 200 s of 100 ms buckets. The cap is stated, never silently applied.
 func timelineSpan(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.CPULedger) (buckets int, spanMs int64, truncated bool) {
 	// The ledger's slice is its fixed capacity, not the run's length. The
 	// virtual span is what the runner measured, extended by the last bucket

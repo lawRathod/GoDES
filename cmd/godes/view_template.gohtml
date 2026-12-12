@@ -339,7 +339,7 @@
   $("timeline-hint").textContent = tl.present
     ? "Per-node swimlanes on the run's " + ((tl.meta && tl.meta.grid_ms) || 100) + " ms virtual-time grid" +
       (tl.meta && tl.meta.truncated ? " (truncated at the " + ((tl.meta.span_ms / ((tl.meta.grid_ms) || 100)) | 0) + "-bucket cap)" : "") +
-      (tl.meta && tl.meta.cpu_span_ms ? "; the CPU ledger's 60 s table ends earlier and is marked" : "") + "."
+      (tl.meta && tl.meta.cpu_span_ms ? "; the CPU ledger's 200 s table ends earlier and is marked" : "") + "."
     : "No timeline.ndjson beside this record: showing the record's series and phases only.";
 
   const stats = [
