@@ -262,6 +262,12 @@ type ptrStructArrayKey struct {
 	n uint32
 }
 
+// ptrStructIfaceKey has no direct pointer field: its only address-dependent
+// part is the dynamic value stored in the interface. The struct's hasher
+// reaches it through the interface's typehash, which must follow the dynamic
+// pointer's virtual identity rather than the interface's data word.
+type ptrStructIfaceKey struct{ e any }
+
 // ptrStructMapOrder builds maps whose keys are structs containing pointers in
 // several shapes: a plain pointer field (both the 16-byte generic path and the
 // eight-byte fast64 path), a nested struct with an array of pointers, a mixed
@@ -401,6 +407,22 @@ func ptrStructMapOrder(size int) (string, int) {
 	}
 	for _, v := range mm {
 		fmt.Fprintf(&b, "m%d,", v)
+	}
+	b.WriteByte('|')
+
+	// An interface-only struct key: no direct pointer field, so the dynamic
+	// pointer inside the interface is the only address-dependent word.
+	em := make(map[ptrStructIfaceKey]int)
+	for i := 0; i < size; i++ {
+		em[ptrStructIfaceKey{e: any(objs[i])}] = i
+	}
+	for i := 0; i < size; i++ {
+		if v, ok := em[ptrStructIfaceKey{e: any(objs[i])}]; !ok || v != i {
+			bad++
+		}
+	}
+	for _, v := range em {
+		fmt.Fprintf(&b, "e%d,", v)
 	}
 	b.WriteByte('|')
 
