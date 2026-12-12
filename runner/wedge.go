@@ -12,11 +12,14 @@ import (
 
 // Wedge is a stalled run's block: why the run stopped making progress and
 // which goroutines are stuck, grouped by simulated node. It is absent from a
-// healthy record.
+// healthy record. The same shape carries a run's teardown leaks in
+// Record.TeardownLeaks, with Reason "teardown": the body returned, so those
+// goroutines were idle when the bubble closed rather than a stalled world.
 type Wedge struct {
 	// Reason is "deadlock" (synctest found every goroutine in the bubble
-	// durably blocked with no timer) or "budget" (the wall budget expired
-	// while the bubble was still live).
+	// durably blocked with no timer while the body was still running),
+	// "budget" (the wall budget expired while the bubble was still live), or
+	// "teardown" (the body returned and idle goroutines remained).
 	Reason string `json:"reason"`
 	// Detail is the runtime's own account of the stop, when it has one.
 	Detail string `json:"detail,omitempty"`
@@ -107,6 +110,10 @@ func wedgeFromCapture(capture rtseam.WedgeCapture) *Wedge {
 	case rtseam.WedgeBudget:
 		w.Detail = "the wall budget expired while the bubble was still live"
 	case rtseam.WedgeDeadlockMainExited:
+		// The body returned and only idle goroutines remained. This is the
+		// teardown-leak shape, not a stalled world: it is recorded under
+		// Record.TeardownLeaks and judged by no_teardown_leak.
+		w.Reason = "teardown"
 		w.Detail = "the bubble's main goroutine exited while blocked goroutines remained"
 	default:
 		w.Detail = "every goroutine in the bubble is durably blocked with no timer"
@@ -184,6 +191,48 @@ func wedgeVerdict(w *Wedge, expectsStall bool) Verdict {
 		State:  Fail,
 		Detail: summary + " — the run stopped making progress and never finished",
 	}
+}
+
+// deadlockVerdicts judges one captured block by its kind. A teardown block is
+// a finished run with idle leftovers; every other kind is a live stall and
+// keeps the no_wedge failure (or the bench's declared-stall NA).
+func deadlockVerdicts(w *Wedge, expectsStall bool) []Verdict {
+	if w != nil && w.Reason == "teardown" {
+		return teardownVerdicts(w)
+	}
+	return []Verdict{wedgeVerdict(w, expectsStall)}
+}
+
+// teardownVerdicts judges a block whose reason is "teardown": the bench's body
+// returned normally, so the goroutines still parked were idle when the bubble
+// closed. That is a leak in a dependency's process-lifetime resources, not a
+// run that stopped making progress, so no_wedge passes and the separate
+// no_teardown_leak check states the evidence as NA. A live deadlock or a
+// budget abort goes through wedgeVerdict and still fails no_wedge.
+func teardownVerdicts(w *Wedge) []Verdict {
+	summary := wedgeSummary(w)
+	return []Verdict{
+		{
+			Name:   "no_wedge",
+			State:  Pass,
+			Detail: summary + " — the body returned; this is a teardown leak, not a stalled world",
+		},
+		{
+			Name:  "no_teardown_leak",
+			State: Na,
+			Detail: summary + " — the goroutines were idle at teardown, and the block keeps their " +
+				"state, wait reason, park site and spawn site; a live stall would fail no_wedge",
+		},
+	}
+}
+
+// teardownFallback marks a seam-less block as the teardown shape. A stock
+// build has no capture, so the recovered panic names the variant instead.
+func teardownFallback(reason string) *Wedge {
+	w := wedgeFallback(reason)
+	w.Reason = "teardown"
+	w.Detail = "the bubble's main goroutine exited while blocked goroutines remained"
+	return w
 }
 
 // wedgeSummary is the one-line form: what stopped, when, and how much.

@@ -152,9 +152,12 @@ func benchFor(name string, pins *Pins) runner.Bench[*System] {
 		return cfg
 	}
 	return runner.Bench[*System]{
-		Name:    name,
-		Seeds:   []int64{1},
-		Budget:  2 * time.Minute,
+		Name:  name,
+		Seeds: []int64{1},
+		// The wall bound is headroom, not the world's length: a drawn world on
+		// one P can take minutes of real time to advance its 15 s of virtual
+		// time, and the budget only has to end a genuinely stuck bubble.
+		Budget:  5 * time.Minute,
 		Horizon: time.Duration(runMs+drainMs) * time.Millisecond,
 		Phases: func(s *System) []runner.Phase {
 			out := []runner.Phase{

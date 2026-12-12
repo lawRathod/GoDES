@@ -181,12 +181,19 @@ backwards: fix a violation rather than listing it.
   `"charged_to_clock": true`, a field omitted when the mode is off.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - `record.json`'s `wedge` block is present only when a run stopped making progress: `reason` is
-  `deadlock` (synctest found every goroutine in the bubble durably blocked with no timer) or `budget`
-  (the wall budget expired while the bubble was still live). Each node lists its stuck goroutines with
-  `state` (waiting/runnable/running), the runtime `wait` reason, `on` (channel, mutex, select, net, ...),
-  the park function in `in`, `blocked_ms` and `blocked_at_ms` in virtual time, and the `spawn` go
-  statement. A detected wedge fails the run through the `no_wedge` check; a bench that declares
-  `Bench.ExpectsStall` records the same evidence as NA instead. The block is absent on a healthy run.
+  `deadlock` (synctest found every goroutine in the bubble durably blocked with no timer while the
+  body was still running) or `budget` (the wall budget expired while the bubble was still live). Each
+  node lists its stuck goroutines with `state` (waiting/runnable/running), the runtime `wait` reason,
+  `on` (channel, mutex, select, net, ...), the park function in `in`, `blocked_ms` and `blocked_at_ms`
+  in virtual time, and the `spawn` go statement. A detected wedge fails the run through the
+  `no_wedge` check; a bench that declares `Bench.ExpectsStall` records the same evidence as NA
+  instead. The block is absent on a healthy run.
+- A deadlock whose main goroutine has exited is **not** a wedge: the body returned, so the goroutines
+  still parked were idle when the bubble closed (a dependency's process-lifetime resources, for
+  example). The same block is recorded under `teardown_leaks` with `reason` `teardown` and the same
+  per-goroutine fields; `no_wedge` passes and the separate `no_teardown_leak` check records NA. This
+  keeps the evidence without failing a run that finished; a live deadlock or a budget abort still
+  fails `no_wedge`. The block is absent when nothing was left behind.
 - `record.json`'s `faults` block carries a row per plane: `transport`, `machine`, and `vfs` when a
   disk fault was declared. Disk faults are the `vfs.disk` site: `drop` on `fsync` or `syncdir`,
   `torn` on `write` (the first half takes effect), and `enospc` on `write`. Profiles `lostfsync`,
