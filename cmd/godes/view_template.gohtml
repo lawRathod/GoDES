@@ -1064,11 +1064,11 @@
     // later loop cannot bury the short red window under the same colour.
     for (const ph of ["after", "before", "burst"]) {
       for (const [a, b] of phaseSegments[ph] || []) {
-        svgEl("line", {
-          x1: px(a.x), y1: py(a.y), x2: px(b.x), y2: py(b.y),
-          stroke: phaseColor[ph],
-          "stroke-width": ph === "burst" ? 3.4 : 2.6, "stroke-linecap": "round", "stroke-linejoin": "round",
-        }, body);
+        const line = {x1: px(a.x), y1: py(a.y), x2: px(b.x), y2: py(b.y), "stroke-linecap": "round", "stroke-linejoin": "round"};
+        // The trigger is the shortest phase; a white outline keeps it from
+        // disappearing into the longer after-path where they overlap.
+        if (ph === "burst") svgEl("line", Object.assign({stroke: "#fff", "stroke-width": 6.4}, line), body);
+        svgEl("line", Object.assign({stroke: phaseColor[ph], "stroke-width": ph === "burst" ? 3.4 : 2.6}, line), body);
       }
     }
     // Control last, grey and dashed on top of the armed path: its dashes leave
