@@ -27,10 +27,11 @@ Rerun the exact world one record describes and verify it reproduced.
 
 The record holds every input a rerun needs: the seed, the resolved fault
 schedule, the pins' values, the scheduler policy, the node declarations, the
-test or bench and its package, plus the build identity (toolchain, overlay
-digest, x/sys version, commit and dirty flag) and the trace digest. Replay
-rebuilds the command from those inputs, runs it in a fresh process, and
-compares the fingerprint and the SEAMTRACE hash.
+environment the bench declared, the test or bench and its package, plus the
+build identity (toolchain, overlay digest, x/sys version, commit and dirty flag)
+and the trace digest. Replay rebuilds the command from those inputs, restores
+exactly the recorded environment and no ambient selector, runs it in a fresh
+process, and compares the fingerprint and the SEAMTRACE hash.
 
 A record from a different toolchain, overlay, x/sys version or commit is
 refused instead of rerun. A record from a dirty worktree is refused too: a
@@ -325,7 +326,9 @@ func rerunTestTimeout(ms int64) string {
 
 // replayEnv is a clean environment plus the record's inputs. Selectors that
 // would let the shell change the rerun are dropped, so the record is the only
-// source of the world.
+// source of the world. The record's env map is restored exactly: every name it
+// lists is removed from the inherited environment first, then a non-empty value
+// is put back. An unset name stays unset rather than adopting the shell's.
 func replayEnv(rec replayRecord) []string {
 	in := rec.Inputs
 	drop := map[string]bool{}
@@ -334,10 +337,22 @@ func replayEnv(rec replayRecord) []string {
 		"DSTWINDOW", "DSTPIN", "DSTPINFILE", "DSTSTRICT", "DSTFAULTS_RESOLVED", "DST_RECORD",
 		"DST_RECORD_TAGS", "DST_RECORD_OVERLAY", "GODES_SEED_CHILD", "GODES_RUN_TARGET",
 		"GODES_RUN_DIR", "GODES_RUN_TEST_FN", "GODES_RUN_GODES_ROOT", "GODES_RUN_DIRTY",
+		"GODES_EXPERIMENT",
 	} {
 		drop[name] = true
 	}
-	out := make([]string, 0, len(os.Environ())+8)
+	// Every DST* name is the runner's, not the shell's: the record restates
+	// the selectors it needs and captures the DST_* world knobs it ran with.
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		if strings.HasPrefix(name, "DST") {
+			drop[name] = true
+		}
+	}
+	for name := range in.Env {
+		drop[name] = true
+	}
+	out := make([]string, 0, len(os.Environ())+len(in.Env)+8)
 	for _, kv := range os.Environ() {
 		name, _, _ := strings.Cut(kv, "=")
 		if drop[name] {
@@ -360,6 +375,16 @@ func replayEnv(rec replayRecord) []string {
 	if in.Arm == "armed" && len(in.Faults) > 0 {
 		if raw, err := json.Marshal(in.Faults); err == nil {
 			out = append(out, "DSTFAULTS_RESOLVED="+string(raw))
+		}
+	}
+	names := make([]string, 0, len(in.Env))
+	for name := range in.Env {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
+		if value := in.Env[name]; value != "" {
+			out = append(out, name+"="+value)
 		}
 	}
 	return out
@@ -470,12 +495,23 @@ func compareReplayInputs(want, got *runner.Inputs) []string {
 	add("seed", want.Seed, got.Seed)
 	add("profile", want.Profile, got.Profile)
 	add("arm", want.Arm, got.Arm)
+	add("env", envOrEmpty(want.Env), envOrEmpty(got.Env))
 	add("faults", want.Faults, got.Faults)
 	add("windows", want.Windows, got.Windows)
 	add("pins", want.Pins, got.Pins)
 	add("sched", want.Sched, got.Sched)
 	add("nodes", want.Nodes, got.Nodes)
 	return diffs
+}
+
+// envOrEmpty makes an absent environment block compare equal to an empty one:
+// a record written before the block existed states no settings, which is the
+// same input as a run that declared none.
+func envOrEmpty(env map[string]string) map[string]string {
+	if env == nil {
+		return map[string]string{}
+	}
+	return env
 }
 
 // traceEvent is one parsed trace.events line.

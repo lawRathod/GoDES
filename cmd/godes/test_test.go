@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"os"
 	"os/exec"
@@ -206,7 +207,19 @@ func TestGodesTestSampleModule(t *testing.T) {
 	}
 	replay = replayCommandIn(t, out)
 	baseline := recordPathFromReplayCommand(t, replay)
-	perturbed, code := runCmdEnv(t, dir, []string{"GODES_SAMPLE_EXTRA_GOROUTINE=1"}, "sh", "-c", replay)
+
+	// The shell cannot substitute a world: replay restores the recorded
+	// environment, so setting the knob only on the command line changes
+	// nothing and the baseline still passes.
+	again, code := runCmdEnv(t, dir, []string{"GODES_SAMPLE_EXTRA_GOROUTINE=1"}, "sh", "-c", replay)
+	if code != 0 || !strings.Contains(again, "replay: PASS") {
+		t.Fatalf("a shell-only perturbation changed the replay; the record must be the only source of the world:\n%s", again)
+	}
+
+	// A record that does carry the knob replays it, and that is a different
+	// world: the extra goroutine must be the first divergent event.
+	perturbedRecord := recordWithEnv(t, baseline, "GODES_SAMPLE_EXTRA_GOROUTINE", "1")
+	perturbed, code := runCmd(t, dir, "go", "tool", "godes", "replay", perturbedRecord)
 	if code == 0 {
 		t.Fatalf("the perturbed replay passed; want the first divergent event:\n%s", perturbed)
 	}
@@ -266,6 +279,50 @@ func recordPathFromReplayCommand(t *testing.T, command string) string {
 	t.Helper()
 	path := strings.TrimSpace(strings.TrimPrefix(command, "go tool godes replay"))
 	return strings.Trim(strings.TrimSpace(path), "'")
+}
+
+// recordWithEnv writes a copy of the record with one more environment entry,
+// so a test can ask what replay does when the record really carries a
+// different world. The original record is left untouched.
+func recordWithEnv(t *testing.T, path, name, value string) string {
+	t.Helper()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("reading %s: %v", path, err)
+	}
+	var rec map[string]any
+	if err := json.Unmarshal(b, &rec); err != nil {
+		t.Fatalf("decoding %s: %v", path, err)
+	}
+	inputs, _ := rec["inputs"].(map[string]any)
+	if inputs == nil {
+		t.Fatalf("%s has no inputs block", path)
+	}
+	env, _ := inputs["env"].(map[string]any)
+	if env == nil {
+		env = map[string]any{}
+		inputs["env"] = env
+	}
+	env[name] = value
+	out, err := json.MarshalIndent(rec, "", "  ")
+	if err != nil {
+		t.Fatalf("encoding %s: %v", path, err)
+	}
+	// The modified record must sit beside the original trace.events: replay
+	// reads that file to name the first divergent event.
+	f, err := os.CreateTemp(filepath.Dir(path), "record-perturbed-*.json")
+	if err != nil {
+		t.Fatalf("creating a modified record beside %s: %v", path, err)
+	}
+	dst := f.Name()
+	if _, err := f.Write(out); err != nil {
+		f.Close()
+		t.Fatalf("writing %s: %v", dst, err)
+	}
+	if err := f.Close(); err != nil {
+		t.Fatalf("closing %s: %v", dst, err)
+	}
+	return dst
 }
 
 // rerunRecordPath is the record the rerun wrote, printed by replay so the

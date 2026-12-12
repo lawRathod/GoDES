@@ -18,7 +18,7 @@ import (
 )
 
 func TestLifecycle(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "lifecycle-bench" {
+	if runner.Getenv("GODES_EXPERIMENT") != "lifecycle-bench" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=lifecycle-bench (B1: one continuous run through the whole episode)")
 	}
 	w := lifecycleWorldFromEnv()

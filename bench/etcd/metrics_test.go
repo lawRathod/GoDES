@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os"
 	"strconv"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ import (
 )
 
 func TestMetrics(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "metrics" {
+	if runner.Getenv("GODES_EXPERIMENT") != "metrics" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=metrics (it measures the metric the gate actually reads)")
 	}
 	w := metricsWorldFromEnv()

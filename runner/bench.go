@@ -221,6 +221,15 @@ type Bench[S any] struct {
 	// first runs.
 	NodeFaults []faults.Fault
 	NodeNames  []string
+	// Env names the host environment variables this bench reads before Run,
+	// for example TEMPORAL_PINS. The runner captures their values outside the
+	// synctest bubble and records them in the row's inputs; replay restores
+	// exactly those values, and a recorded empty value means "unset". A read
+	// through runner.Getenv that is not declared here fails the run, so a
+	// record cannot silently omit what selected its world. GODES_EXPERIMENT,
+	// DSTWINDOW and the DST_* world-knob namespace are captured without a
+	// declaration.
+	Env []string
 	// NodeControl returns how the runner stops and starts the nodes a
 	// scheduled crash names, once the world is built. It is called after Build
 	// and before Drive only when the schedule has a node fault; every node a
@@ -285,6 +294,7 @@ const armsEnv = "DSTARMS"
 // point: a test function that calls it has no lifecycle left to get wrong.
 func Run[S any](t *testing.T, b Bench[S]) {
 	t.Helper()
+	defer envReadsResume()
 	if os.Getenv(pinsHelpEnv) != "" {
 		if b.World == nil {
 			t.Fatalf("runner: %s: declares no World, so it has no knobs to pin", b.Name)
@@ -874,7 +884,10 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	recTags := os.Getenv("DST_RECORD_TAGS")
 	recOverlay := os.Getenv("DST_RECORD_OVERLAY")
 	recDirty := os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true"
-	renv := captureRunEnv()
+	renv, err := captureRunEnv(b)
+	if err != nil {
+		t.Fatalf("%v", err)
+	}
 	var (
 		recTrace  TraceRecord
 		recEvents []rtseam.TraceEvent

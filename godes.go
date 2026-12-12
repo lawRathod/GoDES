@@ -105,6 +105,13 @@ type Options struct {
 	// selects it).
 	NodePriority map[string]uint8
 
+	// Env names the host environment variables this test reads before Run,
+	// for example a knob that selects the cell. The runner captures their
+	// values outside the synctest bubble and records them; replay restores
+	// exactly those values. A read through godes.Getenv that is not declared
+	// here fails the seed rather than writing a record replay cannot trust.
+	Env []string
+
 	// NodeControl returns the Stop and Start callbacks a scheduled crash needs,
 	// once the world is built. A pause needs none. The callbacks are the test's
 	// own: Stop abandons the node's process after the crash has cut its disk and
@@ -370,6 +377,7 @@ func runSeed(t *testing.T, opts Options, fn func(*World), s int64, onRecord func
 		NodePriority: opts.NodePriority,
 		NodeFaults:   opts.NodeFaults,
 		NodeNames:    opts.NodeNames,
+		Env:          opts.Env,
 		ExpectsStall: opts.ExpectsStall,
 		// A user's test may hold package-level state that adopts the first
 		// bubble (context's closed channel is one), and the armed and control
@@ -400,6 +408,12 @@ func runSeed(t *testing.T, opts Options, fn func(*World), s int64, onRecord func
 	}
 	runner.Run(t, b)
 }
+
+// Getenv reads a host environment variable for a test that calls Run, and
+// records that the test read it. Declare the name in Options.Env: the runner
+// captures the value outside the synctest bubble and replay restores it, so a
+// cell selected by the environment is still reproducible from its record.
+func Getenv(name string) string { return runner.Getenv(name) }
 
 // budgetOf is a seed's wall-clock limit. Zero means one minute: a user test
 // should not have to name a budget to get the runner's wedge protection.

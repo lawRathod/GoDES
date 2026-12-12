@@ -3,7 +3,6 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"strings"
 	"testing"
 	"time"
@@ -14,7 +13,7 @@ import (
 )
 
 func TestQuota(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "quota" {
+	if runner.Getenv("GODES_EXPERIMENT") != "quota" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=quota (it measures; its checks state what an operator expects to recover the member)")
 	}
 	w := quotaWorldFromEnv()

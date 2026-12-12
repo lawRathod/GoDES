@@ -3,7 +3,6 @@ package etcd
 import (
 	"context"
 	"fmt"
-	"os"
 	"testing"
 	"time"
 
@@ -12,7 +11,7 @@ import (
 )
 
 func TestRecovery(t *testing.T) {
-	if os.Getenv("GODES_EXPERIMENT") != "recovery-bench" {
+	if runner.Getenv("GODES_EXPERIMENT") != "recovery-bench" {
 		t.Skip("experiment driver: set GODES_EXPERIMENT=recovery-bench (it measures, it asserts nothing beyond its own check)")
 	}
 	runner.Run(t, runner.Bench[*System]{
@@ -58,7 +57,7 @@ func TestRecovery(t *testing.T) {
 }
 
 func recoveryArm() string {
-	if v := os.Getenv("DST_STORM_RETRY"); v != "" {
+	if v := runner.Getenv("DST_STORM_RETRY"); v != "" {
 		return v
 	}
 	return "sync"
@@ -130,7 +129,7 @@ func (s *System) RecoveryChecks() []runner.Verdict {
 func (s *System) mark(phase string) { s.marks = append(s.marks, phase) }
 
 func (s *System) stormPolicy() string {
-	if v := os.Getenv("DST_STORM_RETRY"); v != "" {
+	if v := runner.Getenv("DST_STORM_RETRY"); v != "" {
 		return v
 	}
 	return "sync"
