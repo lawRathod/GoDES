@@ -116,7 +116,11 @@ backwards: fix a violation rather than listing it.
   Each row's `inputs` block states the seed, the resolved fault schedule and windows, the pins'
   values, the scheduler, the node declarations, the host environment the bench declared
   (`env`, with an empty value meaning "unset"), the command and package, and the trace digest;
-  `trace.events` beside it keeps the verbatim prefix that names the first divergent event. The
+  `trace.events` beside it keeps the first 262,144 events, a rolling tail of the last 65,536, and
+  a checkpoint hash every 4,096 events. The retained events name the first divergent event by
+  index, kind, goroutine and site; a divergence between the two retained ranges is bounded by its
+  first differing checkpoint. A row written from inside the bubble (a run failure or an assertion
+  abort) carries the same `inputs` block, resolved before the bubble. The
   top-level `commit`, `dirty`, `toolchain`, `overlay` and `xsys` fields are the build identity a
   replay refuses on.
 - `go tool godes view <record.json|run dir> [-control <record.json>] [-o out.html]` writes one
@@ -133,11 +137,15 @@ backwards: fix a violation rather than listing it.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
-  first divergent event's index, kind, goroutine and site.
+  first divergent event's index, kind, goroutine and site, including one past the 262,144-event
+  prefix when it falls in the retained tail.
 - A bench or `godes` test that reads the host environment reads it through `runner.Getenv` (or
   `godes.Getenv`) and declares the name in `Bench.Env` / `Options.Env`. `Run` captures those values
   outside the synctest bubble, records them in `inputs.env`, and refuses a set variable that was not
-  declared; a direct `os.Getenv` in bench code fails `cmd/godes`'s environment test. Replay removes
+  declared; a direct `os.Getenv` in bench code fails `cmd/godes`'s environment test. A read inside
+  the bubble is served from the captured snapshot when the name is declared (or runner-owned), and
+  fails loudly otherwise instead of seeing the node's empty environment. `runner.Pins` and
+  `runner.ApplyPins` likewise answer from the pre-bubble snapshot inside the bubble. Replay removes
   the ambient `GODES_EXPERIMENT`, every `DST*` name and every declared name, then restores exactly
   the recorded values (`GODES_EXPERIMENT`, `DSTWINDOW` and the `DST_*` world knobs are captured
   without a declaration). This is why a pinned cell such as `TEMPORAL_PINS` or the etcd metastable
