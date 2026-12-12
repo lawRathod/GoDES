@@ -114,8 +114,10 @@ backwards: fix a violation rather than listing it.
 - `go tool godes view <record.json|run dir> [-control <record.json>] [-o out.html]` writes one
   self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
-  armed one, a scrubbing cursor and playback. A phase portrait appears when the record has series
-  named `offered` and `goodput`.
+  armed one, a scrubbing cursor and playback. A compact story panel shows offered, goodput, backlog,
+  retries and p99; the per-node and per-member lanes sit under a Details toggle. A phase portrait
+  appears when the record has series named `offered` and `goodput`; it clips to the before/after
+  branch range by default and marks the burst excursion off-chart, with a Full scale toggle.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
@@ -148,8 +150,9 @@ backwards: fix a violation rather than listing it.
 
 - `checks=pass:N fail:N na:N`: `NA` means no evidence, it is not a pass.
 - `timeline.ndjson` is one line per node per 100 ms virtual-time step plus a meta line and event
-  lines; it runs to the run's span or 200 s, whichever is shorter. Its `cpu_span_ms` states where
-  the CPU ledger's own 600-bucket (60 s) table ends when the run outlives it. A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
+  lines; it runs to the run's span or 200 s, whichever is shorter. The CPU ledger keeps the same
+  200 s of 100 ms buckets, and `cpu_span_ms` states where its evidence ends if a run outlives that.
+  A sample carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail),
   `dials`, `resets` and `fsyncs`; an event carries a fault-window, crash, restart, pause or phase
   boundary. It is filled only from hooks that already run in the bubble (the CPU ledger, the
   transport observer, the disk's sync observer), so it adds no goroutine or timer and is outside

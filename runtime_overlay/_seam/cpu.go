@@ -21,8 +21,10 @@ import _ "unsafe" // for go:linkname
 // harness (the "unattributed" row), and a node index past the table folds into
 // slot 0 and is counted separately.
 const (
-	dstCPUNodes    = 64
-	dstCPUBuckets  = 600
+	dstCPUNodes = 64
+	// 2000 buckets = 200 s at 100 ms, the same span as the timeline. The
+	// 180 s showcase needs the tail; a shorter table would fold it away.
+	dstCPUBuckets  = 2000
 	dstCPUBucketNs = 100 * 1000 * 1000
 	// dstCPUBubbleStart is synctestBaseTime: every bubble starts at this
 	// instant, so a bucket is a fixed slice of a run's virtual time.
