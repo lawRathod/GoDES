@@ -132,6 +132,57 @@ func TestViewControlIsEmbeddedUnderTheArmedRun(t *testing.T) {
 	}
 }
 
+// denseCountSeries is what a "count" series looks like on the 100 ms grid:
+// each point holds the events in one bucket, so ratePerSec / 10 of them.
+func denseCountSeries(ratePerSec float64, endMs, gridMs int64) runner.Series {
+	s := runner.Series{Name: "offered", Unit: "count"}
+	for at := int64(0); at <= endMs; at += gridMs {
+		s.Points = append(s.Points, runner.Point{AtMs: at, V: ratePerSec * float64(gridMs) / 1000})
+	}
+	return s
+}
+
+// The portrait's window is chosen from the armed run's pre-trigger offered
+// load: the smallest rung of the ladder that holds ten events. The etcd pair
+// (~6/s) keeps a short window; the Temporal storm (~0.8/s) needs 15 s.
+func TestViewChoosesThePhaseWindowFromOfferedLoad(t *testing.T) {
+	trigger := []runner.Phase{{Name: "storm", StartMs: 30000, EndMs: 45000}}
+	for _, tc := range []struct {
+		name  string
+		rate  float64
+		phase []runner.Phase
+		want  int64
+	}{
+		{name: "temporal storm", rate: 0.8, phase: trigger, want: 15000},
+		{name: "etcd writes", rate: 6, phase: trigger, want: 2000},
+		{name: "ten events exactly", rate: 1, phase: trigger, want: 10000},
+		{name: "sparse load caps at 30 s", rate: 0.2, phase: trigger, want: 30000},
+		{name: "no trigger uses the run", rate: 0.8, want: 15000},
+		{name: "no offered series", rate: 0, want: 1000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			rec := runner.Record{Bench: "demo", Seed: 1, Arm: "armed", Outcome: "ran", HorizonMs: 195000, Phases: tc.phase}
+			if tc.rate > 0 {
+				rec.Series = []runner.Series{denseCountSeries(tc.rate, 195000, 100)}
+			}
+			viewTestRun(t, dir, rec)
+			out := filepath.Join(dir, "view.html")
+			if err := runView([]string{dir, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			page, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := embeddedViewData(t, page)
+			if data.PhaseWindowMs != tc.want {
+				t.Fatalf("phase_window_ms = %d, want %d", data.PhaseWindowMs, tc.want)
+			}
+		})
+	}
+}
+
 func TestViewWithoutTimelineStillDrawsTheRecord(t *testing.T) {
 	dir := t.TempDir()
 	viewTestRun(t, dir, runner.Record{Bench: "demo", Seed: 2, Outcome: "ran", Series: []runner.Series{{Name: "q", Unit: "count"}}})

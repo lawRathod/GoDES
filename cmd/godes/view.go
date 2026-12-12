@@ -9,8 +9,10 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/lawRathod/GoDES/runner"
@@ -125,9 +127,12 @@ type viewMeta struct {
 
 // viewDoc is what the page's JSON block carries.
 type viewDoc struct {
-	Record   viewRecord    `json:"record"`
-	Timeline *viewTimeline `json:"timeline"`
-	Control  *viewControl  `json:"control,omitempty"`
+	Record viewRecord `json:"record"`
+	// PhaseWindowMs is the averaging window for the phase portrait. It is
+	// chosen here, once, so the armed and control paths always share it.
+	PhaseWindowMs int64         `json:"phase_window_ms"`
+	Timeline      *viewTimeline `json:"timeline"`
+	Control       *viewControl  `json:"control,omitempty"`
 }
 
 type viewControl struct {
@@ -161,7 +166,7 @@ func runView(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	doc := viewDoc{Record: rec, Timeline: tl}
+	doc := viewDoc{Record: rec, Timeline: tl, PhaseWindowMs: choosePhaseWindow(rec, tl)}
 	if *controlPath != "" {
 		crec, ctl, _, err := loadViewRecord(*controlPath)
 		if err != nil {
@@ -196,6 +201,98 @@ func runView(args []string, stdout, stderr io.Writer) error {
 	}
 	fmt.Fprintf(stdout, "view: wrote %s (%d samples, %d events, %d series)\n", dst, samples, events, len(rec.Series))
 	return nil
+}
+
+// phaseWindowLadderMs is the fixed set of averaging windows the portrait may
+// use. A finer window than the data can support turns a few discrete events
+// into a lattice of crossings, so the chooser takes the smallest rung whose
+// pre-trigger windows hold enough offered events to mean something.
+var phaseWindowLadderMs = []int64{1000, 2000, 5000, 10000, 15000, 30000}
+
+// phaseWindowEventTarget is the pre-trigger mean offered events a window must
+// hold. Below it, one workflow start or one write is a whole step of the path.
+const phaseWindowEventTarget = 10
+
+var (
+	phaseNamedWindow = regexp.MustCompile(`(?i)(^|/)(burst|trigger|slowdown)(/|$)`)
+	phaseSkippedName = regexp.MustCompile(`(?i)^(offering|drain|fault/)`)
+)
+
+// phaseWindowPhase is the declared trigger window, matching the page's own
+// search: a phase named burst, trigger or slowdown, else the first phase that
+// is not the offering, drain or fault bookkeeping.
+func phaseWindowPhase(rec viewRecord) *runner.Phase {
+	var fallback *runner.Phase
+	for i := range rec.Phases {
+		p := &rec.Phases[i]
+		if p.EndMs <= p.StartMs {
+			continue
+		}
+		if phaseNamedWindow.MatchString(p.Name) {
+			return p
+		}
+		if fallback == nil && !phaseSkippedName.MatchString(p.Name) {
+			fallback = p
+		}
+	}
+	return fallback
+}
+
+// choosePhaseWindow picks the portrait's averaging window from the offered
+// series. It uses the armed run only; the page applies the same window to the
+// control so the two paths stay comparable. With no offered data, one second
+// keeps the old behaviour.
+func choosePhaseWindow(rec viewRecord, tl *viewTimeline) int64 {
+	var offered *runner.Series
+	for i := range rec.Series {
+		if rec.Series[i].Name == "offered" {
+			offered = &rec.Series[i]
+			break
+		}
+	}
+	if offered == nil || len(offered.Points) == 0 {
+		return phaseWindowLadderMs[0]
+	}
+	grid := int64(100)
+	if tl != nil && tl.Meta != nil && tl.Meta.GridMs > 0 {
+		grid = tl.Meta.GridMs
+	}
+	// A count series samples a bucket, so 1000/grid buckets make one second;
+	// a series already in per-second units needs no conversion.
+	factor := 1000 / float64(grid)
+	if unit := strings.TrimSpace(offered.Unit); unit != "" && !strings.EqualFold(unit, "count") {
+		factor = 1
+	}
+	preEnd := int64(math.MaxInt64)
+	if p := phaseWindowPhase(rec); p != nil && p.StartMs > 0 {
+		preEnd = p.StartMs
+	}
+	sum, n := 0.0, 0
+	for _, p := range offered.Points {
+		if p.AtMs < preEnd {
+			sum += p.V
+			n++
+		}
+	}
+	if n == 0 {
+		// The trigger starts at zero, so there is no pre-trigger stretch to
+		// measure. The whole run is the next best estimate.
+		sum, n = 0, 0
+		for _, p := range offered.Points {
+			sum += p.V
+			n++
+		}
+	}
+	if n == 0 || sum <= 0 {
+		return phaseWindowLadderMs[0]
+	}
+	meanPerSec := sum / float64(n) * factor
+	for _, win := range phaseWindowLadderMs {
+		if meanPerSec*float64(win)/1000 >= phaseWindowEventTarget {
+			return win
+		}
+	}
+	return phaseWindowLadderMs[len(phaseWindowLadderMs)-1]
 }
 
 // loadViewRecord resolves a record or run directory and reads its timeline
