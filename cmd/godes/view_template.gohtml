@@ -115,7 +115,7 @@
   .region-key .before { background: #2f6fed; }
   .region-key .burst { background: #d1495b; }
   .region-key .after { background: #b45309; }
-  .region-key .control { background: #334155; }
+  .region-key .control { background: transparent; border-radius: 0; border-top: 2px dashed #6b7280; width: 14px; height: 0; }
   .events {
     padding: 10px 20px 16px; border-top: 1px solid #edf1f5; display: flex; flex-wrap: wrap; gap: 6px 8px;
     color: var(--muted); font-size: 12px;
@@ -127,8 +127,6 @@
   .phase-grid { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(280px, .9fr); gap: 18px; padding: 0 20px 20px; }
   .phase-copy { color: var(--muted); font-size: 13px; padding-top: 6px; }
   .phase-copy b { color: var(--ink); }
-  .gradient-bar { height: 10px; border-radius: 99px; background: linear-gradient(90deg, hsl(215 78% 54%), hsl(150 62% 42%), hsl(35 90% 52%)); margin: 12px 0 5px; }
-  .gradient-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; }
   table.checks { width: 100%; border-collapse: collapse; font-size: 12.5px; }
   table.checks th { text-align: left; color: var(--muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .07em; padding: 8px 20px; background: #fafbfd; border-top: 1px solid #edf1f5; border-bottom: 1px solid #edf1f5; }
   table.checks td { padding: 8px 20px; border-bottom: 1px solid #f0f3f7; vertical-align: top; }
@@ -198,7 +196,7 @@
     <div class="card-head">
       <div>
         <h2>Phase portrait</h2>
-        <div class="hint" id="phase-hint">Offered load against goodput, coloured by time.</div>
+        <div class="hint" id="phase-hint">Offered load against goodput, with the trigger window in red.</div>
       </div>
       <div class="controls">
         <button class="btn" id="phase-scale" type="button">Full scale</button>
@@ -370,6 +368,15 @@
   }
   span = Math.max(100, Math.ceil(span / 100) * 100);
   const cpuEnd = Math.min(span, (tl.meta && tl.meta.cpu_span_ms) || span);
+  // The portrait plots the loaded run: a drain window offers nothing, so its
+  // completions would draw a misleading line back to x = 0.
+  const portraitEnd = (() => {
+    const ps = rec.phases || [];
+    const offering = ps.find(p => /^offering$/i.test(p.name || "") && p.end_ms > p.start_ms);
+    if (offering) return Math.min(span, offering.end_ms);
+    const drain = ps.find(p => /^drain$/i.test(p.name || "") && p.start_ms > 0);
+    return drain ? Math.min(span, drain.start_ms) : span;
+  })();
   const phaseWindow = (r) => {
     const ps = (r.phases || []).filter(p => p.end_ms > p.start_ms);
     const named = ps.find(p => /(^|\/)(burst|trigger|slowdown)(\/|$)/i.test(p.name || ""));
@@ -385,7 +392,7 @@
   const afterLabel = (() => {
     const g = (rec.series || []).find(s => s.name === "goodput");
     if (!g || burstEnd === null) return "after";
-    const after = (g.points || []).filter(p => p.at_ms > burstEnd);
+    const after = (g.points || []).filter(p => p.at_ms > burstEnd && p.at_ms < portraitEnd);
     if (!after.length) return "after";
     return after.some(p => p.v > 0) ? "after (degraded)" : "after (stuck)";
   })();
@@ -493,7 +500,14 @@
   }
   if (lastTick < span) {
     svgEl("line", {x1: x(span), x2: x(span), y1: 4, y2: H - 14, stroke: "#e9eef4", "stroke-width": 1}, plotBg);
-    txt(plotBg, x(span), H - 1, fmtMs(span), {fill: "#7b899b", "font-size": 10, "text-anchor": "end"});
+    // A 10 px label is about 5.6 px a character. The end label is right-
+    // anchored at the edge, so it only fits when its left edge clears the
+    // last centred tick label by a small gap; otherwise the two overlap.
+    const textW = (s) => String(s).length * 5.6;
+    const gap = x(span) - x(lastTick);
+    if (gap > textW(fmtMs(lastTick)) / 2 + textW(fmtMs(span)) + 6) {
+      txt(plotBg, x(span), H - 1, fmtMs(span), {fill: "#7b899b", "font-size": 10, "text-anchor": "end"});
+    }
   }
   for (const r of rows) {
     svgEl("line", {x1: 8, x2: x1, y1: r.y + 0.5, y2: r.y + 0.5, stroke: "#eef2f6", "stroke-width": 1}, svg);
@@ -939,6 +953,12 @@
   // ---- phase portrait -------------------------------------------------------------------------
   const sOffer = (rec.series || []).find(s => s.name === "offered");
   const sGood = (rec.series || []).find(s => s.name === "goodput");
+  // The generator chose one window from the offered load before the trigger;
+  // both arms use it, from the same ladder view.go holds.
+  const phaseWindowMs = doc.phase_window_ms > 0 ? doc.phase_window_ms : 1000;
+  const phaseWinText = phaseWindowMs >= 1000
+    ? (phaseWindowMs % 1000 === 0 ? phaseWindowMs / 1000 : (phaseWindowMs / 1000).toFixed(1)) + " s"
+    : phaseWindowMs + " ms";
   let phaseFull = false;
   const drawPhase = () => {
     if (!sOffer || !sGood || (sOffer.points || []).length < 1 || (sGood.points || []).length < 1) return;
@@ -958,7 +978,10 @@
     const gridMs = (tl.meta && tl.meta.grid_ms) || 100;
     const phaseRate = (unit) => (!unit || /^count$/i.test(unit)) ? 1000 / gridMs : 1;
     const rateO = phaseRate(sOffer.unit), rateG = phaseRate(sGood.unit);
-    const rawPairs = offered.map(p => ({t: p.at_ms, x: p.v * rateO, y: interp(goodput, p.at_ms) * rateG})).filter(p => p.y !== null);
+    const rawPairs = offered.map(p => ({t: p.at_ms, x: p.v * rateO, y: interp(goodput, p.at_ms) * rateG})).filter(p => p.y !== null && p.t < portraitEnd);
+    // One mean per chosen window, then one point per window. The windows stay
+    // disjoint so a burst never leaks into the "before" stretch, and the
+    // trigger's own window is exactly the red point.
     const smoothPairs = (list, win) => {
       const bins = new Map();
       for (const p of list) {
@@ -969,7 +992,7 @@
       }
       return [...bins.values()].sort((a, b) => a.t - b.t).map(a => ({t: a.t, x: a.x / a.n, y: a.y / a.n}));
     };
-    const pairs = smoothPairs(rawPairs, 1000);
+    const pairs = smoothPairs(rawPairs, phaseWindowMs);
     if (pairs.length < 1) return;
     let ctlPairs = [];
     if (ctl && ctl.record) {
@@ -979,15 +1002,15 @@
         const coPts = (co.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
         const cgPts = (cg.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
         const crO = phaseRate(co.unit), crG = phaseRate(cg.unit);
-        ctlPairs = smoothPairs(coPts.map(p => ({t: p.at_ms, x: p.v * crO, y: interp(cgPts, p.at_ms) * crG})).filter(p => p.y !== null), 1000);
+        ctlPairs = smoothPairs(coPts.map(p => ({t: p.at_ms, x: p.v * crO, y: interp(cgPts, p.at_ms) * crG})).filter(p => p.y !== null && p.t < portraitEnd), phaseWindowMs);
       }
     }
     $("phase-card").hidden = false;
-    const t0 = pairs[0].t, t1 = pairs[pairs.length - 1].t || t0 + 1;
+    const t1 = pairs[pairs.length - 1].t || pairs[0].t + 1;
     const inBurst = (p) => burstStart !== null && p.t >= burstStart && p.t <= burstEnd;
     const all = pairs.concat(ctlPairs);
     const nonBurst = all.filter(p => !inBurst(p));
-    const peak = pairs.reduce((a, p) => (p.x + p.y > a.x + a.y ? p : a), pairs[0]);
+    const peak = pairs.reduce((a, p) => (p.x > a.x ? p : a), pairs[0]);
     const fullMaxX = Math.max(1, ...all.map(p => p.x)) * 1.08;
     const fullMaxY = Math.max(1, ...all.map(p => p.y)) * 1.08;
     // The branch range excludes the burst so the pre/post structure is visible.
@@ -1027,20 +1050,32 @@
     const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (axisUnit(sGood.unit, rateG) ? " (" + axisUnit(sGood.unit, rateG) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
     yl.setAttribute("transform", `rotate(-90 16 ${(mt + PH - mb) / 2})`);
     const body = svgEl("g", {"clip-path": "url(#phase-clip)"}, s);
-    // Armed path: time-coloured before/after, red for the burst excursion.
+    // Armed path: one colour per phase, so before, trigger and after read as
+    // three stretches instead of a continuous hue that crosses itself.
+    const phaseColor = {before: "#2f6fed", burst: "#d1495b", after: "#b45309"};
+    const phaseOf = (p) => burstStart === null ? "before"
+      : p.t < burstStart ? "before" : p.t <= burstEnd ? "burst" : "after";
+    const phaseSegments = {before: [], burst: [], after: []};
     for (let i = 1; i < pairs.length; i++) {
       const a = pairs[i - 1], b = pairs[i];
-      const burst = inBurst(a) || inBurst(b);
-      const hue = 215 - 190 * ((b.t - t0) / (t1 - t0 || 1));
-      svgEl("line", {
-        x1: px(a.x), y1: py(a.y), x2: px(b.x), y2: py(b.y),
-        stroke: burst ? "#d1495b" : `hsl(${hue} 76% 48%)`,
-        "stroke-width": burst ? 3.2 : 2.6, "stroke-linecap": "round", "stroke-linejoin": "round",
-      }, body);
+      phaseSegments[phaseOf(b)].push([a, b]);
     }
-    // Control last, dark and dashed, so it cannot hide under the armed trace.
+    // Draw the long after stretch first, then before, then the trigger, so a
+    // later loop cannot bury the short red window under the same colour.
+    for (const ph of ["after", "before", "burst"]) {
+      for (const [a, b] of phaseSegments[ph] || []) {
+        const line = {x1: px(a.x), y1: py(a.y), x2: px(b.x), y2: py(b.y), "stroke-linecap": "round", "stroke-linejoin": "round"};
+        // The trigger is the shortest phase; a white outline keeps it from
+        // disappearing into the longer after-path where they overlap.
+        if (ph === "burst") svgEl("line", Object.assign({stroke: "#fff", "stroke-width": 6.4}, line), body);
+        svgEl("line", Object.assign({stroke: phaseColor[ph], "stroke-width": ph === "burst" ? 3.4 : 2.6}, line), body);
+      }
+    }
+    // Control last, grey and dashed on top of the armed path: its dashes leave
+    // the armed colour visible between them instead of a halo cutting it out.
     if (ctlPairs.length) {
-      svgEl("path", {d: ctlPairs.map((p, i) => `${i ? "L" : "M"}${px(p.x).toFixed(2)},${py(p.y).toFixed(2)}`).join(" "), fill: "none", stroke: "#111827", "stroke-width": 2.2, "stroke-dasharray": "7 4", opacity: 0.82}, body);
+      const d = ctlPairs.map((p, i) => `${i ? "L" : "M"}${px(p.x).toFixed(2)},${py(p.y).toFixed(2)}`).join(" ");
+      svgEl("path", {d, fill: "none", stroke: "#6b7280", "stroke-width": 2, "stroke-dasharray": "7 5", "stroke-linejoin": "round", opacity: 0.95}, body);
     }
     // The excursion leaves the branch scale; mark it once at the edge instead
     // of letting it dictate the whole axis.
@@ -1055,39 +1090,43 @@
       return late.length ? {x: late.reduce((a, p) => a + p.x, 0) / late.length, y: late.reduce((a, p) => a + p.y, 0) / late.length, t: t1} : pts[pts.length - 1];
     };
     const armLate = lateMean(pairs), ctlLate = ctlPairs.length ? lateMean(ctlPairs) : null;
-    const first = pairs[0], last = pairs[pairs.length - 1];
+    const first = pairs[0];
     svgEl("circle", {cx: px(first.x), cy: py(first.y), r: 5, fill: "#2f6fed", stroke: "#fff", "stroke-width": 1.5}, s);
     svgEl("circle", {cx: px(armLate.x), cy: py(armLate.y), r: 5, fill: "#b45309", stroke: "#fff", "stroke-width": 1.5}, s);
-    txt(s, ml + 8, mt + 16, "before", {fill: "#245fd6", "font-size": 11, "font-weight": 700});
-    txt(s, px(armLate.x) + 9, py(armLate.y) + 17, afterLabel, {fill: "#b45309", "font-size": 11, "font-weight": 700});
-    if (ctlLate) txt(s, px(ctlLate.x) + 9, py(ctlLate.y) - 8, "control", {fill: "#111827", "font-size": 10.5, "font-weight": 650});
-    if (phaseFull && inBurst(peak)) txt(s, px(peak.x) + 9, py(peak.y) - 8, windowLabel, {fill: "#a3293b", "font-size": 11, "font-weight": 700});
 
     const copy = $("phase-copy");
     copy.textContent = "";
     const p1 = document.createElement("p");
-    p1.innerHTML = "<b>How to read it.</b> A healthy run returns toward its starting branch after the " + windowLabel + ". A metastable run settles on a second, lower branch: the same offered load, less goodput." + (ctlPairs.length ? " The control run is the dark dashed path." : "");
+    p1.innerHTML = "<b>How to read it.</b> A healthy run returns toward its starting branch after the " + windowLabel + ". A metastable run settles on a second, lower branch: the same offered load, less goodput." + (ctlPairs.length ? " The control run is the grey dashed path." : "");
     const key = document.createElement("div"); key.className = "region-key";
     const rk = (cls, label) => { const e = document.createElement("span"); e.className = "rk"; const d = document.createElement("i"); d.className = "dot " + cls; e.append(d, document.createTextNode(label)); key.append(e); };
     if (burstStart !== null) {
       rk("before", "before " + fmtMs(0) + "–" + fmtMs(burstStart));
       rk("burst", windowLabel + " " + fmtMs(burstStart) + "–" + fmtMs(burstEnd));
-      rk("after", afterLabel + " " + fmtMs(burstEnd) + "–" + fmtMs(span));
+      rk("after", afterLabel + " " + fmtMs(burstEnd) + "–" + fmtMs(portraitEnd));
+    } else {
+      rk("before", "armed " + fmtMs(0) + "–" + fmtMs(span));
     }
-    rk("control", "control");
-    const bar = document.createElement("div"); bar.className = "gradient-bar";
-    const lab = document.createElement("div"); lab.className = "gradient-labels";
-    const l = document.createElement("span"); l.textContent = "start · " + fmtMs(t0);
-    const r = document.createElement("span"); r.textContent = "end · " + fmtMs(t1);
-    lab.append(l, r);
+    if (ctlPairs.length) rk("control", "control");
     const mean = (pts) => { const a = lateMean(pts); return fmt(a.x) + " offered / " + fmt(a.y) + " goodput"; };
     const p2 = document.createElement("p");
-    p2.innerHTML = "<b>Key numbers.</b> Peak: " + fmt(peak.x) + " offered / " + fmt(peak.y) + " goodput. Armed last 30 s: " + mean(pairs) + "." + (ctlLate ? " Control last 30 s: " + mean(ctlPairs) + "." : "");
+    p2.innerHTML = "<b>Key numbers.</b> Peak on " + phaseWinText + " means: " + fmt(peak.x) + " offered / " + fmt(peak.y) + " goodput at " + fmtMs(peak.t) + ". Armed last 30 s: " + mean(pairs) + "." + (ctlLate ? " Control last 30 s: " + mean(ctlPairs) + "." : "");
+    const offChart = !phaseFull && (peak.x > maxX || peak.y > maxY);
     const zoom = document.createElement("p");
     zoom.className = "detail";
-    zoom.textContent = phaseFull ? "Full scale: the " + windowLabel + " is included in the axes." : "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion is the red off-chart marker. Use Full scale to include it.";
-    copy.append(p1, key, bar, lab, p2, zoom);
-    $("phase-hint").textContent = phaseFull ? "Full scale, 1 s means; " + windowLabel + " is red." : "Before/after range, 1 s means; the " + windowLabel + " excursion is marked off-chart.";
+    zoom.textContent = phaseFull
+      ? "Full scale: the " + windowLabel + " is included in the axes."
+      : offChart
+        ? "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion is the red off-chart marker. Use Full scale to include it."
+        : "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion stays inside it in red.";
+    copy.append(p1, key, p2, zoom);
+    const preRaw = rawPairs.filter(p => burstStart === null || p.t < burstStart);
+    const preRate = preRaw.length ? preRaw.reduce((a, p) => a + p.x, 0) / preRaw.length : 0;
+    const eventsPerWindow = preRate * phaseWindowMs / 1000;
+    const windowWhy = eventsPerWindow > 0 ? " (" + fmt(eventsPerWindow) + " offered events per pre-trigger window)" : "";
+    $("phase-hint").textContent = phaseFull
+      ? "Full scale, " + phaseWinText + " means" + windowWhy + "; " + windowLabel + " is red."
+      : "Before/after range, " + phaseWinText + " means" + windowWhy + "; " + windowLabel + (offChart ? " is marked off-chart." : " stays inside the axes in red.");
     const btn = $("phase-scale");
     btn.textContent = phaseFull ? "Branch scale" : "Full scale";
   };
