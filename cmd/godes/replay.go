@@ -85,6 +85,9 @@ func runReplay(args []string, stdout, stderr io.Writer) error {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: %s predates replay inputs (no inputs block); a record must state the seed, the resolved schedule, the pins, the scheduler, the node declarations and the trace digest", path)}
 	}
 	in := rec.Inputs
+	if err := checkReplaySched(path, in.Sched); err != nil {
+		return &exitErr{code: 1, err: err}
+	}
 	if in.Kind != "bench" && in.Kind != "test" {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: %s states inputs.kind=%q; want bench or test", path, in.Kind)}
 	}
@@ -286,6 +289,9 @@ func rerunArgs(rec replayRecord, recordDir string) []string {
 		"-sched", schedFlag(in.Sched),
 		"-record", recordDir,
 	)
+	if in.Sched.Policy == "pct" {
+		args = append(args, "-pct-steps", strconv.FormatUint(uint64(in.Sched.Steps), 10))
+	}
 	if in.BudgetMs > 0 {
 		args = append(args, "-budget", durationFlag(in.BudgetMs))
 	}
@@ -300,15 +306,44 @@ func rerunArgs(rec replayRecord, recordDir string) []string {
 	return append(args, "--", "-timeout", rerunTestTimeout(in.BudgetMs))
 }
 
-// schedFlag is the CLI spelling of the recorded scheduler.
+// checkReplaySched refuses a scheduler input the new runtime cannot honour.
+// The schema tells the two pct meanings apart: the old policy recorded a K
+// and no depth, real PCT records a depth and a step budget. An old pct:K row
+// is never silently rerun as pct:d.
+func checkReplaySched(path string, s runner.SchedInput) error {
+	switch s.Policy {
+	case "", "fifo", "seeded", "lifo", "priority":
+		return nil
+	case "randprio":
+		if s.K == 0 || s.Depth != 0 || s.Steps != 0 {
+			return fmt.Errorf("replay: %s records policy randprio without a K, or with pct fields", path)
+		}
+		return nil
+	case "pct":
+		if s.K != 0 && s.Depth == 0 {
+			return fmt.Errorf("replay: %s records the old pct:%d policy; that spelling is now randprio:%d, and this row cannot be replayed under the new pct:d meaning. Rerun the cell with -sched randprio:%d to produce a comparable record", path, s.K, s.K, s.K)
+		}
+		if s.Depth == 0 || s.Steps == 0 {
+			return fmt.Errorf("replay: %s records policy pct without a depth and step budget", path)
+		}
+		return nil
+	default:
+		return fmt.Errorf("replay: %s records unknown scheduler policy %q", path, s.Policy)
+	}
+}
+
+// schedFlag is the CLI spelling of the recorded scheduler. pct's step budget
+// is a separate -pct-steps flag because the policy spelling does not carry it.
 func schedFlag(s runner.SchedInput) string {
-	if s.Policy == "" || s.Policy == "fifo" {
+	switch s.Policy {
+	case "", "fifo":
 		return "fifo"
+	case "randprio":
+		return fmt.Sprintf("randprio:%d", s.K)
+	case "pct":
+		return fmt.Sprintf("pct:%d", s.Depth)
 	}
-	if s.K == 0 {
-		return s.Policy
-	}
-	return fmt.Sprintf("%s:%d", s.Policy, s.K)
+	return s.Policy
 }
 
 // durationFlag is the recorded budget as a Go duration.

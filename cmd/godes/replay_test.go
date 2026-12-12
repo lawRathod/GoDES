@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
@@ -149,6 +150,50 @@ func TestFirstTraceDivergenceFallsBackToTheHash(t *testing.T) {
 	}
 }
 
+// TestReplaySchedMeanings: the record schema tells the old pct:K apart from
+// real pct:d. An old row is refused and named as randprio, never rerun under
+// the new meaning; a randprio row and a pct:d row are accepted.
+func TestReplaySchedMeanings(t *testing.T) {
+	err := checkReplaySched("old.json", runner.SchedInput{Policy: "pct", K: 4})
+	if err == nil || !strings.Contains(err.Error(), "randprio:4") {
+		t.Fatalf("old pct:K = %v, want a refusal naming randprio:4", err)
+	}
+	for _, s := range []runner.SchedInput{
+		{Policy: "fifo"},
+		{Policy: "randprio", K: 4},
+		{Policy: "pct", Depth: 2, Steps: 100},
+	} {
+		if err := checkReplaySched("ok.json", s); err != nil {
+			t.Errorf("%+v: %v", s, err)
+		}
+	}
+	for _, s := range []runner.SchedInput{
+		{Policy: "pct", Depth: 2},
+		{Policy: "pct"},
+		{Policy: "randprio"},
+		{Policy: "randprio", K: 2, Depth: 2, Steps: 1},
+		{Policy: "bogus"},
+	} {
+		if err := checkReplaySched("bad.json", s); err == nil {
+			t.Errorf("%+v was accepted", s)
+		}
+	}
+}
+
+// TestReplayRefusesOldPCTRecord drives the refusal through the command: an old
+// pct:K record is never rerun as pct:d.
+func TestReplayRefusesOldPCTRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	body := `{"schema_version":1,"inputs":{"kind":"bench","sched":{"policy":"pct","k":4}}}`
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	err := runReplay([]string{path}, io.Discard, io.Discard)
+	if err == nil || !strings.Contains(err.Error(), "randprio:4") {
+		t.Fatalf("replay old pct record = %v, want a refusal naming randprio:4", err)
+	}
+}
+
 // TestReplayRerunArgsCarryTheRecordedWorld pins the command and environment a
 // record produces: the selectors come from the record, not the shell.
 func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
@@ -158,7 +203,7 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 		Inputs: &runner.Inputs{
 			Kind: "bench", Target: "./examples/workerpool", Dir: t.TempDir(),
 			Arm: "armed", Seed: 3, Profile: "degraded", BudgetMs: 120000,
-			Sched:  runner.SchedInput{Policy: "pct", K: 4},
+			Sched:  runner.SchedInput{Policy: "pct", Depth: 4, Steps: 500},
 			Pins:   []string{"workers=1", "cpu.dispatch_ps=1000"},
 			Faults: []runner.FaultInput{{Site: "machine.io", Kind: "delay", Rate: 1000, Scale: 2000}},
 			Trace:  runner.TraceRecord{Events: 7, Hash: "9"},
@@ -168,7 +213,7 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	args := strings.Join(rerunArgs(rec, "/tmp/records"), " ")
 	for _, want := range []string{
 		"tool godes bench ./examples/workerpool", "-seed 3", "-faults degraded",
-		"-sched pct:4", "-budget 2m0s", "-record /tmp/records", "-run ^TestBench$",
+		"-sched pct:4", "-pct-steps 500", "-budget 2m0s", "-record /tmp/records", "-run ^TestBench$",
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("rerun args %q do not contain %q", args, want)

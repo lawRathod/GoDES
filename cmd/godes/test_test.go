@@ -622,7 +622,7 @@ func runCmdEnv(t *testing.T, dir string, extra []string, name string, args ...st
 
 func sanitizedEnv() []string {
 	drop := map[string]bool{
-		"DSTSEED": true, "DSTFAULTS": true, "DSTSCHED": true, "DSTBUDGET": true,
+		"DSTSEED": true, "DSTFAULTS": true, "DSTSCHED": true, "DSTPCTSTEPS": true, "DSTBUDGET": true,
 		"DSTDOSE": true, "DSTANCHOR": true, "DSTRATE": true, "DSTWINDOW": true,
 		"GOMAXPROCS": true, "GODEBUG": true, "GOFLAGS": true, "GOWORK": true,
 		"GODES_SEED_CHILD": true,

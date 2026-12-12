@@ -2,17 +2,21 @@ package seam
 
 import "testing"
 
-// TestParseSched pins the accepted spellings and the fail-closed cases: pct
-// needs K in 1..MaxPCTLevels, and nothing unknown falls back to fifo.
+// TestParseSched pins the accepted spellings and the fail-closed cases:
+// randprio needs K in 1..MaxRandPrioLevels, pct needs d in 1..MaxPCTDepth, and
+// nothing unknown falls back to fifo.
 func TestParseSched(t *testing.T) {
 	good := map[string]SchedSpec{
-		"fifo":     {Policy: SchedFIFO},
-		"seeded":   {Policy: SchedSeeded},
-		"lifo":     {Policy: SchedLIFO},
-		"priority": {Policy: SchedPriority},
-		"pct:1":    {Policy: SchedPCT, K: 1},
-		"pct:3":    {Policy: SchedPCT, K: 3},
-		"pct:254":  {Policy: SchedPCT, K: 254},
+		"fifo":         {Policy: SchedFIFO},
+		"seeded":       {Policy: SchedSeeded},
+		"lifo":         {Policy: SchedLIFO},
+		"priority":     {Policy: SchedPriority},
+		"randprio:1":   {Policy: SchedRandPrio, K: 1},
+		"randprio:3":   {Policy: SchedRandPrio, K: 3},
+		"randprio:254": {Policy: SchedRandPrio, K: 254},
+		"pct:1":        {Policy: SchedPCT, Depth: 1},
+		"pct:3":        {Policy: SchedPCT, Depth: 3},
+		"pct:1024":     {Policy: SchedPCT, Depth: 1024},
 	}
 	for in, want := range good {
 		got, err := ParseSched(in)
@@ -23,10 +27,43 @@ func TestParseSched(t *testing.T) {
 			t.Errorf("ParseSched(%q).String() = %q", in, got.String())
 		}
 	}
-	for _, in := range []string{"", "bogus", "pct", "pct:", "pct:0", "pct:255", "pct:-1", "pct:x", "pct3", "PCT:3", "pct:3 "} {
+	for _, in := range []string{"", "bogus", "pct", "pct:", "pct:0", "pct:1025", "pct:-1", "pct:x", "pct3", "PCT:3", "pct:3 ",
+		"randprio", "randprio:", "randprio:0", "randprio:255", "randprio:x", "randprio3"} {
 		if got, err := ParseSched(in); err == nil {
 			t.Errorf("ParseSched(%q) accepted %+v", in, got)
 		}
+	}
+}
+
+// TestSchedValidate pins the parameter rules: pct needs a step budget, and a
+// policy may not carry another policy's parameter.
+func TestSchedValidate(t *testing.T) {
+	good := []SchedSpec{
+		{Policy: SchedFIFO},
+		{Policy: SchedRandPrio, K: 3},
+		{Policy: SchedPCT, Depth: 2, Steps: 100},
+	}
+	for _, s := range good {
+		if err := s.Validate(); err != nil {
+			t.Errorf("%+v: %v", s, err)
+		}
+	}
+	bad := []SchedSpec{
+		{Policy: SchedFIFO, K: 1},
+		{Policy: SchedRandPrio},
+		{Policy: SchedRandPrio, K: 3, Steps: 1},
+		{Policy: SchedPCT, Depth: 2},
+		{Policy: SchedPCT, Depth: 0, Steps: 1},
+		{Policy: SchedPCT, Depth: 2, Steps: 1, K: 1},
+		{Policy: SchedPCT, Depth: 1025, Steps: 1},
+	}
+	for _, s := range bad {
+		if err := s.Validate(); err == nil {
+			t.Errorf("%+v was accepted", s)
+		}
+	}
+	if got := (SchedSpec{Policy: SchedPCT, Depth: 2}).WithSteps(7); got.Steps != 7 {
+		t.Errorf("WithSteps = %+v", got)
 	}
 }
 

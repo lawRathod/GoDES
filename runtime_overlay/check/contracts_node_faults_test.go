@@ -19,7 +19,7 @@ import (
 func TestContractNodePause(t *testing.T) {
 	declareContract(t,
 		"faulthooks/runtime/proc.hook:19",
-		"hooks/runtime/runtime2.hook:55",
+		"hooks/runtime/runtime2.hook:58",
 	)
 
 	bindClockNodes(t)
@@ -91,7 +91,7 @@ func TestContractNodePause(t *testing.T) {
 func TestContractNodePauseThenWedge(t *testing.T) {
 	declareContract(t,
 		"faulthooks/runtime/proc.hook:19",
-		"hooks/runtime/runtime2.hook:55",
+		"hooks/runtime/runtime2.hook:58",
 	)
 	bindClockNodes(t)
 	wedged := runner.Drive(t, runner.Options{Name: "node-pause-then-wedge", Budget: time.Minute}, func(bt *testing.T) error {

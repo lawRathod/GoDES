@@ -25,14 +25,26 @@ const (
 	// SchedPriority runs the goroutines of the highest-class node first; a
 	// node's class comes from SetNodePriorities. Within a class, ready order.
 	SchedPriority
-	// SchedPCT is PCT-style: each goroutine's class is a seeded draw over K
-	// levels at spawn, and it may be promoted or demoted once, with
-	// probability 1/K per ready. Within a class, ready order.
+	// SchedRandPrio is the older randomized-priority policy: each goroutine's
+	// class is a seeded draw over K levels at spawn, and it may be promoted or
+	// demoted once, with probability 1/K per ready. Within a class, ready order.
+	// Its records and specs spell it randprio:K.
+	SchedRandPrio
+	// SchedPCT is the ASPLOS 2010 policy: a random permutation of initial
+	// priorities, then d-1 change points drawn over a k-step budget; at a
+	// change point the running goroutine's priority drops below every initial
+	// priority. Its records and specs spell it pct:d.
 	SchedPCT
 )
 
-// MaxPCTLevels is the largest K the runtime accepts for pct.
-const MaxPCTLevels = 254
+// MaxRandPrioLevels is the largest K the runtime accepts for randprio.
+const MaxRandPrioLevels = 254
+
+// MaxPCTDepth is the largest bug depth the runtime accepts for pct:d.
+const MaxPCTDepth = 1024
+
+// MaxPCTSteps is the largest step budget pct:d accepts.
+const MaxPCTSteps = 1<<31 - 1
 
 func (p SchedPolicy) String() string {
 	switch p {
@@ -44,6 +56,8 @@ func (p SchedPolicy) String() string {
 		return "lifo"
 	case SchedPriority:
 		return "priority"
+	case SchedRandPrio:
+		return "randprio"
 	case SchedPCT:
 		return "pct"
 	default:
@@ -51,25 +65,74 @@ func (p SchedPolicy) String() string {
 	}
 }
 
-// SchedSpec is a policy with its parameter: K is pct's level count and is 0
-// for every other policy.
+// SchedSpec is a policy with its parameters. K is randprio's level count;
+// Depth is pct:d's bug depth and Steps its k-step budget. The unused fields
+// are zero.
 type SchedSpec struct {
 	Policy SchedPolicy
 	K      uint32
+	Depth  uint32
+	Steps  uint32
 }
 
-// String is the spelling DSTSCHED and -sched accept: "pct:K" for pct, the
-// bare name otherwise.
+// String is the spelling DSTSCHED and -sched accept: "randprio:K", "pct:d",
+// or the bare name. pct's step budget is a separate input (the -pct-steps
+// flag or a record's sched block), so it is not part of this spelling.
 func (s SchedSpec) String() string {
-	if s.Policy == SchedPCT {
-		return fmt.Sprintf("pct:%d", s.K)
+	switch s.Policy {
+	case SchedRandPrio:
+		return fmt.Sprintf("randprio:%d", s.K)
+	case SchedPCT:
+		return fmt.Sprintf("pct:%d", s.Depth)
 	}
 	return s.Policy.String()
 }
 
+// WithSteps returns s with pct's step budget set. It is a no-op for every
+// other policy.
+func (s SchedSpec) WithSteps(steps uint32) SchedSpec {
+	if s.Policy == SchedPCT {
+		s.Steps = steps
+	}
+	return s
+}
+
+// Validate checks the parameter that belongs to the selected policy. Steps is
+// required for pct; a run with no known k must fail rather than guess.
+func (s SchedSpec) Validate() error {
+	switch s.Policy {
+	case SchedFIFO, SchedSeeded, SchedLIFO, SchedPriority:
+		if s.K != 0 || s.Depth != 0 || s.Steps != 0 {
+			return fmt.Errorf("scheduler policy %s takes no parameter", s.Policy)
+		}
+	case SchedRandPrio:
+		if s.K < 1 || s.K > MaxRandPrioLevels || s.Depth != 0 || s.Steps != 0 {
+			return fmt.Errorf("scheduler policy randprio needs K in 1..%d", MaxRandPrioLevels)
+		}
+	case SchedPCT:
+		if s.Depth < 1 || s.Depth > MaxPCTDepth {
+			return fmt.Errorf("scheduler policy pct needs a bug depth in 1..%d", MaxPCTDepth)
+		}
+		if s.K != 0 {
+			return fmt.Errorf("scheduler policy pct:d takes no randprio K")
+		}
+		if s.Steps < 1 {
+			return fmt.Errorf("scheduler policy pct:%d needs a step budget k: pass -pct-steps N, set pct_steps in a sweep spec, or replay a record that states it (the old pct:K policy is now randprio:K)", s.Depth)
+		}
+		if s.Steps > MaxPCTSteps {
+			return fmt.Errorf("scheduler policy pct:%d: step budget k must be <= %d", s.Depth, MaxPCTSteps)
+		}
+	default:
+		return fmt.Errorf("unknown scheduler policy %d", s.Policy)
+	}
+	return nil
+}
+
 // ParseSched accepts exactly the names the overlay understands: fifo, seeded,
-// lifo, priority, and pct:K with K in 1..MaxPCTLevels. An unknown name, pct
-// without K, or K out of range is an error, never a fallback to fifo.
+// lifo, priority, randprio:K with K in 1..MaxRandPrioLevels, and pct:d with d
+// in 1..MaxPCTDepth. An unknown name or an out-of-range parameter is an error,
+// never a fallback to fifo. pct:d's step budget is separate; Validate refuses
+// it when it is missing.
 func ParseSched(s string) (SchedSpec, error) {
 	switch s {
 	case "fifo":
@@ -81,25 +144,43 @@ func ParseSched(s string) (SchedSpec, error) {
 	case "priority":
 		return SchedSpec{Policy: SchedPriority}, nil
 	}
-	if rest, ok := strings.CutPrefix(s, "pct"); ok {
+	if rest, ok := strings.CutPrefix(s, "randprio"); ok {
 		if rest == "" {
-			return SchedSpec{}, fmt.Errorf("scheduler policy pct needs a level count: pct:K with K in 1..%d", MaxPCTLevels)
+			return SchedSpec{}, fmt.Errorf("scheduler policy randprio needs a level count: randprio:K with K in 1..%d", MaxRandPrioLevels)
 		}
 		digits, ok := strings.CutPrefix(rest, ":")
 		k, err := strconv.ParseUint(digits, 10, 32)
-		if !ok || err != nil || k < 1 || k > MaxPCTLevels {
-			return SchedSpec{}, fmt.Errorf("scheduler policy %q: pct:K needs K in 1..%d", s, MaxPCTLevels)
+		if !ok || err != nil || k < 1 || k > MaxRandPrioLevels {
+			return SchedSpec{}, fmt.Errorf("scheduler policy %q: randprio:K needs K in 1..%d", s, MaxRandPrioLevels)
 		}
-		return SchedSpec{Policy: SchedPCT, K: uint32(k)}, nil
+		return SchedSpec{Policy: SchedRandPrio, K: uint32(k)}, nil
 	}
-	return SchedSpec{}, fmt.Errorf("unknown scheduler policy %q (have fifo, seeded, lifo, priority, pct:K)", s)
+	if rest, ok := strings.CutPrefix(s, "pct"); ok {
+		if rest == "" {
+			return SchedSpec{}, fmt.Errorf("scheduler policy pct needs a bug depth: pct:d with d in 1..%d (the old pct:K policy is now randprio:K)", MaxPCTDepth)
+		}
+		digits, ok := strings.CutPrefix(rest, ":")
+		d, err := strconv.ParseUint(digits, 10, 32)
+		if !ok || err != nil || d < 1 || d > MaxPCTDepth {
+			return SchedSpec{}, fmt.Errorf("scheduler policy %q: pct:d needs d in 1..%d", s, MaxPCTDepth)
+		}
+		return SchedSpec{Policy: SchedPCT, Depth: uint32(d)}, nil
+	}
+	return SchedSpec{}, fmt.Errorf("unknown scheduler policy %q (have fifo, seeded, lifo, priority, randprio:K, pct:d)", s)
 }
 
 // SchedState is what the runtime actually did for this process.
 type SchedState struct {
 	Policy SchedPolicy
-	// K is pct's level count; 0 for every other policy.
-	K            uint32
+	// K is randprio's level count; 0 for every other policy.
+	K uint32
+	// Depth and Steps are pct:d's bug depth and k-step budget.
+	Depth uint32
+	Steps uint32
+	// StepCount is the number of scheduling decisions the run actually made,
+	// and ChangePoints the d-1 points drawn from [1, Steps].
+	StepCount    uint64
+	ChangePoints []uint32
 	Procs        int32
 	AsyncPreempt bool
 	// Forced is true when the seam changed either effective value from what
@@ -110,11 +191,22 @@ type SchedState struct {
 // SetSched sets the runtime's run-queue policy for the rest of the process.
 // It reports whether the build carries the seam; a stock build cannot honour
 // a policy request.
-func SetSched(s SchedSpec) bool { return setSched(s) }
+func SetSched(s SchedSpec) bool {
+	if s.Validate() != nil {
+		return false
+	}
+	return setSched(s)
+}
 
 // SchedSnapshot reports the runtime's effective scheduler state. The bool is
 // false for a stock build, which has no seam to report.
 func SchedSnapshot() (SchedState, bool) { return schedSnapshot() }
+
+// ResetSched starts a fresh scheduler run in this process. The runner calls it
+// at the start of every arm so pct's step counter, change points and
+// priorities do not leak from one arm into the next. A stock build, or a
+// policy without per-run state, has nothing to reset.
+func ResetSched() { resetSched() }
 
 // SeamPresent reports whether this binary carries the probe at all: true in a dstseam build, false in a stock build.
 func SeamPresent() bool { present, _ := SeamState(); return present }

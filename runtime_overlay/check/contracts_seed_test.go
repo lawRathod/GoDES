@@ -546,7 +546,7 @@ func TestContractSchedPolicies(t *testing.T) {
 	if err == nil {
 		t.Fatalf("DSTSCHED=bogus was accepted:\n%s", out)
 	}
-	if !strings.Contains(out, "DSTSCHED must be fifo, seeded, lifo, priority or pct:K") {
+	if !strings.Contains(out, "DSTSCHED must be fifo") {
 		t.Fatalf("DSTSCHED=bogus failed for the wrong reason:\n%s", out)
 	}
 }

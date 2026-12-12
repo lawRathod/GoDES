@@ -26,19 +26,22 @@
 	// it and it never feeds dstSeed; only the priority policy maps it to a
 	// class (dstNodePrio).
 	dstNode uint32
-	// dstPrio is the goroutine's run-queue class under the priority and pct
-	// policies (higher runs first), set at spawn; dstPrioN is pct's per-
-	// goroutine draw ordinal at dstSitePrio, or dstPrioMoved once it moved.
-	dstPrio   uint8
-	dstPrioN  uint32
-	dstRunq   uint32
-	dstSelect uint32
-	dstMap    uint32
-	dstTimer  uint32
-	dstRand   uint32
-	dstCheap  uint32
-	dstCrypto uint32
-	dstChild  uint32
+	// dstPrio is the goroutine's run-queue priority under the priority,
+	// randprio and pct policies (higher runs first), set at spawn. Under pct
+	// it is a 64-bit seeded key above every change-point level. dstPrioN is
+	// randprio's per-goroutine draw ordinal at dstSitePrio, or dstPrioMoved
+	// once it moved. dstPrioOrd breaks a pct initial-key tie by spawn order.
+	dstPrio    uint64
+	dstPrioN   uint32
+	dstPrioOrd uint64
+	dstRunq    uint32
+	dstSelect  uint32
+	dstMap     uint32
+	dstTimer   uint32
+	dstRand    uint32
+	dstCheap   uint32
+	dstCrypto  uint32
+	dstChild   uint32
 	// dstSlot is this goroutine's 1-based index in the identity table (feature
 	// C/F), or 0 when it was never registered. The index is cached so freeing
 	// the entry is O(1) with no lookup.

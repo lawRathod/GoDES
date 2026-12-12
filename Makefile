@@ -58,6 +58,17 @@ check-overlay: overlay
 			-run '^(TestContract.*|TestCrossProcessDeterminism|TestDeterminismNegativeControl|TestProbeGoldenComparisonRejectsBothDirections|TestLeakScoreboard.*|TestOverlayContractInventory)$$' \
 			-count=1 -timeout 600s .
 
+# PCT's probabilistic guarantee over many seeds. It runs one process per seed,
+# so it is its own target rather than part of the mutation-gated contract suite.
+# The theorem's bound 1/(n*k^(d-1)) is recomputed from n, d and k in the test.
+.PHONY: check-pct-guarantee
+check-pct-guarantee: overlay
+	cd runtime_overlay/check && \
+		PCT_GUARANTEE=1 GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) test -tags dstseed,faultcheck,dstfault,dstseam \
+			-overlay=$(CURDIR)/runtime_overlay/patch/overlay.json \
+			-run '^TestPCTGuarantee$$' -count=1 -timeout 30m .
+
 # The generated net hook keeps a re-entrancy guard and a skip counter shared by
 # all goroutines, and the node identity table is shared runtime state. Build the
 # concurrent-dial and identity contracts with the race detector so an

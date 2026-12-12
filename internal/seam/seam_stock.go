@@ -11,6 +11,8 @@ func setSched(s SchedSpec) bool { return false }
 
 func installNodePriority(index uint32, class uint8) {}
 
+func resetSched() {}
+
 func schedSnapshot() (SchedState, bool) { return SchedState{}, false }
 
 // The seam primitives, stock form.

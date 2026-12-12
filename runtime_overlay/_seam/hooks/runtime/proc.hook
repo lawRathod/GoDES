@@ -88,7 +88,7 @@
 		case dstSchedPriority:
 			// The class decides at runqget; runnext would bypass it.
 			next = false
-		case dstSchedPCT:
+		case dstSchedRandPrio, dstSchedPCT:
 			next = false
 			dstPrioReady(gp)
 		}
@@ -139,8 +139,8 @@
 		return next.ptr(), true
 	}
 >>>
-	// priority and pct: the first goroutine of the highest class in the local
-	// queue, not the head. One compare for every other policy.
+	// priority, randprio and pct: the first goroutine of the highest class in
+	// the local queue (pct also consults the global queue), not the head.
 	if dstSchedPolicy >= dstSchedPriority && dstActive() {
 		if gp := dstRunqPick(pp); gp != nil {
 			return gp, false
@@ -150,3 +150,9 @@
 	dstCPUPark(gp)
 @@ before		// See https://golang.org/cl/21503 for justification of the yield delay.
 	dstCPUStatus(gp, oldval, newval)
+@@ after	func execute(gp *g, inheritTime bool) {
+	dstPrioStep(gp)
+@@ after		pp.goroutinesCreated++
+	dstPrioOrder(newg)
+@@ replace		if pp.schedtick%61 == 0 && !sched.runq.empty() {
+	if pp.schedtick%61 == 0 && !sched.runq.empty() && !dstPrioPCTActive() {

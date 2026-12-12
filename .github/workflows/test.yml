@@ -105,6 +105,13 @@ jobs:
           GOMAXPROCS: 1
         run: make check-record-goldens
 
+      # The PCT theorem's hit-rate test. It runs one process per seed, so it
+      # is separate from the mutation-gated contract suite.
+      - name: PCT probabilistic guarantee
+        env:
+          GOMAXPROCS: 1
+        run: make check-pct-guarantee
+
       # A schedule and its samplers are shared by one goroutine per connection and by the
       # machine plane's syscall goroutines, so these modules are exercised with the race detector.
       - name: Race detector (seed, faults, net)
