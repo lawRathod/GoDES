@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults, network, the cpu ledger and the replay inputs. Every row now gains dirty, xsys and an inputs block (resolved faults and windows, pin values, scheduler, nodes, command/package and trace digest); stripping inputs, dirty and xsys from the regenerated rows reproduces every old digest exactly. The exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir, inputs.dir and inputs.package_dir (host paths), commit, toolchain, tags, overlay and dirty (build identity) and inputs.trace (a PC-dependent digest replay checks, not a behaviour golden). The digest also leaves out `syscalls.runtime_memory`, the host-only count of address-space traps whose number follows the host's mapping alignment rather than the run; the etcd rows therefore move only in their `syscalls` and `cpu` blocks. Regenerate on purpose with `make goldens` and review the diff; the table's test also replays each cell's nominal record.",
+  "note": "Canonical digests of whole record.json files for the in-process bubble cells. The digest covers checks, details, regime, series, measurements, faults, network, the cpu ledger and the replay inputs. Every row now gains dirty, xsys and an inputs block (resolved faults and windows, pin values, scheduler, nodes, command/package and trace digest); stripping inputs, dirty and xsys from the regenerated rows reproduces every old digest exactly. This regeneration moves the digests only by the new inputs.env field: each row now states the host environment that selected or shaped the run ({} for these cells, which read no environment variable; the showcase cells state GODES_EXPERIMENT and the TEMPORAL_* pins), so replay restores exactly that environment instead of inheriting the shell's. Fingerprints and every run measurement are unchanged. The exclusions are runner.VolatileRecordFields: at, wall_ms, wall_ms_unread (wall clock), run_dir, inputs.dir and inputs.package_dir (host paths), commit, toolchain, tags, overlay and dirty (build identity) and inputs.trace (a PC-dependent digest replay checks, not a behaviour golden). The digest also leaves out `syscalls.runtime_memory`, the host-only count of address-space traps whose number follows the host's mapping alignment rather than the run; the etcd rows therefore move only in their `syscalls` and `cpu` blocks. Regenerate on purpose with `make goldens` and review the diff; the table's test also replays each cell's nominal record.",
   "regen": "make goldens",
   "cells": [
     {
@@ -53,25 +53,25 @@
     }
   ],
   "records": {
-    "etcd/1/partition/armed": "2560d86b194af5ef",
-    "etcd/1/partition/control": "d1f3c07371d5f6a0",
-    "etcd/1/partition/control-again": "c0d3b4f52c9bc791",
-    "etcd/1/quiet/quiet": "f7a0719d8d4d2a3a",
-    "etcd/1/quiet/quiet-again": "ab0d399cabe78a63",
-    "etcd/2/partition/armed": "5fb79fe7c335d7a7",
-    "etcd/2/partition/control": "da813da65f6c270d",
-    "etcd/2/partition/control-again": "918d3e0aea33b8dd",
-    "etcd/2/quiet/quiet": "6beb3500c5a2898a",
-    "etcd/2/quiet/quiet-again": "74ba67fcda874401",
-    "workerpool/1/adversarial/armed": "517311ca858a2dbe",
-    "workerpool/1/adversarial/control": "baf2427867efe4ce",
-    "workerpool/1/adversarial/control-again": "fb4bec6feead38c7",
-    "workerpool/1/quiet/quiet": "ac35343ad0b17272",
-    "workerpool/1/quiet/quiet-again": "880f968e2c8dfd6c",
-    "workerpool/2/adversarial/armed": "6fcaa86b29fe455c",
-    "workerpool/2/adversarial/control": "ca9884e829dfef81",
-    "workerpool/2/adversarial/control-again": "7bc048dbeb594f88",
-    "workerpool/2/quiet/quiet": "d925838581b7eac2",
-    "workerpool/2/quiet/quiet-again": "0a1fe4029087b6c5"
+    "etcd/1/partition/armed": "9cfc18f19b99cc3e",
+    "etcd/1/partition/control": "eca19c47d8e7b968",
+    "etcd/1/partition/control-again": "dc506c84605fe527",
+    "etcd/1/quiet/quiet": "12fc317711213281",
+    "etcd/1/quiet/quiet-again": "1297f18566bcbce5",
+    "etcd/2/partition/armed": "779e4a6d6cbb6f26",
+    "etcd/2/partition/control": "013d075f1c00ef8d",
+    "etcd/2/partition/control-again": "a2450d13486febd0",
+    "etcd/2/quiet/quiet": "ffd58b643314ba0f",
+    "etcd/2/quiet/quiet-again": "ea42d9c3071dfd14",
+    "workerpool/1/adversarial/armed": "9357bdeb8e63b059",
+    "workerpool/1/adversarial/control": "1aa6663c44335171",
+    "workerpool/1/adversarial/control-again": "fbebb9a62e2b9f72",
+    "workerpool/1/quiet/quiet": "1d7cc38320accbb5",
+    "workerpool/1/quiet/quiet-again": "3d14042ed99cfe38",
+    "workerpool/2/adversarial/armed": "b0de8b7965fffe7e",
+    "workerpool/2/adversarial/control": "54f03f895e3faabe",
+    "workerpool/2/adversarial/control-again": "60d065e368748994",
+    "workerpool/2/quiet/quiet": "1ad043482b2770cc",
+    "workerpool/2/quiet/quiet-again": "6406494abed850d0"
   }
 }
