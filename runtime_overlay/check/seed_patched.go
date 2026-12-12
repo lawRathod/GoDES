@@ -57,6 +57,9 @@ func dstReachCapN() uint32
 //go:linkname dstReachOverflow runtime.dstReachOverflow
 func dstReachOverflow() uint64
 
+//go:linkname dstHeapSeedProbe runtime.dstHeapSeedProbe
+func dstHeapSeedProbe() uint64
+
 //go:linkname dstCoverageCounts runtime.dstCoverage
 func dstCoverageCounts() (uint64, uint64)
 

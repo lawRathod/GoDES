@@ -86,7 +86,11 @@ var scoreboardSources = []scoreboardSource{
 	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
 	{name: "pointer_map_order"},
-	{name: "pointer_struct_key_order", reason: "phase6: struct keys that contain a pointer still use the compiler-generated hasher, which hashes the pointer bytes"},
+	// The heap base is seed-derived, so the pointer bytes this probe's struct
+	// keys hash are the same in every process for one seed. The hasher still
+	// reads the address; PR #39's virtual identity is the deeper fix, but the
+	// order a run can observe is now a function of the seed.
+	{name: "pointer_struct_key_order"},
 }
 
 // scoreboardPerNodeKeys are the values every virtualised row reports for each

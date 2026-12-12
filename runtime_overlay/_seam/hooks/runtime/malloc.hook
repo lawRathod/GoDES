@@ -1,0 +1,10 @@
+# runtime/malloc.go
+#
+# Injected Go for this file: the Go text lives here, not in mkpatch.py.
+#
+#   @@ after  <anchor>     keep the anchor line, insert the block after it
+#   @@ before <anchor>     keep the anchor line, insert the block before it
+#   @@ replace <anchor>    replace the anchor line with the block
+
+@@ replace				heapRandSeed, heapRandSeedBitsRemaining = uintptr(bootstrapRand()), 64
+			heapRandSeed, heapRandSeedBitsRemaining = uintptr(dstHeapRand()), 64

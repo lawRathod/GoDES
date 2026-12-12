@@ -18,6 +18,7 @@ const (
 	dstSiteCrypto
 	dstSiteMapHash
 	dstSitePrio
+	dstSiteHeap
 )
 
 var dstSeedState uint64
@@ -413,15 +414,54 @@ func dstMapHashDraw() (uint64, bool) {
 //go:linkname dstMapAESProbe
 func dstMapAESProbe() bool { return maps.UseAeshash }
 
+// dstHeapRand seeds the heap's base-address randomization. It is a draw of its
+// own rather than the next bootstrapRand: map hash keys must keep the ordinal
+// sequence they had before the heap draw existed. The heap base is part of the
+// world a seed names, because a SUT may order work by pointer addresses (a
+// pointer tiebreak in a tree, a struct map key that holds a pointer); a base
+// drawn from host entropy makes those addresses, and that order, a function of
+// the process instead of the seed.
+//
+//go:linkname dstHeapRand
+//go:nosplit
+func dstHeapRand() uint64 {
+	dstHeapSeedDraws++
+	if dstSeedState == 0 {
+		return bootstrapRand()
+	}
+	h := dstDraw(dstSeedState, dstSiteHeap, 0)
+	if dstHeapBaseOverride != 0 {
+		h ^= dstMix(dstHeapBaseOverride)
+	}
+	return h
+}
+
+// dstHeapSeedDraws is test-facing: the heap seed is drawn exactly once, in
+// mallocinit, so a contract can tell whether the recipe ran at all without
+// depending on two host-random bases happening to differ.
+var dstHeapSeedDraws uint64
+
+// dstHeapBaseOverride is a test-only knob (DST_HEAPBASE). It perturbs the
+// heap base inside one seed so a contract can ask whether an order follows
+// addresses or virtual identities: identity hashing agrees across two bases,
+// address hashing does not.
+var dstHeapBaseOverride uint64
+
+//go:linkname dstHeapSeedProbe
+func dstHeapSeedProbe() uint64 { return dstHeapSeedDraws }
+
 // dstSeedBeforeStartup reads DSTSEED before goenvs copies the environment.
 // Without it, maps.AlgInit takes the hash key from host entropy and a later
 // dstSetSeed cannot repair keys already used to place map entries.
 func dstSeedBeforeStartup() {
 	if s, ok := dstEnvEarly("DSTSEED"); ok {
 		dstSeedFromEnv(s)
-		return
+	} else {
+		dstSetSeed(dstSeedDefault)
 	}
-	dstSetSeed(dstSeedDefault)
+	if s, ok := dstEnvEarly("DST_HEAPBASE"); ok {
+		dstHeapBaseFromEnv(s)
+	}
 }
 
 // dstEnvEarly scans the raw argv environment block that goenvs later copies

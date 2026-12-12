@@ -64,6 +64,13 @@ backwards: fix a violation rather than listing it.
   another, even at the same version). `overlay gen` rewrites the tracked patch for the active release,
   `runtime_overlay/patch/goroot-<version>.patch`; restore it with `git checkout -- runtime_overlay/patch`
   if you did not mean to change it.
+- The overlay draws the heap base from the run seed (`dstHeapRand` seeds `mallocinit`'s
+  base-address randomization) and keeps the stock host-random layout when `DSTSEED=0`. Allocation
+  addresses are therefore a function of the seed, which is what keeps a SUT's address-ordered work
+  reproducible: a pointer tiebreak in a tree, a struct map key that holds a pointer, or any other
+  comparison of `unsafe.Pointer` values follows the same order in two processes that ran one seed.
+  `DST_HEAPBASE=<n>` is a test-only knob that perturbs the base inside one seed; identity hashing
+  agrees across two bases while address hashing does not.
 - A cold first build takes about 1 minute for the root module and `examples/workerpool`, about 3
   minutes for etcd and 14 to 26 minutes for Temporal.
 
