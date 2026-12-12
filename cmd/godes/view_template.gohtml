@@ -177,7 +177,7 @@
     <div class="story-head" id="story-head">
       <div>
         <h3>Story</h3>
-        <div class="hint" id="story-hint">Armed solid over control dashed; the trigger is shaded.</div>
+        <div class="hint" id="story-hint">Armed solid over control dashed; the declared window is shaded.</div>
       </div>
       <div class="story-tools">
         <button class="btn" id="story-scale" type="button">Full scale</button>
@@ -372,11 +372,23 @@
   const cpuEnd = Math.min(span, (tl.meta && tl.meta.cpu_span_ms) || span);
   const phaseWindow = (r) => {
     const ps = (r.phases || []).filter(p => p.end_ms > p.start_ms);
-    return ps.find(p => /burst|trigger/i.test(p.name || "")) || ps.find(p => !String(p.name || "").startsWith("fault/")) || null;
+    const named = ps.find(p => /(^|\/)(burst|trigger|slowdown)(\/|$)/i.test(p.name || ""));
+    return named || ps.find(p => !/^(offering|drain|fault\/)/i.test(p.name || "")) || null;
   };
   const burstPhase = phaseWindow(rec);
   const burstStart = burstPhase ? burstPhase.start_ms : null;
   const burstEnd = burstPhase ? burstPhase.end_ms : null;
+  const windowLabel = burstPhase ? String(burstPhase.name || "").split("/").pop() || "window" : "window";
+  // The post-window state is read from the armed goodput series: any success
+  // after the window means degraded, none means stuck. No goodput lane leaves
+  // the label neutral.
+  const afterLabel = (() => {
+    const g = (rec.series || []).find(s => s.name === "goodput");
+    if (!g || burstEnd === null) return "after";
+    const after = (g.points || []).filter(p => p.at_ms > burstEnd);
+    if (!after.length) return "after";
+    return after.some(p => p.v > 0) ? "after (degraded)" : "after (stuck)";
+  })();
   $("clock").textContent = fmtMs(0);
   $("timeline-hint").textContent = tl.present
     ? "Per-node swimlanes on the run's " + ((tl.meta && tl.meta.grid_ms) || 100) + " ms virtual-time grid" +
@@ -695,20 +707,28 @@
   // Five series carry the argument; every per-node and per-member lane stays in
   // the details drawer. A record without offered/goodput (workerpool, a bare
   // godes test) keeps the full timeline open instead.
-  const storySpecs = [
+  const defaultStorySpecs = [
     {label: "offered", rate: true, match: s => s.name === "offered"},
     {label: "goodput", rate: true, match: s => s.name === "goodput"},
     {label: "backlog", rate: false, match: s => s.name === "backlog"},
     {label: "retries", rate: true, match: s => s.name === "retries"},
     {label: "p99", rate: false, match: s => s.name === "p99_client_ms" || /(^|_)p99(_|$)/.test(s.name)},
   ];
+  const storyLabel = (name) => String(name || "").replace(/_ms$/, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
+  const storySpecs = (rec.story && rec.story.length ? rec.story : []).map(l => ({
+    label: storyLabel(l.name), rate: !!l.rate, match: s => s.name === l.name,
+  }));
+  const usingDefaultStory = !storySpecs.length;
+  if (usingDefaultStory) storySpecs.push(...defaultStorySpecs);
   const storyRows = storySpecs.map(spec => {
     const a = (rec.series || []).find(spec.match);
     const c = ctl && ctl.record ? (ctl.record.series || []).find(spec.match) : null;
     return {label: spec.label, rate: spec.rate, armed: a, control: c};
   }).filter(r => r.armed || r.control);
-  const hasStory = !!(storyRows.some(r => r.armed && r.armed.name === "offered") &&
-    storyRows.some(r => r.armed && r.armed.name === "goodput") && storyRows.length >= 3);
+  const hasStory = !!(storyRows.length && (usingDefaultStory
+    ? storyRows.some(r => r.armed && r.armed.name === "offered") &&
+      storyRows.some(r => r.armed && r.armed.name === "goodput") && storyRows.length >= 3
+    : true));
   const details = $("details");
   if (!hasStory) {
     $("story-head").hidden = true;
@@ -728,7 +748,7 @@
     const SH = y + 10;
     const sx0 = labelW, sx1 = SW - padR;
     const sx = (ms) => sx0 + clamp(ms, 0, span) / span * (sx1 - sx0);
-    const s = svgEl("svg", {viewBox: `0 0 ${SW} ${SH}`, role: "img", "aria-label": "Story: offered, goodput, backlog, retries and p99"});
+    const s = svgEl("svg", {viewBox: `0 0 ${SW} ${SH}`, role: "img", "aria-label": "Story: " + storyRows.map(r => r.label).join(", ")});
     $("story").appendChild(s);
     svgEl("rect", {x: 0, y: 0, width: SW, height: SH, fill: "#fff"}, s);
     const ticks = timeTicks(span);
@@ -739,11 +759,11 @@
     }
     if (burstStart !== null) {
       svgEl("rect", {x: sx(burstStart), y: 18, width: Math.max(1, sx(burstEnd) - sx(burstStart)), height: SH - 26, fill: "#d1495b", opacity: 0.08}, s);
-      txt(s, sx(burstStart) + 5, 14, "burst", {fill: "#a3293b", "font-size": 10.5, "font-weight": 700});
+      txt(s, sx(burstStart) + 5, 14, windowLabel, {fill: "#a3293b", "font-size": 10.5, "font-weight": 700});
     }
     const regionLabel = (x, text, color) => txt(s, clamp(x, sx0 + 4, sx1 - 4), 14, text, {fill: color, "font-size": 10.5, "font-weight": 650, "text-anchor": x > sx1 - 100 ? "end" : "start"});
     regionLabel(4, "before", "#245fd6");
-    if (burstStart !== null) regionLabel(sx(burstEnd) + 4, "after (stuck)", "#b45309");
+    if (burstStart !== null) regionLabel(sx(burstEnd) + 4, afterLabel, "#b45309");
     const defs = svgEl("defs", null, s);
     const inBurst = (p) => burstStart !== null && p.t >= burstStart && p.t <= burstEnd;
     for (let i = 0; i < storyRows.length; i++) {
@@ -790,17 +810,17 @@
       if (!storyFull && r.rate && peak.v > max) {
         const px = sx(peak.t), py = r.y + 4;
         svgEl("path", {d: `M${px},${py - 4} L${px + 4},${py} L${px},${py + 4} L${px - 4},${py} Z`, fill: "#d1495b"}, s);
-        txt(s, sx1 + 5, r.y + 33, "burst peak " + fmt(peak.v) + "/s", {fill: "#a3293b", "font-size": 10, "font-weight": 700, "text-anchor": "start"});
+        txt(s, sx1 + 5, r.y + 33, windowLabel + " peak " + fmt(peak.v) + "/s", {fill: "#a3293b", "font-size": 10, "font-weight": 700, "text-anchor": "start"});
       }
     }
     const lg = $("story-legend");
     lg.textContent = "";
     addKey(lg, "cpu", "armed");
     addKey(lg, "control", "control");
-    addKey(lg, "burst", "burst window");
-    $("story-hint").textContent = "Armed solid over control dashed; 5 s means; " +
-      (storyFull ? "full scale" : "branch scale (burst clipped, red marker is its peak)") +
-      (burstStart !== null ? "; burst " + fmtMs(burstStart) + "–" + fmtMs(burstEnd) : "") + ".";
+    addKey(lg, "burst", windowLabel + " window");
+    $("story-hint").textContent = "Armed solid over control dashed; rate lanes use 5 s means and " +
+      (storyFull ? "full scale" : "branch scale (" + windowLabel + " clipped, red marker is its peak)") +
+      (burstStart !== null ? "; " + windowLabel + " " + fmtMs(burstStart) + "–" + fmtMs(burstEnd) : "") + ".";
     $("story-scale").textContent = storyFull ? "Branch scale" : "Full scale";
   };
   $("story-scale").addEventListener("click", () => { storyFull = !storyFull; drawStory(); });
@@ -1028,7 +1048,7 @@
       const ex = PW - mr - 2, ey = mt - 9;
       svgEl("line", {x1: ex, x2: ex, y1: ey + 7, y2: mt + 1, stroke: "#d1495b", "stroke-width": 1, "stroke-dasharray": "2 2"}, s);
       svgEl("path", {d: `M${ex},${ey - 7} L${ex + 7},${ey} L${ex},${ey + 7} L${ex - 7},${ey} Z`, fill: "#d1495b", stroke: "#fff", "stroke-width": 1.5}, s);
-      txt(s, ex - 10, ey + 4, "burst peak " + fmt(peak.x) + "/s", {fill: "#a3293b", "font-size": 10.5, "font-weight": 700, "text-anchor": "end"});
+      txt(s, ex - 10, ey + 4, windowLabel + " peak " + fmt(peak.x) + "/s", {fill: "#a3293b", "font-size": 10.5, "font-weight": 700, "text-anchor": "end"});
     }
     const lateMean = (pts) => {
       const late = pts.filter(p => p.t >= t1 - 30000);
@@ -1039,20 +1059,20 @@
     svgEl("circle", {cx: px(first.x), cy: py(first.y), r: 5, fill: "#2f6fed", stroke: "#fff", "stroke-width": 1.5}, s);
     svgEl("circle", {cx: px(armLate.x), cy: py(armLate.y), r: 5, fill: "#b45309", stroke: "#fff", "stroke-width": 1.5}, s);
     txt(s, ml + 8, mt + 16, "before", {fill: "#245fd6", "font-size": 11, "font-weight": 700});
-    txt(s, px(armLate.x) + 9, py(armLate.y) + 17, "after (stuck)", {fill: "#b45309", "font-size": 11, "font-weight": 700});
+    txt(s, px(armLate.x) + 9, py(armLate.y) + 17, afterLabel, {fill: "#b45309", "font-size": 11, "font-weight": 700});
     if (ctlLate) txt(s, px(ctlLate.x) + 9, py(ctlLate.y) - 8, "control", {fill: "#111827", "font-size": 10.5, "font-weight": 650});
-    if (phaseFull && inBurst(peak)) txt(s, px(peak.x) + 9, py(peak.y) - 8, "burst", {fill: "#a3293b", "font-size": 11, "font-weight": 700});
+    if (phaseFull && inBurst(peak)) txt(s, px(peak.x) + 9, py(peak.y) - 8, windowLabel, {fill: "#a3293b", "font-size": 11, "font-weight": 700});
 
     const copy = $("phase-copy");
     copy.textContent = "";
     const p1 = document.createElement("p");
-    p1.innerHTML = "<b>How to read it.</b> A healthy run returns toward its starting branch after the trigger. A metastable run settles on a second, lower branch: the same offered load, less goodput." + (ctlPairs.length ? " The control run is the dark dashed path." : "");
+    p1.innerHTML = "<b>How to read it.</b> A healthy run returns toward its starting branch after the " + windowLabel + ". A metastable run settles on a second, lower branch: the same offered load, less goodput." + (ctlPairs.length ? " The control run is the dark dashed path." : "");
     const key = document.createElement("div"); key.className = "region-key";
     const rk = (cls, label) => { const e = document.createElement("span"); e.className = "rk"; const d = document.createElement("i"); d.className = "dot " + cls; e.append(d, document.createTextNode(label)); key.append(e); };
     if (burstStart !== null) {
       rk("before", "before " + fmtMs(0) + "–" + fmtMs(burstStart));
-      rk("burst", "burst " + fmtMs(burstStart) + "–" + fmtMs(burstEnd));
-      rk("after", "after (stuck) " + fmtMs(burstEnd) + "–" + fmtMs(span));
+      rk("burst", windowLabel + " " + fmtMs(burstStart) + "–" + fmtMs(burstEnd));
+      rk("after", afterLabel + " " + fmtMs(burstEnd) + "–" + fmtMs(span));
     }
     rk("control", "control");
     const bar = document.createElement("div"); bar.className = "gradient-bar";
@@ -1065,9 +1085,9 @@
     p2.innerHTML = "<b>Key numbers.</b> Peak: " + fmt(peak.x) + " offered / " + fmt(peak.y) + " goodput. Armed last 30 s: " + mean(pairs) + "." + (ctlLate ? " Control last 30 s: " + mean(ctlPairs) + "." : "");
     const zoom = document.createElement("p");
     zoom.className = "detail";
-    zoom.textContent = phaseFull ? "Full scale: the burst is included in the axes." : "Branch scale: the axes show the before/after range; the burst excursion is the red off-chart marker. Use Full scale to include it.";
+    zoom.textContent = phaseFull ? "Full scale: the " + windowLabel + " is included in the axes." : "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion is the red off-chart marker. Use Full scale to include it.";
     copy.append(p1, key, bar, lab, p2, zoom);
-    $("phase-hint").textContent = phaseFull ? "Full scale, 1 s means; burst is red." : "Before/after range, 1 s means; the burst excursion is marked off-chart.";
+    $("phase-hint").textContent = phaseFull ? "Full scale, 1 s means; " + windowLabel + " is red." : "Before/after range, 1 s means; the " + windowLabel + " excursion is marked off-chart.";
     const btn = $("phase-scale");
     btn.textContent = phaseFull ? "Branch scale" : "Full scale";
   };

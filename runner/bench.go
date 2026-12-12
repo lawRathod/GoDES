@@ -253,12 +253,15 @@ type Bench[S any] struct {
 	Tolerance   func(s S) RegimeTolerance
 	Units       map[string]string
 	Phases      func(s S) []Phase
-	Monitor     func(s S) string
-	Deadlines   func(s S) map[string]int
-	Envelope    func(s S) string
-	Script      func(s S) ([]Step, error)
-	Horizon     time.Duration
-	Settle      time.Duration
+	// Story names the series the viewer's compact panel should show, in order.
+	// Empty keeps the generic offered/goodput/backlog/retries/p99 set.
+	Story     []StoryLane
+	Monitor   func(s S) string
+	Deadlines func(s S) map[string]int
+	Envelope  func(s S) string
+	Script    func(s S) ([]Step, error)
+	Horizon   time.Duration
+	Settle    time.Duration
 	// ExpectsStall says the world is meant to stop making progress (a
 	// deliberate deadlock probe, for example). A detected wedge then records
 	// a no_wedge verdict of NA instead of FAIL, and a deadlock before the
@@ -1265,6 +1268,7 @@ func recordOf[S any](b Bench[S], seed int64, arm, profile, outcome, desc string,
 		Sched:         schedBlock(),
 
 		Pinned: env.pinNames,
+		Story:  append([]StoryLane(nil), b.Story...),
 	}
 	r.Clocks = clockRecords(sched)
 	if b.World != nil {

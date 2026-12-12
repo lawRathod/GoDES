@@ -57,6 +57,7 @@ type viewRecord struct {
 	Checks      []runner.CheckRecord `json:"checks,omitempty"`
 	Series      []runner.Series      `json:"series,omitempty"`
 	Phases      []runner.Phase       `json:"phases,omitempty"`
+	Story       []runner.StoryLane   `json:"story,omitempty"`
 	Faults      runner.Faults        `json:"faults"`
 	VFS         *runner.VFSRecord    `json:"vfs,omitempty"`
 	Sched       *runner.Sched        `json:"sched,omitempty"`
@@ -218,7 +219,7 @@ func loadViewRecord(target string) (viewRecord, *viewTimeline, string, error) {
 		Outcome: full.Outcome, Failure: full.Failure, Describe: full.Describe,
 		Fingerprint: full.Fingerprint, Envelope: full.Envelope, At: full.At,
 		HorizonMs: full.HorizonMs, WallMs: full.WallMs, Nodes: full.Nodes,
-		Checks: full.Checks, Series: full.Series, Phases: full.Phases,
+		Checks: full.Checks, Series: full.Series, Phases: full.Phases, Story: full.Story,
 		Faults: full.Faults, VFS: full.VFS, Sched: full.Sched,
 	}
 	if rec.Bench == "" {

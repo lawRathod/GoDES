@@ -95,6 +95,9 @@ type Record struct {
 	// "no channel" from "an unfed channel". A bench with series leaves it empty.
 	Samples string  `json:"samples,omitempty"`
 	Phases  []Phase `json:"phases,omitempty"`
+	// Story is the bench's ordered story-panel selection. It is absent when
+	// the bench keeps the generic offered/goodput/backlog/retries/p99 set.
+	Story []StoryLane `json:"story,omitempty"`
 	// Clocks is the declared per-node clock: the steps that move only that
 	// node's wall reading and the windows in which it drifts. Omitted when no
 	// clock fault targets a node, so an untargeted row is unchanged.
@@ -653,6 +656,7 @@ func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faul
 		Nodes:         nodeRecords(),
 		Sched:         schedBlock(),
 		Pinned:        PinNames(),
+		Story:         append([]StoryLane(nil), b.Story...),
 		buildID: &identity{
 			toolchain: runtime.Version(),
 			commit:    headCommitFiles(),
