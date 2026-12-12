@@ -115,7 +115,8 @@ backwards: fix a violation rather than listing it.
   self-contained HTML page for a run: per-node swimlanes from `timeline.ndjson`, every
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
   armed one, a scrubbing cursor and playback. A compact story panel shows offered, goodput, backlog,
-  retries and p99; the per-node and per-member lanes sit under a Details toggle. A phase portrait
+  retries and p99; rate lanes use 5 s means and branch scale, with the burst clipped and marked at
+  its peak, and the per-node and per-member lanes sit under a Details toggle. A phase portrait
   appears when the record has series named `offered` and `goodput`; it clips to the before/after
   branch range by default and marks the burst excursion off-chart, with a Full scale toggle.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
