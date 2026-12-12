@@ -610,9 +610,14 @@ func TestLeakScoreboard(t *testing.T) {
 	expected := leakTable(t)
 	var procs []scoreboardProcess
 	for i := 0; i < 3; i++ {
+		// Vary the heap base inside the one seed: after #51 the base is
+		// seed-derived, so three processes would otherwise allocate at the same
+		// addresses and an address hash would look seed-stable. A virtual
+		// identity is blind to the base; the struct row says so.
 		out := mustChild(t, "TestChildLeakScoreboard", map[string]string{
 			"OVERLAY_CHILD_LEAKSCORE": "1",
 			"DSTSEED":                 "42",
+			"DST_HEAPBASE":            strconv.Itoa(i + 1),
 		}, 60*time.Second)
 		procs = append(procs, parseScoreboard(t, out))
 	}

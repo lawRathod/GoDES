@@ -502,8 +502,11 @@ func TestContractPointerMapHashCrossProcess(t *testing.T) {
 	// longer tells virtual-identity hashing apart from address hashing: the
 	// addresses are the same too. Ask the same seed for two heap bases. An
 	// identity hash is blind to the base, so the order must agree; a hash over
-	// the address moves with it.
+	// the address moves with it. The struct probe takes the same path: its
+	// pointer-bearing keys must ignore the base too, or the compiler's memhash
+	// over the pointer bytes is still deciding the order.
 	byBase := map[string]string{}
+	byBaseStruct := map[string]string{}
 	for _, base := range []string{"1", "2"} {
 		out := mustChild(t, "TestChildPointerMapOrder", map[string]string{
 			"OVERLAY_CHILD_PTRMAP": "1",
@@ -515,9 +518,16 @@ func TestContractPointerMapHashCrossProcess(t *testing.T) {
 		if bad := field(t, out, "PTRMAPBAD"); bad != "0" {
 			t.Fatalf("DST_HEAPBASE=%s: %s keys did not hash consistently across insert, lookup, grow and delete\n%s", base, bad, out)
 		}
+		if bad := field(t, out, "PTRSTRUCTBAD"); bad != "0" {
+			t.Fatalf("DST_HEAPBASE=%s: %s struct keys did not hash consistently across insert, lookup, grow and delete\n%s", base, bad, out)
+		}
 		byBase[base] = field(t, out, "PTRMAP")
+		byBaseStruct[base] = field(t, out, "PTRSTRUCT")
 	}
 	if byBase["1"] != byBase["2"] {
 		t.Fatalf("the same seed at two heap bases iterated the pointer maps differently: the order follows addresses, not virtual identity")
+	}
+	if byBaseStruct["1"] != byBaseStruct["2"] {
+		t.Fatalf("the same seed at two heap bases iterated the struct maps differently: the pointer bytes still decide the order")
 	}
 }
