@@ -307,7 +307,7 @@ func TestSweepOrder(t *testing.T) {
 	profiles := []string{"quiet", "slowlink"}
 	policies := []string{"fifo", "seeded"}
 	seeds := []int64{1, 2}
-	cells := sweepOrder(benches, shapes, profiles, policies, seeds)
+	cells := sweepOrder(benches, shapes, profiles, policies, 0, seeds)
 	var got []string
 	for _, c := range cells {
 		got = append(got, c.Bench.Name+"/"+shapeLabel(c)+"/"+c.Profile+"/"+c.Policy+"/"+strconv.FormatInt(c.Seed, 10))
@@ -330,32 +330,37 @@ func TestSweepOrder(t *testing.T) {
 // TestSweepPolicies pins the default and the refusal: no policies means fifo
 // alone, so an old spec's cell set does not grow.
 func TestSweepPolicies(t *testing.T) {
-	got, err := sweepPolicies(nil)
+	got, err := sweepPolicies(nil, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(got, ",") != "fifo" {
 		t.Fatalf("default policies = %v, want [fifo]", got)
 	}
-	got, err = sweepPolicies([]string{"lifo", "fifo", "lifo", "seeded"})
+	got, err = sweepPolicies([]string{"lifo", "fifo", "lifo", "seeded"}, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(got, ",") != "fifo,lifo,seeded" {
 		t.Fatalf("policies = %v, want fifo first and duplicates removed", got)
 	}
-	if _, err := sweepPolicies([]string{"bogus"}); err == nil {
+	if _, err := sweepPolicies([]string{"bogus"}, 0); err == nil {
 		t.Fatal("sweepPolicies accepted an unknown policy")
 	}
-	got, err = sweepPolicies([]string{"pct:5", "priority", "pct:2", "pct:5"})
+	got, err = sweepPolicies([]string{"pct:5", "priority", "pct:2", "pct:5", "randprio:3"}, 100)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Join(got, ",") != "pct:5,priority,pct:2" {
-		t.Fatalf("policies = %v, want pct:5,priority,pct:2", got)
+	if strings.Join(got, ",") != "pct:5,priority,pct:2,randprio:3" {
+		t.Fatalf("policies = %v, want pct:5,priority,pct:2,randprio:3", got)
 	}
-	for _, bad := range []string{"pct", "pct:0", "pct:x"} {
-		if _, err := sweepPolicies([]string{bad}); err == nil {
+	// A spec naming pct without a step budget is the old randprio meaning and
+	// must be refused, not silently given the new one.
+	if _, err := sweepPolicies([]string{"pct:5"}, 0); err == nil || !strings.Contains(err.Error(), "randprio") {
+		t.Fatalf("sweepPolicies(pct:5, no steps) = %v, want a randprio migration error", err)
+	}
+	for _, bad := range []string{"pct", "pct:0", "pct:x", "randprio", "randprio:0"} {
+		if _, err := sweepPolicies([]string{bad}, 100); err == nil {
 			t.Fatalf("sweepPolicies accepted %q", bad)
 		}
 	}
@@ -462,7 +467,7 @@ func TestSweepSpecsParse(t *testing.T) {
 		if _, err := resolvePinFiles(root, spec.PinFiles); err != nil {
 			t.Errorf("%s: %v", rel, err)
 		}
-		if _, err := sweepPolicies(spec.Policies); err != nil {
+		if _, err := sweepPolicies(spec.Policies, uint32(spec.PCTSteps)); err != nil {
 			t.Errorf("%s: %v", rel, err)
 		}
 		shapes, err := sweepShapes(spec, nil, false)

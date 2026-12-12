@@ -86,8 +86,18 @@ type Options struct {
 	Faults string
 
 	// Sched is the run-queue policy: "fifo" (the zero value), "seeded",
-	// "lifo", "priority" or "pct:K". DSTSCHED wins.
+	// "lifo", "priority", "randprio:K" (the older randomized-priority policy)
+	// or "pct:d" (real PCT with bug depth d). DSTSCHED wins.
 	Sched string
+
+	// PCTSteps is pct:d's k-step budget. It is required for pct:d unless
+	// DSTPCTSTEPS names one (the -pct-steps flag). A pct run with no known k
+	// fails rather than guessing.
+	PCTSteps int
+
+	// PCTDepth is pct:d's bug depth when Sched is the bare "pct". It must
+	// agree with a depth spelled in Sched.
+	PCTDepth int
 
 	// Budget is the wall-clock limit for one seed. A wedged world cannot
 	// advance virtual time, so only a real timer can end it. Zero means one
@@ -153,9 +163,16 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 		t.Fatalf("godes: the runtime seam is off (DSTSEED=0), so this would be a stock-behaving run: unset DSTSEED")
 	}
 	if opts.Sched != "" {
-		if _, err := rtseam.ParseSched(opts.Sched); err != nil {
+		name := opts.Sched
+		if name == "pct" && opts.PCTDepth > 0 {
+			name = fmt.Sprintf("pct:%d", opts.PCTDepth)
+		}
+		if _, err := rtseam.ParseSched(name); err != nil {
 			t.Fatalf("godes: %v", err)
 		}
+	}
+	if opts.PCTSteps < 0 || opts.PCTDepth < 0 {
+		t.Fatalf("godes: PCTSteps and PCTDepth must not be negative")
 	}
 	if opts.Budget < 0 {
 		t.Fatalf("godes: Budget %s is negative", opts.Budget)
@@ -374,6 +391,8 @@ func runSeed(t *testing.T, opts Options, fn func(*World), s int64, onRecord func
 		Budget:       budgetOf(opts.Budget),
 		Profile:      opts.Faults,
 		Sched:        opts.Sched,
+		PCTDepth:     opts.PCTDepth,
+		PCTSteps:     opts.PCTSteps,
 		NodePriority: opts.NodePriority,
 		NodeFaults:   opts.NodeFaults,
 		NodeNames:    opts.NodeNames,

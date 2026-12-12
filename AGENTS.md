@@ -76,7 +76,7 @@ backwards: fix a violation rather than listing it.
 
 ## Run
 
-- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded] [-record out] [-strict]`.
+- Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded|randprio:K|pct:d -pct-steps N] [-record out] [-strict]`.
   Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
 - Any ordinary test that calls `godes.Run(t, godes.Options{...}, func(w *godes.World))`:
   `go tool godes test <package> [-seed N] [-faults PROFILE] [-sched POLICY] [-budget DUR] [-record DIR] [go test flags]`.
@@ -176,8 +176,11 @@ backwards: fix a violation rather than listing it.
   `timeline.ndjson` bytes. Run a crash proof with `-run` and `-seeds`; the `crash-proofs` CI job
   does exactly that.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
-  scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `pct:K`), one process and one record per run, in a
-  deterministic order (bench, pin set, quiet-first profile, fifo-first policy, ascending seed).
+  scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `randprio:K`, `pct:d`), one
+  process and one record per run, in a deterministic order (bench, pin set, quiet-first profile,
+  fifo-first policy, ascending seed). A spec naming `pct:d` states `pct_steps` (or the
+  `-pct-steps` flag); a spec naming the old `pct:K` without `pct_steps` is refused and told to use
+  `randprio:K`.
   It is resumable: a cell is skipped only when every expected arm is present and
   its record passes `godes record check`; otherwise it is rerun. The etcd experiments are specs:
   `bench/etcd/experiments/metastable/t1-2mib.json`, `t1-16mib.json` and
@@ -227,12 +230,22 @@ backwards: fix a violation rather than listing it.
   `/usr/local/bin/<node>` for a named node (a name outside `[A-Za-z0-9._-]` is sanitized, and a
   name that had to change gets `-<index>` appended). The virtual executable stats as an empty
   regular 0555 file.
-- `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`pct`), `k` for
-  pct, the node `classes` for priority, the P count and async preemption the runtime used, and
-  whether the seam had to override the host to get them.
+- `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`randprio`|`pct`),
+  `k` for randprio, `depth`/`steps`/`step_count`/`change_points` for pct, the node `classes` for
+  priority, the P count and async preemption the runtime used, and whether the seam had to override
+  the host to get them.
 - `priority` runs the goroutines of the highest-class node first (`runner.Bench.NodePriority`, node
-  name -> class); `pct:K` is PCT-style: a seeded class over K levels per goroutine plus one
-  promotion/demotion draw with probability 1/K. `pct` without K, or K outside 1..254, is refused.
+  name -> class). `randprio:K` is the older randomized-priority policy: a seeded class over K
+  levels per goroutine plus one promotion/demotion draw with probability 1/K. `randprio` without K,
+  or K outside 1..254, is refused. `pct:d` is real PCT (Burckhardt et al., ASPLOS 2010): every
+  goroutine gets a distinct seeded 64-bit initial priority above d (a key tie is broken by spawn
+  order), the d-1 change points are drawn uniformly from [1,k], and at a change point the goroutine
+  the single P is about to run is demoted below every initial priority. One step is one `execute`
+  of a goroutine, so k and the change points share the scheduling-decision unit. k comes from
+  `-pct-steps N`/`DSTPCTSTEPS` or a record's `sched.steps` on replay; a pct run with no known k is
+  refused. The old `pct:K` spelling is now `randprio:K`: a record with `policy:"pct"` and only a
+  `k` is refused by `godes replay`, and a sweep spec naming `pct:K` without `pct_steps` is refused,
+  so neither silently gets the new meaning.
 - `record.json`'s `cpu` block is a deterministic cost model, not a measurement: per node, busy =
   dispatches, syscalls, bytes and messages times `cpu.model`'s rates; `util_pct` is busy / (the
   node's declared NumCPU x `horizon_ms`), a negative `idle_ms` means the model over-subscribed the

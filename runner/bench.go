@@ -204,13 +204,18 @@ type Bench[S any] struct {
 	// profile without an environment variable.
 	Profile string
 	// Sched selects the run-queue policy: "fifo" (the default), "seeded",
-	// "lifo", "priority" or "pct:K" (PCT-style, K levels). DSTSCHED overrides
-	// it for one process, which is how `godes bench -sched` and a sweep cell
-	// choose a policy without a new bench binary.
+	// "lifo", "priority", "randprio:K" (the older randomized-priority policy)
+	// or "pct:d" (real PCT with bug depth d). DSTSCHED overrides it for one
+	// process, which is how `godes bench -sched` and a sweep cell choose a
+	// policy without a new bench binary.
 	Sched string
-	// PCTLevels is pct's K when Sched is the bare "pct". It must agree with a
-	// K spelled in Sched; pct with no K anywhere is refused.
-	PCTLevels int
+	// RandPrioLevels is randprio's K when Sched is the bare "randprio". It
+	// must agree with a K spelled in Sched; randprio with no K is refused.
+	RandPrioLevels int
+	// PCTDepth is pct's d when Sched is the bare "pct"; PCTSteps is pct's
+	// k-step budget. pct with no k anywhere is refused: a run never guesses.
+	PCTDepth int
+	PCTSteps int
 	// NodePriority is the priority policy's table: node name -> class, higher
 	// runs first, "" is the unlabelled harness, and an unnamed node is class
 	// 0. Other policies ignore it.
@@ -564,6 +569,9 @@ func applySchedPolicy[S any](b Bench[S]) error {
 	if err != nil {
 		return err
 	}
+	if err := spec.Validate(); err != nil {
+		return err
+	}
 	if !rtseam.SetSched(spec) && spec.Policy != rtseam.SchedFIFO {
 		return fmt.Errorf("scheduler policy %s needs the runtime seam: run with -tags dstseam and the overlay", spec)
 	}
@@ -571,29 +579,90 @@ func applySchedPolicy[S any](b Bench[S]) error {
 }
 
 // schedSpecOf is applySchedPolicy's resolution without the install. A bench's
-// bare "pct" takes K from PCTLevels; DSTSCHED must spell K itself.
+// bare "randprio" takes K from RandPrioLevels, and a bare "pct" takes d from
+// PCTDepth. pct's k comes from DSTPCTSTEPS (the -pct-steps flag), falling back
+// to PCTSteps for a bench's own declaration; it is never guessed.
 func schedSpecOf[S any](b Bench[S]) (rtseam.SchedSpec, error) {
+	if b.RandPrioLevels < 0 || b.PCTDepth < 0 || b.PCTSteps < 0 || b.PCTSteps > int(rtseam.MaxPCTSteps) {
+		return rtseam.SchedSpec{}, fmt.Errorf("RandPrioLevels/PCTDepth/PCTSteps are out of range")
+	}
 	if v := os.Getenv("DSTSCHED"); v != "" {
-		return rtseam.ParseSched(v)
+		spec, err := rtseam.ParseSched(v)
+		if err != nil {
+			return spec, err
+		}
+		if spec.Policy == rtseam.SchedPCT {
+			steps, err := pctStepsFromEnv()
+			if err != nil {
+				return spec, err
+			}
+			if steps == 0 {
+				return spec, fmt.Errorf("scheduler policy pct:%d needs a step budget: pass -pct-steps N (DSTPCTSTEPS); the old pct:K policy is now randprio:K", spec.Depth)
+			}
+			spec.Steps = steps
+		}
+		return spec, spec.Validate()
 	}
 	name := b.Sched
 	if name == "" {
-		if b.PCTLevels != 0 {
-			return rtseam.SchedSpec{}, fmt.Errorf("PCTLevels=%d is set but Sched is not pct", b.PCTLevels)
+		if b.RandPrioLevels != 0 || b.PCTDepth != 0 || b.PCTSteps != 0 {
+			return rtseam.SchedSpec{}, fmt.Errorf("RandPrioLevels/PCTDepth/PCTSteps are set but Sched is empty")
 		}
 		return rtseam.SchedSpec{Policy: rtseam.SchedFIFO}, nil
 	}
-	if name == "pct" && b.PCTLevels != 0 {
-		name = fmt.Sprintf("pct:%d", b.PCTLevels)
+	if name == "randprio" && b.RandPrioLevels != 0 {
+		name = fmt.Sprintf("randprio:%d", b.RandPrioLevels)
+	}
+	if name == "pct" && b.PCTDepth != 0 {
+		name = fmt.Sprintf("pct:%d", b.PCTDepth)
 	}
 	spec, err := rtseam.ParseSched(name)
 	if err != nil {
 		return spec, err
 	}
-	if b.PCTLevels != 0 && (spec.Policy != rtseam.SchedPCT || int(spec.K) != b.PCTLevels) {
-		return spec, fmt.Errorf("PCTLevels=%d disagrees with Sched=%q", b.PCTLevels, b.Sched)
+	switch spec.Policy {
+	case rtseam.SchedRandPrio:
+		if b.RandPrioLevels != 0 && int(spec.K) != b.RandPrioLevels {
+			return spec, fmt.Errorf("RandPrioLevels=%d disagrees with Sched=%q", b.RandPrioLevels, b.Sched)
+		}
+		if b.PCTDepth != 0 || b.PCTSteps != 0 {
+			return spec, fmt.Errorf("PCTDepth/PCTSteps are set but Sched is randprio, not pct")
+		}
+	case rtseam.SchedPCT:
+		if b.PCTDepth != 0 && int(spec.Depth) != b.PCTDepth {
+			return spec, fmt.Errorf("PCTDepth=%d disagrees with Sched=%q", b.PCTDepth, b.Sched)
+		}
+		steps, err := pctStepsFromEnv()
+		if err != nil {
+			return spec, err
+		}
+		if steps == 0 {
+			steps = uint32(b.PCTSteps)
+		}
+		if steps == 0 {
+			return spec, fmt.Errorf("scheduler policy pct:%d needs PCTSteps or the -pct-steps flag: a run never guesses k (the old pct:K policy is now randprio:K)", spec.Depth)
+		}
+		spec.Steps = steps
+	default:
+		if b.RandPrioLevels != 0 || b.PCTDepth != 0 || b.PCTSteps != 0 {
+			return spec, fmt.Errorf("RandPrioLevels/PCTDepth/PCTSteps are set but Sched is %q", b.Sched)
+		}
 	}
-	return spec, nil
+	return spec, spec.Validate()
+}
+
+// pctStepsFromEnv reads DSTPCTSTEPS, the -pct-steps flag's environment form.
+// An empty value is 0 (unknown); a malformed one is an error, never a guess.
+func pctStepsFromEnv() (uint32, error) {
+	v := os.Getenv("DSTPCTSTEPS")
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.ParseUint(v, 10, 31)
+	if err != nil || n < 1 {
+		return 0, fmt.Errorf("DSTPCTSTEPS=%q: want a step budget in 1..%d", v, rtseam.MaxPCTSteps)
+	}
+	return uint32(n), nil
 }
 
 // determinismClaimable reports whether this build can even make the claim.
@@ -814,6 +883,9 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	// process-wide (the runtime's identity is), so start each arm's record
 	// from an empty one.
 	rtseam.ResetNodes()
+	// pct's step counter, change points and priorities belong to one arm. A
+	// second arm in this process must start the same world as the first.
+	rtseam.ResetSched()
 	// The priority table is by node name, so it is declared again for every
 	// arm and binds each node as the arm registers it.
 	if len(b.NodePriority) > 0 {

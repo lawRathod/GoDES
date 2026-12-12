@@ -153,8 +153,15 @@ type Record struct {
 // with, and whether the seam had to override the host to get there.
 type Sched struct {
 	Policy string `json:"policy"`
-	// K is pct's level count; absent for every other policy.
+	// K is randprio's level count; absent for every other policy.
 	K uint32 `json:"k,omitempty"`
+	// Depth is pct:d's bug depth, Steps its k-step budget, StepCount the
+	// scheduling decisions the run actually made, and ChangePoints the d-1
+	// points drawn from [1, Steps]. Absent outside pct.
+	Depth        uint32   `json:"depth,omitempty"`
+	Steps        uint32   `json:"steps,omitempty"`
+	StepCount    uint64   `json:"step_count,omitempty"`
+	ChangePoints []uint32 `json:"change_points,omitempty"`
 	// Classes is the priority policy's node table (name -> class, "" is the
 	// harness), recorded only under that policy.
 	Classes      map[string]uint8 `json:"classes,omitempty"`
@@ -379,9 +386,12 @@ type TraceRecord struct {
 // level count and the priority table. Procs and async preemption are forced by
 // the tool and are not inputs.
 type SchedInput struct {
-	Policy  string           `json:"policy"`
-	K       uint32           `json:"k,omitempty"`
-	Classes map[string]uint8 `json:"classes,omitempty"`
+	Policy       string           `json:"policy"`
+	K            uint32           `json:"k,omitempty"`
+	Depth        uint32           `json:"depth,omitempty"`
+	Steps        uint32           `json:"steps,omitempty"`
+	ChangePoints []uint32         `json:"change_points,omitempty"`
+	Classes      map[string]uint8 `json:"classes,omitempty"`
 }
 
 // FaultInput is one resolved fault. Durations are exact strings (for example
@@ -591,7 +601,14 @@ func inputsOf[S any](b Bench[S], seed int64, arm, profile string, sched *faults.
 	}
 	in.Sched = SchedInput{Policy: "fifo"}
 	if sc := schedBlock(); sc != nil {
-		in.Sched = SchedInput{Policy: sc.Policy, K: sc.K, Classes: sc.Classes}
+		in.Sched = SchedInput{
+			Policy:       sc.Policy,
+			K:            sc.K,
+			Depth:        sc.Depth,
+			Steps:        sc.Steps,
+			ChangePoints: sc.ChangePoints,
+			Classes:      sc.Classes,
+		}
 	}
 	return in
 }
@@ -1253,6 +1270,10 @@ func schedBlock() *Sched {
 	sc := &Sched{
 		Policy:       st.Policy.String(),
 		K:            st.K,
+		Depth:        st.Depth,
+		Steps:        st.Steps,
+		StepCount:    st.StepCount,
+		ChangePoints: st.ChangePoints,
 		Procs:        st.Procs,
 		AsyncPreempt: st.AsyncPreempt,
 		Forced:       st.Forced,
@@ -1269,8 +1290,14 @@ func rowKey(r Record) string {
 	policy := ""
 	if r.Sched != nil {
 		policy = r.Sched.Policy
-		if r.Sched.K != 0 {
+		switch {
+		case r.Sched.K != 0:
 			policy += fmt.Sprintf(":%d", r.Sched.K)
+		case r.Sched.Depth != 0:
+			policy += fmt.Sprintf(":%d", r.Sched.Depth)
+		}
+		if r.Sched.Steps != 0 {
+			policy += fmt.Sprintf("@%d", r.Sched.Steps)
 		}
 	}
 	return fmt.Sprintf("%s@%d/%s/%s/%s", r.Bench, r.Seed, r.Profile, r.Arm, policy)

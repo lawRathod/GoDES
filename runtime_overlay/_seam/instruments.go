@@ -201,7 +201,7 @@ func dstNodeSet(index uint32) uint32 {
 	prev := g.dstNode
 	g.dstNode = index
 	if dstSchedPolicy == dstSchedPriority {
-		g.dstPrio = dstNodeClass(index)
+		g.dstPrio = uint64(dstNodeClass(index))
 	}
 	return prev
 }

@@ -41,7 +41,8 @@ usage:
 bench run flags:
   -seed N              DSTSEED (a seed is one world)
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
-  -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K; default fifo)
+  -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|randprio:K|pct:d; default fifo)
+  -pct-steps N         pct:d's k-step budget (DSTPCTSTEPS); required for pct:d
   -pin K=V             force one world knob; repeatable (runner-pin benches)
                        cpu.dispatch_ps, cpu.syscall_ps, cpu.byte_ps and cpu.message_ps
                        set the CPU ledger's rates for the run instead;
@@ -311,11 +312,11 @@ func benchRun(args []string) error {
 	name := spec.Name
 
 	var (
-		seed, faults, sched, budget, record, cover string
-		pins, pinfiles                             multiFlag
-		listPins                                   bool
-		arms                                       bool
-		strict                                     bool
+		seed, faults, sched, pctSteps, budget, record, cover string
+		pins, pinfiles                                       multiFlag
+		listPins                                             bool
+		arms                                                 bool
+		strict                                               bool
 	)
 	flags := args[1:]
 	var extra []string
@@ -357,6 +358,15 @@ func benchRun(args []string) error {
 				return err
 			}
 			sched = v
+		case "-pct-steps":
+			v, err := need()
+			if err != nil {
+				return err
+			}
+			if _, err := parsePCTSteps(v); err != nil {
+				return err
+			}
+			pctSteps = v
 		case "-budget":
 			v, err := need()
 			if err != nil {
@@ -399,6 +409,21 @@ func benchRun(args []string) error {
 		default:
 			extra = append(extra, a)
 		}
+	}
+
+	if sched != "" {
+		spec, err := seam.ParseSched(sched)
+		if err != nil {
+			return err
+		}
+		if (spec.Policy == seam.SchedPCT) != (pctSteps != "") {
+			if spec.Policy == seam.SchedPCT {
+				return fmt.Errorf("bench run: scheduler policy %s needs -pct-steps N: a pct run never guesses k (the old pct:K policy is now randprio:K)", sched)
+			}
+			return fmt.Errorf("bench run: -pct-steps is only valid with a pct:d scheduler policy")
+		}
+	} else if pctSteps != "" {
+		return errors.New("bench run: -pct-steps needs -sched pct:d")
 	}
 
 	// A path target resolves relative -record and -pinfile against the caller's working directory,
@@ -480,7 +505,7 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, sched, budget, recordPath, pins, resolvedPins, listPins, arms, strict,
+	env := environment(root, spec, tags, overlay, seed, faults, sched, pctSteps, budget, recordPath, pins, resolvedPins, listPins, arms, strict,
 		runContext{
 			Target:    args[0],
 			Dir:       cwd,
@@ -945,6 +970,19 @@ func overlayFor(root, tags string) (string, error) {
 	return path, nil
 }
 
+// parsePCTSteps validates the -pct-steps flag: a positive step budget in the
+// range the runtime accepts.
+func parsePCTSteps(v string) (uint32, error) {
+	n, err := parsePositiveInt(v, "-pct-steps")
+	if err != nil {
+		return 0, err
+	}
+	if n > seam.MaxPCTSteps {
+		return 0, fmt.Errorf("-pct-steps=%d: want at most %d", n, seam.MaxPCTSteps)
+	}
+	return uint32(n), nil
+}
+
 // runContext is the replay-relevant description of the command that launched
 // a bench: the target exactly as the user wrote it, the directory it ran from,
 // the go test -run selector, and the checkout whose build identity the records
@@ -957,7 +995,7 @@ type runContext struct {
 	Dirty     string
 }
 
-func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched, budget, record string,
+func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched, pctSteps, budget, record string,
 	pins, pinfiles []string, listPins, arms, strict bool, rc runContext) []string {
 	env := map[string]string{
 		"GOMAXPROCS":           "1",
@@ -997,6 +1035,9 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 	}
 	if sched != "" {
 		env["DSTSCHED"] = sched
+	}
+	if pctSteps != "" {
+		env["DSTPCTSTEPS"] = pctSteps
 	}
 	if budget != "" {
 		env["DSTBUDGET"] = budget

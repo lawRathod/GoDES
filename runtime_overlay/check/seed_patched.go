@@ -22,13 +22,31 @@ func dstSetSeed(seed uint64)
 func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
 
 //go:linkname dstSetSched runtime.dstSetSched
-func dstSetSched(policy, k uint32)
+func dstSetSched(policy, k, depth, steps uint32)
 
-// pct's level count (0 under every other policy), and the priority policy's
-// node -> class table.
+// randprio's level count and pct's depth/step budget, the scheduling-decision
+// count, the drawn change points, and the calling goroutine's pct priority.
 //
 //go:linkname dstSchedLevels runtime.dstSchedLevels
 func dstSchedLevels() uint32
+
+//go:linkname dstSchedDepth runtime.dstSchedDepthValue
+func dstSchedDepth() uint32
+
+//go:linkname dstSchedSteps runtime.dstSchedStepsValue
+func dstSchedSteps() uint32
+
+//go:linkname dstPrioStepCount runtime.dstPrioStepCount
+func dstPrioStepCount() uint64
+
+//go:linkname dstPrioChangePointN runtime.dstPrioChangePointN
+func dstPrioChangePointN() uint32
+
+//go:linkname dstPrioChangePointAt runtime.dstPrioChangePointAt
+func dstPrioChangePointAt(i uint32) uint32
+
+//go:linkname dstPrioProbe runtime.dstPrioProbe
+func dstPrioProbe() (prio, ord uint64)
 
 //go:linkname dstSetNodePrio runtime.dstSetNodePrio
 func dstSetNodePrio(node, class uint32)

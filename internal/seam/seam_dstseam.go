@@ -66,7 +66,7 @@ func dstLockTotal(kind uint32) uint64
 func SeamState() (present, active bool) { return true, dstActive() }
 
 //go:linkname dstSetSched runtime.dstSetSched
-func dstSetSched(policy, k uint32)
+func dstSetSched(policy, k, depth, steps uint32)
 
 //go:linkname dstSchedState runtime.dstSchedState
 func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
@@ -74,25 +74,55 @@ func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32)
 //go:linkname dstSchedLevels runtime.dstSchedLevels
 func dstSchedLevels() uint32
 
+//go:linkname dstSchedDepth runtime.dstSchedDepthValue
+func dstSchedDepth() uint32
+
+//go:linkname dstSchedSteps runtime.dstSchedStepsValue
+func dstSchedSteps() uint32
+
+//go:linkname dstPrioStepCount runtime.dstPrioStepCount
+func dstPrioStepCount() uint64
+
+//go:linkname dstPrioChangePointN runtime.dstPrioChangePointN
+func dstPrioChangePointN() uint32
+
+//go:linkname dstPrioChangePointAt runtime.dstPrioChangePointAt
+func dstPrioChangePointAt(i uint32) uint32
+
+//go:linkname dstResetSched runtime.dstResetSched
+func dstResetSched()
+
 //go:linkname dstSetNodePrio runtime.dstSetNodePrio
 func dstSetNodePrio(node, class uint32)
 
 func setSched(s SchedSpec) bool {
-	dstSetSched(uint32(s.Policy), s.K)
+	dstSetSched(uint32(s.Policy), s.K, s.Depth, s.Steps)
 	return true
 }
 
 func installNodePriority(index uint32, class uint8) { dstSetNodePrio(index, uint32(class)) }
 
+func resetSched() { dstResetSched() }
+
 func schedSnapshot() (SchedState, bool) {
 	policy, procs, asyncPreempt, forced := dstSchedState()
-	return SchedState{
+	st := SchedState{
 		Policy:       SchedPolicy(policy),
 		K:            dstSchedLevels(),
+		Depth:        dstSchedDepth(),
+		Steps:        dstSchedSteps(),
+		StepCount:    dstPrioStepCount(),
 		Procs:        procs,
 		AsyncPreempt: asyncPreempt != 0,
 		Forced:       forced != 0,
-	}, true
+	}
+	if n := dstPrioChangePointN(); n > 0 {
+		st.ChangePoints = make([]uint32, n)
+		for i := range st.ChangePoints {
+			st.ChangePoints[i] = dstPrioChangePointAt(uint32(i))
+		}
+	}
+	return st, true
 }
 
 // The seam primitives, dstseam form: real linknames onto the patched runtime.

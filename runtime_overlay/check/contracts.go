@@ -155,8 +155,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:18",
-		Behaviour: "schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo|priority|pct:K, unknown or pct without K in 1..254 fatal), the feature gates, and DSSWEEP, failing closed on malformed values.",
-		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSchedPolicies", "TestContractSchedPCTInvalid", "TestContractSwitchDelay"},
+		Behaviour: "schedinit reads DSTSEED (default 42, 0 off), DSTSCHED (fifo|seeded|lifo|priority|randprio:K|pct:d, unknown or an out-of-range parameter fatal), pct's DSTPCTSTEPS step budget (missing or malformed fatal), the feature gates, and DSSWEEP, failing closed on malformed values.",
+		Tests:     []string{"TestContractSeedEnv", "TestContractFeatureGates", "TestContractSchedPolicies", "TestContractSchedRandPrio", "TestContractSchedPCT", "TestContractSchedPCTInvalid", "TestContractSwitchDelay"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:122",
@@ -249,6 +249,21 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractWedgeLockCycle", "TestContractWedgeChannel", "TestContractWedgeHealthy"},
 	},
 	{
+		Recipe:    "hooks/runtime/proc.hook:153",
+		Behaviour: "execute advances pct's global scheduling-decision counter and demotes the goroutine the single P is about to run when the counter reaches one of the drawn change points.",
+		Tests:     []string{"TestContractSchedPCT"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:155",
+		Behaviour: "newproc1 records a pct goroutine's spawn ordinal, the tie-break that makes two equal random initial keys a strict order rather than a ready-order tie.",
+		Tests:     []string{"TestContractSchedPCT"},
+	},
+	{
+		Recipe:    "hooks/runtime/proc.hook:157",
+		Behaviour: "findRunnable's every-61-ticks fairness branch is skipped under pct, so it cannot run a lower-priority global-queue goroutine around runqget's comparison of the local and global queues.",
+		Tests:     []string{"TestContractSchedPCTGlobal"},
+	},
+	{
 		Recipe:    "hooks/runtime/proc.hook:149",
 		Behaviour: "gopark charges one dispatch to the parking goroutine's node and goroutine in the CPU ledger; with every rate zero the ledger still counts and no decision moves.",
 		Tests:     []string{"TestContractCPUCountsTimesRates", "TestContractCPUZeroRatesNeutral", "TestContractCPURecord"},
@@ -290,18 +305,18 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:70",
-		Behaviour: "runqput applies the selected policy: fifo suppresses runnext (ready order), seeded flips the seeded runnext coin, lifo always uses runnext so the newest-ready goroutine runs next, priority suppresses runnext, and pct suppresses runnext and makes the goroutine's one-shot promotion/demotion draw.",
-		Tests:     []string{"TestContractSchedPolicies", "TestContractSchedLIFO", "TestContractSchedPriority", "TestContractSchedPCT"},
+		Behaviour: "runqput applies the selected policy: fifo suppresses runnext (ready order), seeded flips the seeded runnext coin, lifo always uses runnext so the newest-ready goroutine runs next, priority suppresses runnext, randprio suppresses runnext and makes the goroutine's one-shot promotion/demotion draw, and pct suppresses runnext.",
+		Tests:     []string{"TestContractSchedPolicies", "TestContractSchedLIFO", "TestContractSchedPriority", "TestContractSchedRandPrio", "TestContractSchedPCT"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:135",
-		Behaviour: "newproc1 gives a new goroutine its run-queue class: its node's entry in the priority table under priority, a seeded draw over K levels under pct.",
-		Tests:     []string{"TestContractSchedPriority", "TestContractSchedPCT"},
+		Behaviour: "newproc1 gives a new goroutine its run-queue priority: its node's entry in the priority table under priority, a seeded level under randprio, and a seeded 64-bit key above every change-point level under pct.",
+		Tests:     []string{"TestContractSchedPriority", "TestContractSchedRandPrio", "TestContractSchedPCT"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:137",
-		Behaviour: "Under priority and pct, runqget takes the first goroutine of the highest class in the local run queue instead of the head.",
-		Tests:     []string{"TestContractSchedPriority", "TestContractSchedPCT"},
+		Behaviour: "Under priority, randprio and pct, runqget takes the goroutine of the highest priority instead of the head; under pct it also compares the global run queue, where a local overflow moves part of the runnable set.",
+		Tests:     []string{"TestContractSchedPriority", "TestContractSchedRandPrio", "TestContractSchedPCT"},
 	},
 	{
 		Recipe:    "hooks/runtime/proc.hook:98",
@@ -365,21 +380,21 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/runtime2.hook:14",
-		Behaviour: "Adds the per-g seed, simulated node index, per-site decision counters, identity slot, switch-delay counter and the node-pause hold list fields to the g struct.",
+		Behaviour: "Adds the per-g seed, simulated node index, priority and spawn-ordinal fields, per-site decision counters, identity slot, switch-delay counter and the node-pause hold list fields to the g struct.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:55",
+		Recipe:    "hooks/runtime/runtime2.hook:58",
 		Behaviour: "Mutex and RWMutex waits are idle in a synctest bubble, so the clock can advance while a goroutine waits for a lock; a goroutine held by a node.pause window is idle too, so a bubble whose only work is paused advances to the window's thaw instead of deadlocking.",
 		Tests:     []string{"TestContractMutexWaitIdle", "TestContractNodePause", "TestContractScheduledNodePause", "TestContractNodeFaultDeterminism", "TestContractNodePauseThenWedge"},
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:65",
+		Recipe:    "hooks/runtime/runtime2.hook:68",
 		Behaviour: "Declares the node-paused wait reason, the label a frozen goroutine carries in a wedge block and in synctest's idle test.",
 		BuildOnly: true,
 	},
 	{
-		Recipe:    "hooks/runtime/runtime2.hook:71",
+		Recipe:    "hooks/runtime/runtime2.hook:74",
 		Behaviour: "Names the node-paused wait reason \"node paused\" for the wedge block.",
 		BuildOnly: true,
 	},

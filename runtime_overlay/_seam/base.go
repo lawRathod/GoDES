@@ -19,6 +19,10 @@ const (
 	dstSiteMapHash
 	dstSitePrio
 	dstSiteHeap
+	// dstSitePrioInit is pct's initial-priority draw (one per goroutine).
+	dstSitePrioInit
+	// dstSitePrioCP is pct's global change-point stream (one draw per point).
+	dstSitePrioCP
 )
 
 var dstSeedState uint64
@@ -27,38 +31,56 @@ var dstSeedState uint64
 //
 // DSTSCHED selects how runqput treats a goroutine that becomes ready:
 //
-//	fifo    no runnext slot, so the pick order is the ready order (default)
-//	seeded  the old coin flip: a runnext slot half the time, from the seeded stream
-//	lifo    runnext always, so the newest-ready goroutine runs next
+//	fifo      no runnext slot, so the pick order is the ready order (default)
+//	seeded    the old coin flip: a runnext slot half the time, from the seeded stream
+//	lifo      runnext always, so the newest-ready goroutine runs next
 //	priority  no runnext slot; runqget runs the highest class first, where a
 //	          goroutine's class is its node's entry in dstNodePrio
-//	pct:K   PCT-style: no runnext slot; a goroutine's class is drawn at spawn
-//	          over K levels, and it may be promoted or demoted once (dstPrioReady)
+//	randprio:K  no runnext slot; a goroutine's class is drawn at spawn over K
+//	          levels, and it may be promoted or demoted once (dstPrioReady)
+//	pct:d     real PCT: every goroutine gets a distinct random initial priority
+//	          above d, and at each of the d-1 change points drawn in [1,k] the
+//	          running goroutine is demoted below every initial priority. The
+//	          step budget k arrives separately in DSTPCTSTEPS.
 //
 // The old DSTSCHED_FIFO switch is gone. An unknown value throws: a policy name
-// a run cannot honour must not silently run as fifo. So does pct without K, or
-// K outside 1..dstPCTMaxK.
+// a run cannot honour must not silently run as fifo. So does pct without a
+// step budget, or a parameter outside its range.
 const (
 	dstSchedFIFO uint32 = iota
 	dstSchedSeeded
 	dstSchedLIFO
 	dstSchedPriority
+	dstSchedRandPrio
 	dstSchedPCT
 )
 
-// dstPCTMaxK bounds K so every class fits g.dstPrio: the drawn levels are
-// 1..K, a demotion is 0 and a promotion is K+1.
-const dstPCTMaxK = 254
+// dstRandPrioMaxK bounds randprio's K: its classes are 1..K, a demotion is 0
+// and a promotion is K+1.
+const dstRandPrioMaxK = 254
+
+// dstPCTMaxDepth bounds pct's d so the d-1 change points fit the fixed table
+// and every demoted level stays below the initial priorities.
+const dstPCTMaxDepth = 1024
+
+// dstPCTMaxSteps bounds pct's k to a positive uint32 the CLI can carry.
+const dstPCTMaxSteps = 1<<31 - 1
 
 var (
 	dstSchedPolicy uint32
 	dstSchedForced uint32
-	// dstSchedK is pct's level count; 0 under every other policy.
+	// dstSchedK is randprio's level count; 0 under every other policy.
 	dstSchedK uint32
+	// dstSchedDepth is pct's d; dstSchedSteps is its k.
+	dstSchedDepth uint32
+	dstSchedSteps uint32
+	// dstPrioTieMode forces equal initial pct priorities so a contract can
+	// prove the spawn-ordinal tie-break. It is a test-only knob (DST_PCT_TIE).
+	dstPrioTieMode uint32
 )
 
-// dstSchedFromEnv reads DSTSCHED. Unset is fifo, the same default the runner
-// uses when a bench declares no policy.
+// dstSchedFromEnv reads DSTSCHED (and pct's DSTPCTSTEPS). Unset is fifo, the
+// same default the runner uses when a bench declares no policy.
 func dstSchedFromEnv() {
 	s := gogetenv("DSTSCHED")
 	switch s {
@@ -71,22 +93,49 @@ func dstSchedFromEnv() {
 	case "priority":
 		dstSchedPolicy = dstSchedPriority
 	default:
-		if len(s) < 4 || s[:4] != "pct:" {
-			throw("runtime: DSTSCHED must be fifo, seeded, lifo, priority or pct:K")
-		}
-		var k uint32
-		for i := 4; i < len(s); i++ {
-			c := s[i]
-			if c < '0' || c > '9' || k > dstPCTMaxK {
-				throw("runtime: DSTSCHED=pct:K needs K in 1..254")
+		switch {
+		case len(s) >= 9 && s[:9] == "randprio:":
+			k := dstSchedNumber(s, 9, dstRandPrioMaxK, "DSTSCHED=randprio:K needs K in 1..254")
+			dstSchedPolicy, dstSchedK = dstSchedRandPrio, k
+		case len(s) >= 4 && s[:4] == "pct:":
+			d := dstSchedNumber(s, 4, dstPCTMaxDepth, "DSTSCHED=pct:d needs d in 1..1024")
+			steps := gogetenv("DSTPCTSTEPS")
+			if steps == "" {
+				throw("runtime: DSTSCHED=pct:d needs a step budget: set DSTPCTSTEPS (-pct-steps N)")
 			}
-			k = k*10 + uint32(c-'0')
+			k := dstSchedNumber(steps, 0, dstPCTMaxSteps, "runtime: DSTPCTSTEPS needs k in 1..2147483647")
+			dstSchedPolicy, dstSchedDepth, dstSchedSteps = dstSchedPCT, d, k
+		case s == "pct":
+			throw("runtime: DSTSCHED=pct is now pct:d (real PCT) or randprio:K (the old policy)")
+		default:
+			throw("runtime: DSTSCHED must be fifo, seeded, lifo, priority, randprio:K or pct:d")
 		}
-		if k < 1 || k > dstPCTMaxK {
-			throw("runtime: DSTSCHED=pct:K needs K in 1..254")
-		}
-		dstSchedPolicy, dstSchedK = dstSchedPCT, k
 	}
+	if v := gogetenv("DST_PCT_TIE"); v != "" {
+		if v != "1" {
+			throw("runtime: DST_PCT_TIE must be 1")
+		}
+		dstPrioTieMode = 1
+	}
+}
+
+// dstSchedNumber parses the decimal tail of s from off, bounded by max.
+func dstSchedNumber(s string, off int, max uint32, msg string) uint32 {
+	var v uint64
+	for i := off; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			throw(msg)
+		}
+		v = v*10 + uint64(c-'0')
+		if v > uint64(max) {
+			throw(msg)
+		}
+	}
+	if v < 1 {
+		throw(msg)
+	}
+	return uint32(v)
 }
 
 // dstForceSched makes a seeded run a simulation regardless of the environment:
@@ -109,18 +158,37 @@ func dstForceSched(procs *int32) {
 	}
 }
 
-// dstSetSched selects the policy for the rest of the process. k is pct's level
-// count and must be 0 for every other policy.
+// dstSetSched selects the policy for the rest of the process. k is randprio's
+// level count, d pct's bug depth and steps pct's k-step budget; each is 0 for
+// every policy it does not belong to.
 //
 //go:linkname dstSetSched
-func dstSetSched(policy, k uint32) {
+func dstSetSched(policy, k, d, steps uint32) {
 	if policy > dstSchedPCT {
 		throw("runtime: invalid scheduler policy")
 	}
-	if (policy == dstSchedPCT) != (k != 0) || k > dstPCTMaxK {
-		throw("runtime: invalid pct level count")
+	switch policy {
+	case dstSchedFIFO, dstSchedSeeded, dstSchedLIFO, dstSchedPriority:
+		if k != 0 || d != 0 || steps != 0 {
+			throw("runtime: scheduler policy takes no parameter")
+		}
+	case dstSchedRandPrio:
+		if k < 1 || k > dstRandPrioMaxK || d != 0 || steps != 0 {
+			throw("runtime: invalid randprio level count")
+		}
+	case dstSchedPCT:
+		if k != 0 || d < 1 || d > dstPCTMaxDepth || steps < 1 || steps > dstPCTMaxSteps {
+			throw("runtime: invalid pct depth or step budget")
+		}
 	}
-	dstSchedPolicy, dstSchedK = policy, k
+	dstSchedPolicy, dstSchedK, dstSchedDepth, dstSchedSteps = policy, k, d, steps
+	dstPrioReset()
+	if policy == dstSchedPCT && dstActive() {
+		// The runner installs the policy from the test goroutine, after the
+		// process has already spawned its harness. Every live goroutine needs
+		// an initial priority above d, not just the ones spawned later.
+		dstPrioAll()
+	}
 }
 
 //go:linkname dstSchedState
@@ -134,12 +202,20 @@ func dstSchedState() (policy uint32, procs int32, asyncPreempt, forced uint32) {
 //go:linkname dstSchedLevels
 func dstSchedLevels() uint32 { return dstSchedK }
 
-// ---- priority classes (policies priority and pct) ----
+//go:linkname dstSchedDepthValue
+func dstSchedDepthValue() uint32 { return dstSchedDepth }
+
+//go:linkname dstSchedStepsValue
+func dstSchedStepsValue() uint32 { return dstSchedSteps }
+
+// ---- priority classes (policies priority, randprio and pct) ----
 //
-// g.dstPrio is a goroutine's class: higher runs first, and goroutines of one
-// class run in ready order. Under priority it is its node's entry in
-// dstNodePrio; under pct it is drawn at spawn. Under every other policy
-// nothing reads it.
+// g.dstPrio is a goroutine's priority: higher runs first, and goroutines of
+// one class run in ready order. Under priority it is its node's entry in
+// dstNodePrio; under randprio it is drawn at spawn; under pct it is a seeded
+// 64-bit key above every change-point level, with g.dstPrioOrd breaking a key
+// tie so the initial order has no ties. Under every other policy nothing
+// reads it.
 
 // dstPrioNodes matches the node identity table's capacity (syscallvirt
 // dstNodeCap); a node index at or beyond it is class 0.
@@ -165,42 +241,113 @@ func dstNodeClass(node uint32) uint8 {
 	return dstNodePrio[node]
 }
 
-// dstPrioSpawn gives a new goroutine its class. Under pct the level is the
-// draw at (child seed, dstSitePrio, 0); later readies draw at ordinals 1, 2, ...
-// The draw is the child's own, so it does not move any other stream.
+// ---- real PCT state ----
+
+var (
+	// dstPrioCP is the drawn change-point table, sorted ascending.
+	dstPrioCP      [dstPCTMaxDepth - 1]uint32
+	dstPrioCPN     uint32
+	dstPrioCPDrawn uint32
+	// dstPrioStepN is the global scheduling-decision counter. A step is one
+	// execute() of a goroutine: the point at which the single P starts it.
+	dstPrioStepN uint64
+)
+
+// dstPrioReset clears the per-run pct state. Called from dstSetSeed and
+// dstSetSched, before any decision of the run.
+func dstPrioReset() {
+	dstPrioCPN = 0
+	dstPrioCPDrawn = 0
+	dstPrioStepN = 0
+}
+
+// dstPrioSpawn gives a new goroutine its priority. Under randprio the level is
+// the draw at (child seed, dstSitePrio, 0); later readies draw at ordinals 1,
+// 2, ... The draw is the child's own, so it does not move any other stream.
+// Under pct the spawn sets a fresh random key above every change-point level;
+// dstPrioOrder then records the spawn ordinal that breaks a key tie.
 //
 //go:nosplit
 func dstPrioSpawn(newg *g) {
-	newg.dstPrio, newg.dstPrioN = 0, 0
+	newg.dstPrio, newg.dstPrioN, newg.dstPrioOrd = 0, 0, 0
 	switch dstSchedPolicy {
 	case dstSchedPriority:
-		newg.dstPrio = dstNodeClass(newg.dstNode)
-	case dstSchedPCT:
+		newg.dstPrio = uint64(dstNodeClass(newg.dstNode))
+	case dstSchedRandPrio:
 		if newg.dstSeed == 0 || !dstActive() {
 			// An unstamped goroutine has no stream: lowest drawn level, no move.
 			newg.dstPrio, newg.dstPrioN = 1, dstPrioMoved
 			return
 		}
 		v := dstDraw(newg.dstSeed, dstSitePrio, 0)
-		newg.dstPrio = uint8(1 + (uint64(uint32(v))*uint64(dstSchedK))>>32)
+		newg.dstPrio = uint64(1 + (uint64(uint32(v))*uint64(dstSchedK))>>32)
 		newg.dstPrioN = 1
+	case dstSchedPCT:
+		dstPrioInit(newg)
 	}
 }
 
-// dstPrioMoved marks a pct goroutine that has used its one promotion or
+// dstPrioInit gives one goroutine its pct initial priority: a fresh 64-bit
+// key with the top bit set, so it is above every demoted level 1..d-1. A key
+// tie is broken by dstPrioOrd.
+//
+//go:nosplit
+func dstPrioInit(gp *g) {
+	if !dstActive() {
+		gp.dstPrio = 1 << 63
+		return
+	}
+	if dstPrioTieMode != 0 {
+		gp.dstPrio = 1 << 63
+		return
+	}
+	actor := gp.dstSeed
+	if actor == 0 {
+		actor = dstMix(0x5bf0363581a1f0b5 ^ uint64(gp.goid))
+	}
+	gp.dstPrio = dstDraw(actor, dstSitePrioInit, 0) | (uint64(1) << 63)
+}
+
+// dstPrioOrder records gp's spawn ordinal, its goid. A goid is assigned in
+// creation order and is a function of the process's program, not of an earlier
+// arm's history, so the tie-break is stable across arms and replay. Omitted as
+// its own recipe, every ordinal is 0 and a forced priority tie falls back to
+// ready order.
+//
+//go:nosplit
+func dstPrioOrder(gp *g) {
+	if dstSchedPolicy != dstSchedPCT || !dstActive() {
+		return
+	}
+	gp.dstPrioOrd = gp.goid
+}
+
+// dstPrioAll gives every live goroutine an initial pct priority and ordinal.
+// The runner installs the policy after process startup, so the harness
+// goroutines predate it. allgs order is creation order, which is deterministic.
+func dstPrioAll() {
+	n := atomic.Loaduintptr(&allglen)
+	for i := uintptr(0); i < n; i++ {
+		gp := allgs[i]
+		dstPrioInit(gp)
+		dstPrioOrder(gp)
+	}
+}
+
+// dstPrioMoved marks a randprio goroutine that has used its one promotion or
 // demotion; it makes no further draws.
 const dstPrioMoved = ^uint32(0)
 
-// dstPrioReady is pct's change point, PCT-style but with no global step
-// counter: each time gp is put on the run queue it draws once at (gp's seed,
-// dstSitePrio, its own ready ordinal). With probability 1/K it moves -- the
-// draw's bit 32 picks promotion to K+1, above every drawn level, or demotion
-// to 0, below them -- and then it never draws again. Every input is gp's own,
-// so the schedule stays a pure function of the seed.
+// dstPrioReady is randprio's change point: each time gp is put on the run queue
+// it draws once at (gp's seed, dstSitePrio, its own ready ordinal). With
+// probability 1/K it moves -- the draw's bit 32 picks promotion to K+1, above
+// every drawn level, or demotion to 0, below them -- and then it never draws
+// again. Every input is gp's own, so the schedule stays a pure function of the
+// seed.
 //
 //go:nosplit
 func dstPrioReady(gp *g) {
-	if gp.dstPrioN == dstPrioMoved || gp.dstSeed == 0 {
+	if dstSchedPolicy != dstSchedRandPrio || gp.dstPrioN == dstPrioMoved || gp.dstSeed == 0 {
 		return
 	}
 	v := dstDraw(gp.dstSeed, dstSitePrio, gp.dstPrioN)
@@ -209,36 +356,208 @@ func dstPrioReady(gp *g) {
 		return
 	}
 	if v&(1<<32) != 0 {
-		gp.dstPrio = uint8(dstSchedK + 1)
+		gp.dstPrio = uint64(dstSchedK + 1)
 	} else {
 		gp.dstPrio = 0
 	}
 	gp.dstPrioN = dstPrioMoved
 }
 
-// dstRunqPick takes the first goroutine of the highest class from pp's local
-// run queue (at most len(pp.runq) entries) and closes the gap, so the rest
-// keep their ready order. It returns nil for an empty queue, or when more than
-// one P exists: then a stealer may read the queue, and the shift is not safe.
-// The caller has already taken runnext, which these policies leave empty.
+// dstPrioDrawChangePoints fills dstPrioCP on the first scheduling decision of
+// a pct run. Each of the d-1 points is an independent uniform draw from
+// [1,k]; duplicate points are allowed and then apply together.
+func dstPrioDrawChangePoints() {
+	if dstPrioCPDrawn != 0 {
+		return
+	}
+	dstPrioCPDrawn = 1
+	n := dstSchedDepth - 1
+	for i := uint32(0); i < n; i++ {
+		v := dstDraw(dstSeedState, dstSitePrioCP, i)
+		dstPrioCP[i] = 1 + uint32((uint64(uint32(v))*uint64(dstSchedSteps))>>32)
+	}
+	// Insertion sort; d is bounded and this runs once.
+	for i := uint32(1); i < n; i++ {
+		v := dstPrioCP[i]
+		j := i
+		for j > 0 && dstPrioCP[j-1] > v {
+			dstPrioCP[j] = dstPrioCP[j-1]
+			j--
+		}
+		dstPrioCP[j] = v
+	}
+	dstPrioCPN = n
+}
+
+// dstPrioStep is one pct scheduling decision: it advances the global step
+// counter and demotes the goroutine the single P is about to run when the
+// counter reaches one of the drawn change points. Step 1 is the first
+// execute() of the run, so k and the change points share one unit.
+//
+//go:nosplit
+func dstPrioStep(gp *g) {
+	if dstSchedPolicy != dstSchedPCT || !dstActive() {
+		return
+	}
+	if dstSchedSteps == 0 || dstSchedDepth == 0 {
+		throw("runtime: pct selected without a step budget")
+	}
+	dstPrioDrawChangePoints()
+	dstPrioStepN++
+	s := dstPrioStepN
+	for i := uint32(0); i < dstPrioCPN; i++ {
+		if uint64(dstPrioCP[i]) == s {
+			gp.dstPrio = uint64(i + 1)
+		}
+	}
+}
+
+//go:linkname dstPrioStepCount
+func dstPrioStepCount() uint64 { return dstPrioStepN }
+
+// dstPrioPCTActive reports whether real PCT owns the run queue. The
+// findRunnable fairness branch bypasses runqget, so PCT must skip it: its
+// global-queue pick already compares the whole runnable set.
+//
+//go:linkname dstPrioPCTActive
+//go:nosplit
+func dstPrioPCTActive() bool { return dstSchedPolicy == dstSchedPCT && dstActive() }
+
+// dstResetSched starts a fresh scheduler run inside one process: it clears
+// pct's step counter and change points and restores every live goroutine's
+// initial priority. The runner calls it at the start of each arm, so a second
+// arm is the same world as the first and as a replay of either.
+//
+//go:linkname dstResetSched
+func dstResetSched() {
+	dstPrioReset()
+	if dstSchedPolicy == dstSchedPCT && dstActive() {
+		dstPrioAll()
+	}
+}
+
+// dstPrioProbe reports the calling goroutine's pct priority and spawn ordinal.
+// It is the host-facing probe contracts use to prove an initial priority is
+// above d and that a forced tie is broken by spawn order.
+//
+//go:linkname dstPrioProbe
+//go:nosplit
+func dstPrioProbe() (prio, ord uint64) {
+	g := getg()
+	if g == nil {
+		return 0, 0
+	}
+	return g.dstPrio, g.dstPrioOrd
+}
+
+//go:linkname dstPrioChangePointN
+func dstPrioChangePointN() uint32 {
+	if dstSchedPolicy != dstSchedPCT {
+		return 0
+	}
+	dstPrioDrawChangePoints()
+	return dstPrioCPN
+}
+
+//go:linkname dstPrioChangePointAt
+func dstPrioChangePointAt(i uint32) uint32 {
+	if i >= dstPrioCPN {
+		throw("runtime: pct change point index out of range")
+	}
+	return dstPrioCP[i]
+}
+
+// dstPrioBetter reports whether a runs before b. Under pct the spawn ordinal
+// breaks a key tie; under the class policies a tie keeps ready order.
+//
+//go:nosplit
+func dstPrioBetter(a, b *g) bool {
+	if a.dstPrio != b.dstPrio {
+		return a.dstPrio > b.dstPrio
+	}
+	if dstSchedPolicy == dstSchedPCT {
+		return a.dstPrioOrd < b.dstPrioOrd
+	}
+	return false
+}
+
+// dstGlobalPick returns the highest-priority goroutine on the global run
+// queue when it beats local (nil means "no local candidate"). It removes and
+// returns the global goroutine only in that case; otherwise the global queue
+// is left untouched. sched.lock must not already be held.
+func dstGlobalPick(local *g) *g {
+	if dstSchedPolicy != dstSchedPCT || !dstActive() {
+		return nil
+	}
+	lock(&sched.lock)
+	var best, bestPrev, prev *g
+	for gp := sched.runq.head.ptr(); gp != nil; gp = gp.schedlink.ptr() {
+		if best == nil || dstPrioBetter(gp, best) {
+			best, bestPrev = gp, prev
+		}
+		prev = gp
+	}
+	if best == nil || (local != nil && !dstPrioBetter(best, local)) {
+		unlock(&sched.lock)
+		return nil
+	}
+	if bestPrev == nil {
+		sched.runq.head = best.schedlink
+	} else {
+		bestPrev.schedlink = best.schedlink
+	}
+	if sched.runq.tail.ptr() == best {
+		if bestPrev == nil {
+			sched.runq.tail = 0
+		} else {
+			sched.runq.tail.set(bestPrev)
+		}
+	}
+	sched.runq.size--
+	unlock(&sched.lock)
+	best.schedlink = 0
+	return best
+}
+
+// dstRunqPick takes the goroutine that PCT or a class policy selects from
+// pp's local run queue (at most len(pp.runq) entries) and closes the gap, so
+// the rest keep their ready order. Under real PCT it also considers the global
+// queue, because a local queue overflow moves part of the runnable set there.
+// It returns nil for an empty queue, or when more than one P exists: then a
+// stealer may read the queue, and the shift is not safe. The caller has
+// already taken runnext, which these policies leave empty.
 func dstRunqPick(pp *p) *g {
 	if gomaxprocs != 1 {
 		return nil
 	}
 	h := atomic.LoadAcq(&pp.runqhead)
 	t := pp.runqtail
-	if t == h {
-		return nil
-	}
 	n := uint32(len(pp.runq))
+	pct := dstSchedPolicy == dstSchedPCT
+	var gp *g
+	if t == h {
+		if !pct {
+			return nil
+		}
+		gp = dstGlobalPick(nil)
+		if gp == nil {
+			return nil
+		}
+		return gp
+	}
 	best := h
-	class := pp.runq[h%n].ptr().dstPrio
+	top := pp.runq[h%n].ptr()
 	for i := h + 1; i != t; i++ {
-		if c := pp.runq[i%n].ptr().dstPrio; c > class {
-			best, class = i, c
+		if c := pp.runq[i%n].ptr(); dstPrioBetter(c, top) {
+			best, top = i, c
 		}
 	}
-	gp := pp.runq[best%n].ptr()
+	if pct {
+		if g := dstGlobalPick(top); g != nil {
+			return g
+		}
+	}
+	gp = pp.runq[best%n].ptr()
 	for i := best; i != h; i-- {
 		pp.runq[i%n] = pp.runq[(i-1)%n]
 	}
@@ -265,6 +584,7 @@ func dstSetSeed(seed uint64) {
 	dstSeedState = seed
 	dstGlobalRunq, dstGlobalSelect, dstGlobalMap = 0, 0, 0
 	dstGlobalTimer, dstGlobalRand, dstGlobalCheap, dstGlobalCrypto = 0, 0, 0, 0
+	dstPrioReset()
 	g := getg()
 	if g == nil {
 		return

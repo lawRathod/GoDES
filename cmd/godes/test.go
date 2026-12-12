@@ -27,7 +27,8 @@ x/sys copy. The user's go.mod and go.sum are never written.
 godes flags:
   -seed N              run one seed (DSTSEED); repeat any failing seed with this
   -faults PROFILE      DSTFAULTS (quiet|degraded|adversarial|slowlink|...)
-  -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|pct:K)
+  -sched POLICY        DSTSCHED (fifo|seeded|lifo|priority|randprio:K|pct:d)
+  -pct-steps N         pct:d's k-step budget (DSTPCTSTEPS)
   -budget DUR          DSTBUDGET, the wall-clock budget for one seed
   -record DIR          write record.json, trace.events and timeline.ndjson under DIR
 
@@ -56,14 +57,15 @@ const godesTags = "dstseam,dstfault"
 
 // testOptions is what `godes test` extracts from the caller's command line.
 type testOptions struct {
-	seed   string
-	faults string
-	sched  string
-	budget string
-	record string
-	tags   []string
-	args   []string
-	help   bool
+	seed     string
+	faults   string
+	sched    string
+	pctSteps string
+	budget   string
+	record   string
+	tags     []string
+	args     []string
+	help     bool
 }
 
 func testCommand(args []string) error { return runGodesTest(args, os.Stdout, os.Stderr) }
@@ -83,7 +85,21 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 		}
 	}
 	if opts.sched != "" {
-		if _, err := seam.ParseSched(opts.sched); err != nil {
+		spec, err := seam.ParseSched(opts.sched)
+		if err != nil {
+			return &exitErr{code: 2, err: err}
+		}
+		if (spec.Policy == seam.SchedPCT) != (opts.pctSteps != "") {
+			if spec.Policy == seam.SchedPCT {
+				return &exitErr{code: 2, err: fmt.Errorf("godes test: scheduler policy %s needs -pct-steps N: a pct run never guesses k (the old pct:K policy is now randprio:K)", opts.sched)}
+			}
+			return &exitErr{code: 2, err: errors.New("godes test: -pct-steps is only valid with a pct:d scheduler policy")}
+		}
+	} else if opts.pctSteps != "" {
+		return &exitErr{code: 2, err: errors.New("godes test: -pct-steps needs -sched pct:d")}
+	}
+	if opts.pctSteps != "" {
+		if _, err := parsePCTSteps(opts.pctSteps); err != nil {
 			return &exitErr{code: 2, err: err}
 		}
 	}
@@ -206,7 +222,7 @@ func parseTestArgs(args []string) (testOptions, error) {
 		switch name {
 		case "h", "help":
 			o.help = true
-		case "seed", "faults", "sched", "budget", "record":
+		case "seed", "faults", "sched", "pct-steps", "budget", "record":
 			v, err := need()
 			if err != nil {
 				return o, err
@@ -218,6 +234,8 @@ func parseTestArgs(args []string) (testOptions, error) {
 				o.faults = v
 			case "sched":
 				o.sched = v
+			case "pct-steps":
+				o.pctSteps = v
 			case "budget":
 				o.budget = v
 			case "record":
@@ -270,6 +288,9 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 	if o.sched != "" {
 		env["DSTSCHED"] = o.sched
 	}
+	if o.pctSteps != "" {
+		env["DSTPCTSTEPS"] = o.pctSteps
+	}
 	if o.budget != "" {
 		env["DSTBUDGET"] = o.budget
 	}
@@ -287,6 +308,9 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 			continue
 		}
 		if name == "DSTSEED" && o.seed == "" {
+			continue
+		}
+		if name == "DSTPCTSTEPS" && o.pctSteps == "" {
 			continue
 		}
 		if _, set := env[name]; set {

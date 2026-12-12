@@ -32,8 +32,8 @@ set, profile (quiet first), policy (fifo first), seed ascending.
   -spec FILE        read the sweep declaration from FILE
   -bench B[,B]      registered bench name(s) or package directories
   -profiles P[,P]   fault profiles (quiet is added when a fault is named)
-  -policies P[,P]   scheduler policies (fifo|seeded|lifo|priority|pct:K; default fifo)
-  -seeds RANGE      e.g. 1-20 or 1,7,42
+  -policies P[,P]   scheduler policies (fifo|seeded|lifo|priority|randprio:K|pct:d; default fifo)
+  -pct-steps N      pct:d's k-step budget (a spec may state pct_steps instead)
   -pin K=V          force a world knob; repeatable, later wins
   -pinfile FILE     a named world; repeatable
   -env K=V          environment for every cell; repeatable
@@ -42,9 +42,12 @@ set, profile (quiet first), policy (fifo first), seed ascending.
   -cell-timeout DUR kill a cell after this long (default 15m)
   -run REGEX        go test -run selection (default '^TestBench$')
 
-A spec is JSON: {"record","benches","profiles","policies","seeds","pinfile","pins",
-"shapes":[{"name","pins","env"}],"env","run","budget","cell_timeout","note"}.
-Pins named on the command line are applied on top of every shape.
+A spec is JSON: {"record","benches","profiles","policies","pct_steps","seeds",
+"pinfile","pins","shapes":[{"name","pins","env"}],"env","run","budget",
+"cell_timeout","note"}. A policy list naming pct:d needs pct_steps (or the
+-pct-steps flag); a spec naming pct:K without pct_steps is refused because
+pct:K is now the old policy's spelling, randprio:K. Pins named on the command
+line are applied on top of every shape.
 `
 
 type sweepShape struct {
@@ -59,6 +62,7 @@ type sweepSpec struct {
 	Benches     []string          `json:"benches"`
 	Profiles    []string          `json:"profiles"`
 	Policies    []string          `json:"policies,omitempty"`
+	PCTSteps    int               `json:"pct_steps,omitempty"`
 	Seeds       string            `json:"seeds"`
 	PinFiles    []string          `json:"pinfile,omitempty"`
 	Pins        []string          `json:"pins,omitempty"`
@@ -75,12 +79,13 @@ type sweepBench struct {
 }
 
 type sweepCell struct {
-	Bench   sweepBench
-	Shape   sweepShape
-	ShapeIx int
-	Profile string
-	Policy  string
-	Seed    int64
+	Bench    sweepBench
+	Shape    sweepShape
+	ShapeIx  int
+	Profile  string
+	Policy   string
+	PCTSteps uint32
+	Seed     int64
 }
 
 type sweepRow struct {
@@ -128,6 +133,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		benchFlags, pinFlags      listFlag
 		pinFileFlags, envFlags    listFlag
 		profiles, policies, seeds string
+		pctSteps                  string
 		record, budget            string
 		cellTimeout, runRegex     string
 	)
@@ -137,7 +143,8 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	fs.Var(&pinFileFlags, "pinfile", "pin file; repeatable")
 	fs.Var(&envFlags, "env", "environment for every cell (K=V); repeatable")
 	fs.StringVar(&profiles, "profiles", "", "comma-separated fault profiles")
-	fs.StringVar(&policies, "policies", "", "comma-separated scheduler policies (fifo|seeded|lifo|priority|pct:K)")
+	fs.StringVar(&policies, "policies", "", "comma-separated scheduler policies (fifo|seeded|lifo|priority|randprio:K|pct:d)")
+	fs.StringVar(&pctSteps, "pct-steps", "", "pct:d's k-step budget")
 	fs.StringVar(&seeds, "seeds", "", "seed list or range, e.g. 1-20 or 1,7,42")
 	fs.StringVar(&record, "record", "", "record root")
 	fs.StringVar(&budget, "budget", "", "per-run wall budget (DSTBUDGET)")
@@ -194,6 +201,13 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	if set["policies"] {
 		spec.Policies = splitCSV(policies)
 	}
+	if set["pct-steps"] {
+		n, err := parsePCTSteps(pctSteps)
+		if err != nil {
+			return &exitErr{code: 2, err: err}
+		}
+		spec.PCTSteps = int(n)
+	}
 	if set["seeds"] {
 		spec.Seeds = seeds
 	}
@@ -240,7 +254,10 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	if addedQuiet {
 		fmt.Fprintln(stdout, "# sweep: added the quiet control cells (a faulted sweep without them measures nothing)")
 	}
-	policyList, err := sweepPolicies(spec.Policies)
+	if spec.PCTSteps < 0 {
+		return &exitErr{code: 2, err: errors.New("sweep: pct_steps must be positive")}
+	}
+	policyList, err := sweepPolicies(spec.Policies, uint32(spec.PCTSteps))
 	if err != nil {
 		return err
 	}
@@ -284,13 +301,14 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		return fmt.Errorf("sweep: create log directory: %w", err)
 	}
 
-	cells := sweepOrder(benches, shapes, profilesList, policyList, seedList)
+	cells := sweepOrder(benches, shapes, profilesList, policyList, uint32(spec.PCTSteps), seedList)
 	descriptor := map[string]any{
 		"tool":           "godes sweep",
 		"started":        time.Now().UTC().Format(time.RFC3339),
 		"benches":        benches,
 		"profiles":       profilesList,
 		"policies":       policyList,
+		"pct_steps":      spec.PCTSteps,
 		"seeds":          seedList,
 		"pinfile":        pinFiles,
 		"shapes":         shapes,
@@ -480,7 +498,9 @@ func resolveSweepBenches(names []string) ([]sweepBench, error) {
 
 // sweepPolicies validates the policy axis and puts fifo first, so the default
 // policy's cells lead and an existing fifo-only sweep keeps its old shape.
-func sweepPolicies(in []string) ([]string, error) {
+// A pct policy needs pct_steps: without it, a spec's "pct:K" is the old
+// randprio spelling and is refused rather than given the new meaning.
+func sweepPolicies(in []string, pctSteps uint32) ([]string, error) {
 	var out []string
 	seen := map[string]bool{}
 	for _, p := range in {
@@ -492,7 +512,17 @@ func sweepPolicies(in []string) ([]string, error) {
 		if err != nil {
 			return nil, fmt.Errorf("sweep: %w", err)
 		}
+		if spec.Policy == seam.SchedPCT {
+			if pctSteps == 0 {
+				return nil, fmt.Errorf("sweep: policy %q: pct:K is now randprio:K; name randprio:K for the old policy, or add pct_steps (or -pct-steps N) for real pct:d", p)
+			}
+			spec.Steps = pctSteps
+		}
+		if err := spec.Validate(); err != nil {
+			return nil, fmt.Errorf("sweep: %w", err)
+		}
 		// One spelling per policy, so the cell, its marker and its record agree.
+		// pct's step budget is carried separately on the cell.
 		p = spec.String()
 		if !seen[p] {
 			seen[p] = true
@@ -718,14 +748,18 @@ func readPinFile(path string) ([]runner.Pin, error) {
 	return runner.ParsePins(strings.Join(lines, ","))
 }
 
-func sweepOrder(benches []sweepBench, shapes []sweepShape, profiles, policies []string, seeds []int64) []sweepCell {
+func sweepOrder(benches []sweepBench, shapes []sweepShape, profiles, policies []string, pctSteps uint32, seeds []int64) []sweepCell {
 	var cells []sweepCell
 	for _, bench := range benches {
 		for i, shape := range shapes {
 			for _, profile := range profiles {
 				for _, policy := range policies {
 					for _, seed := range seeds {
-						cells = append(cells, sweepCell{Bench: bench, Shape: shape, ShapeIx: i, Profile: profile, Policy: policy, Seed: seed})
+						cell := sweepCell{Bench: bench, Shape: shape, ShapeIx: i, Profile: profile, Policy: policy, Seed: seed}
+						if spec, err := seam.ParseSched(policy); err == nil && spec.Policy == seam.SchedPCT {
+							cell.PCTSteps = pctSteps
+						}
+						cells = append(cells, cell)
 					}
 				}
 			}
@@ -874,11 +908,21 @@ func cellPolicy(cell sweepCell) string {
 	return cell.Policy
 }
 
+// cellPolicyKey is the cell's policy plus pct's step budget, the identity a
+// record and a sweep marker must agree on.
+func cellPolicyKey(cell sweepCell) string {
+	p := cellPolicy(cell)
+	if cell.PCTSteps != 0 {
+		p += fmt.Sprintf("@%d", cell.PCTSteps)
+	}
+	return p
+}
+
 func sweepMarkerPath(root string, cell sweepCell) string {
 	dir := filepath.Join(root, ".sweep", "done", sanitizeToken(cell.Bench.Name),
 		fmt.Sprintf("shape-%d-%s", cell.ShapeIx+1, sanitizeToken(shapeLabel(cell))),
 		sanitizeToken(cell.Profile))
-	if p := cellPolicy(cell); p != "fifo" {
+	if p := cellPolicyKey(cell); p != "fifo" {
 		dir = filepath.Join(dir, "policy-"+sanitizeToken(p))
 	}
 	return filepath.Join(dir, fmt.Sprintf("s%d", cell.Seed))
@@ -946,6 +990,8 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 			Sched   *struct {
 				Policy string `json:"policy"`
 				K      uint32 `json:"k"`
+				Depth  uint32 `json:"depth"`
+				Steps  uint32 `json:"steps"`
 			} `json:"sched"`
 			CPU *struct {
 				Model          map[string]any `json:"model"`
@@ -961,8 +1007,12 @@ func scanSweepRows(root string) ([]sweepRow, error) {
 		policy := ""
 		if doc.Sched != nil {
 			policy = doc.Sched.Policy
-			if doc.Sched.K != 0 {
-				// A sweep cell names pct with its K, as -sched spells it.
+			switch {
+			case doc.Sched.Depth != 0:
+				// Real pct: the cell key carries the step budget too.
+				policy = fmt.Sprintf("%s:%d@%d", policy, doc.Sched.Depth, doc.Sched.Steps)
+			case doc.Sched.K != 0:
+				// randprio, or an old pct:K record (which no pct:d cell matches).
 				policy = fmt.Sprintf("%s:%d", policy, doc.Sched.K)
 			}
 		}
@@ -992,7 +1042,7 @@ func matchingSweepRows(rows []sweepRow, cell sweepCell, pins map[string]string) 
 		if policy == "" {
 			policy = "fifo"
 		}
-		if policy != cellPolicy(cell) {
+		if policy != cellPolicyKey(cell) {
 			continue
 		}
 		if !rowMatchesPins(row, pins) {
@@ -1105,6 +1155,9 @@ func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pinFiles, pin
 		"-faults", cell.Profile,
 		"-sched", cellPolicy(cell),
 		"-record", recordRoot}
+	if cell.PCTSteps != 0 {
+		args = append(args, "-pct-steps", strconv.FormatUint(uint64(cell.PCTSteps), 10))
+	}
 	for _, f := range pinFiles {
 		args = append(args, "-pinfile", f)
 	}
