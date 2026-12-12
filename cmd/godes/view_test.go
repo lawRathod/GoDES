@@ -84,6 +84,26 @@ func TestViewWritesOneSelfContainedPage(t *testing.T) {
 	}
 }
 
+func TestViewCarriesTheBenchsStoryLanes(t *testing.T) {
+	dir := t.TempDir()
+	viewTestRun(t, dir, runner.Record{
+		Bench: "demo", Seed: 1, Arm: "armed", Outcome: "ran",
+		Story: []runner.StoryLane{{Name: "attempts", Rate: true}, {Name: "downstream_inflight"}},
+	})
+	out := filepath.Join(dir, "story.html")
+	if err := runView([]string{dir, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := embeddedViewData(t, page)
+	if len(data.Record.Story) != 2 || data.Record.Story[0].Name != "attempts" || !data.Record.Story[0].Rate || data.Record.Story[1].Rate {
+		t.Fatalf("embedded story = %+v, want attempts rate and downstream_inflight gauge", data.Record.Story)
+	}
+}
+
 func TestViewControlIsEmbeddedUnderTheArmedRun(t *testing.T) {
 	dir := t.TempDir()
 	controlDir := t.TempDir()

@@ -116,9 +116,12 @@ backwards: fix a violation rather than listing it.
   `record.json` series with its unit, fault/crash/pause shading, the control run faintly under the
   armed one, a scrubbing cursor and playback. A compact story panel shows offered, goodput, backlog,
   retries and p99; rate lanes use 5 s means and branch scale, with the burst clipped and marked at
-  its peak, and the per-node and per-member lanes sit under a Details toggle. A phase portrait
-  appears when the record has series named `offered` and `goodput`; it clips to the before/after
-  branch range by default and marks the burst excursion off-chart, with a Full scale toggle.
+  its peak, and the per-node and per-member lanes sit under a Details toggle. A bench may name its
+  own lanes with `runner.Bench.Story`; the window label is the declared phase name (`burst` or
+  `slowdown`), and the post-window label is `stuck` when goodput is zero and `degraded` otherwise.
+  A phase portrait appears when the record has series named `offered` and `goodput`; it clips to the
+  before/after branch range by default and marks the burst excursion off-chart, with a Full scale
+  toggle.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the

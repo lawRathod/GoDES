@@ -15,6 +15,14 @@ type Phase struct {
 	EndMs   int64 `json:"end_ms"`
 }
 
+// StoryLane names one series the viewer's compact story panel should show.
+// Rate says the series is a count per sample and should be converted to a
+// per-second rate; a gauge (in-flight requests, slots, backlog) leaves it false.
+type StoryLane struct {
+	Name string `json:"name"`
+	Rate bool   `json:"rate,omitempty"`
+}
+
 // phasesOf assembles the run's phases: the armed fault windows, then what the bench declared, sorted by start instant and then by name.
 func phasesOf(sched *faults.Schedule, declared []Phase) []Phase {
 	var out []Phase

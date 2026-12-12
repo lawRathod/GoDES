@@ -329,9 +329,17 @@ func TestBenchZombie(t *testing.T) {
 		}
 		w := s.cfg.Downstream.withDefaults()
 		if w.SlowAtMs > 0 {
-			out = append(out, runner.Phase{Name: "trigger", StartMs: w.SlowAtMs, EndMs: w.SlowAtMs + w.SlowMs})
+			out = append(out, runner.Phase{Name: "slowdown", StartMs: w.SlowAtMs, EndMs: w.SlowAtMs + w.SlowMs})
 		}
 		return out
+	}
+	b.Story = []runner.StoryLane{
+		{Name: "offered", Rate: true},
+		{Name: "goodput", Rate: true},
+		{Name: "downstream_inflight"},
+		{Name: "zombie_slots"},
+		{Name: "attempts", Rate: true},
+		{Name: "downstream_p99_ms"},
 	}
 	// What each sampled measure is IN. The counters are counts; the two percentiles are service times.
 	b.Units = map[string]string{
