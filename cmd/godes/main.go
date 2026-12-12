@@ -26,8 +26,9 @@ usage:
   godes bench build [<bench|dir>] [--full]
   godes bench determinism <bench|dir> [-n N] [-seeds LIST] [-run REGEX] [-budget DUR] [-record DIR]
   godes test <package> [flags] [go test flags]
-  godes view <record.json|run dir> [-control <record.json>] [-o out.html]
+  godes view <record.json|run dir|sweep root> [-control <record.json>] [-o out.html] [-axis NAME]
   godes replay <record.json>
+  godes shrink <record.json> [-o DIR] [-max-runs N] [-v]
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
@@ -87,6 +88,12 @@ examples:
 
   # draw a run, with its quiet control faintly underneath
   go tool godes view out/etcd/quiet/20260101T000000Z-s1 -control out/etcd/control/20260101T000001Z-s1
+
+  # draw a whole sweep as an outcome atlas (one axis x seed)
+  go tool godes view out/showcase/etcd-burst-atlas
+
+  # shrink a failing armed record to the smallest schedule that still fails
+  go tool godes shrink out/etcd/partition/20260101T000000Z-s1/record.json
 `
 
 type benchSpec struct {
@@ -117,6 +124,8 @@ func main() {
 		err = viewCommand(os.Args[2:])
 	case "replay":
 		err = replayCommand(os.Args[2:])
+	case "shrink":
+		err = shrinkCommand(os.Args[2:])
 	case "record":
 		err = recordCommand(os.Args[2:])
 	case "sweep":

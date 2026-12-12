@@ -25,7 +25,7 @@ import (
 //go:embed view_template.gohtml
 var viewTemplate string
 
-const viewUsage = `godes view <record.json|run dir> [-control <record.json>] [-o out.html]
+const viewUsage = `godes view <record.json|run dir|sweep root> [-control <record.json>] [-o out.html] [-axis NAME]
 
 Write one self-contained HTML page for a run. The page reads record.json beside
 the run and timeline.ndjson, which every run writes on the same 100ms virtual
@@ -37,6 +37,13 @@ fsyncs per node, plus fault windows, crashes, restarts, pauses and phases.
 
 The page has no network dependency. A phase portrait appears when the record
 has series named "offered" and "goodput".
+
+With a sweep root (a directory of <bench>/<exp>/<run>/record.json, or the
+sweep's .descriptor.json), view writes atlas.html: a grid of one sweep axis --
+a trigger size, a pin value or the fault profile -- against seed, with each
+cell coloured by outcome. Each cell links to that run's own page. -axis names
+the axis; otherwise the strongest varying trigger-like world key or pin is
+chosen. atlas.json beside the page carries the same grid as data.
 `
 
 // viewRecord is the subset of record.json the page draws. Details, World and
@@ -148,6 +155,7 @@ func runView(args []string, stdout, stderr io.Writer) error {
 	fs.SetOutput(stderr)
 	controlPath := fs.String("control", "", "control record.json or run directory")
 	out := fs.String("o", "", "output HTML file (default view.html beside the record)")
+	axis := fs.String("axis", "", "atlas only: the sweep axis to lay out (a world key, pin name, profile or faults)")
 	fs.Usage = func() { fmt.Fprint(stderr, viewUsage) }
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -162,6 +170,15 @@ func runView(args []string, stdout, stderr io.Writer) error {
 		return &exitErr{code: 2, err: errors.New("view: want exactly one record or run directory")}
 	}
 
+	if isAtlasTarget(target) {
+		if *controlPath != "" {
+			return &exitErr{code: 2, err: errors.New("view: -control is for one run; a sweep atlas already contains every arm")}
+		}
+		return runAtlas(target, *out, *axis, stdout, stderr)
+	}
+	if *axis != "" {
+		return &exitErr{code: 2, err: errors.New("view: -axis is for a sweep root; a single run has no sweep axis")}
+	}
 	rec, tl, recordPath, err := loadViewRecord(target)
 	if err != nil {
 		return err
@@ -293,6 +310,20 @@ func choosePhaseWindow(rec viewRecord, tl *viewTimeline) int64 {
 		}
 	}
 	return phaseWindowLadderMs[len(phaseWindowLadderMs)-1]
+}
+
+// isAtlasTarget reports a sweep root: a directory that has run records beneath
+// it but no record.json of its own, or a sweep's .descriptor.json path. A run
+// directory always has record.json and stays the single-run page.
+func isAtlasTarget(target string) bool {
+	if strings.HasSuffix(target, ".descriptor.json") {
+		return true
+	}
+	info, err := os.Stat(target)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	return !fileExists(filepath.Join(target, "record.json"))
 }
 
 // loadViewRecord resolves a record or run directory and reads its timeline
