@@ -10,7 +10,9 @@ type CPUClass uint32
 const (
 	// CPUDispatch is one gopark: a goroutine ran and gave up the P.
 	CPUDispatch CPUClass = iota
-	// CPUSyscall is one raw syscall that reached the syscall funnel.
+	// CPUSyscall is one raw syscall that reached the syscall funnel and is
+	// not address-space bookkeeping (mmap, munmap, ...), which is never
+	// charged.
 	CPUSyscall
 	// CPUByte is one byte moved through the file seam or the net seam.
 	CPUByte

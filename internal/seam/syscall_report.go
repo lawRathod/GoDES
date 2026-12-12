@@ -16,11 +16,15 @@ type SyscallCount struct {
 // every trap the seam answered itself; Unknown counts the rest, and ByNumber
 // says which they were. Overflow is the number of unknown traps the fixed
 // table could not hold, so a lossy report says so instead of undercounting.
+// RuntimeMemory is the address-space management total: the host's map/unmap
+// bookkeeping, reported apart because its call count follows the address the
+// kernel returned (ASLR), not the run, and it is never charged to a node.
 type SyscallStats struct {
-	Virtualised uint64         `json:"virtualised"`
-	Unknown     uint64         `json:"unknown"`
-	Overflow    uint64         `json:"overflow,omitempty"`
-	ByNumber    []SyscallCount `json:"by_number,omitempty"`
+	Virtualised   uint64         `json:"virtualised"`
+	Unknown       uint64         `json:"unknown"`
+	Overflow      uint64         `json:"overflow,omitempty"`
+	ByNumber      []SyscallCount `json:"by_number,omitempty"`
+	RuntimeMemory uint64         `json:"runtime_memory,omitempty"`
 }
 
 // UnknownSummary names the unvirtualised syscalls in number order, for a

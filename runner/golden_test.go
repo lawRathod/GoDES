@@ -32,6 +32,7 @@ const sampleGoldenRecord = `{
   "series": [{"name": "queue_depth", "points": [{"at_ms": 2, "v": 1}]}],
   "faults": {"declared": 0, "reached": 0, "fired": 0},
   "checks": [{"name": "every_job_settled", "state": "PASS", "detail": "offered=32 settled=32"}],
+  "syscalls": {"unknown": 1, "by_number": [{"nr": 79, "count": 1}], "runtime_memory": 16709},
   "envelope": "world workers=1 jobs=32",
   "fingerprint": "b7ce3709ecb926df",
   "wall_ms": 5,
@@ -58,6 +59,7 @@ func TestCanonicalRecordDigestCoversBehaviour(t *testing.T) {
 		"details":      {`"offered": 32`, `"offered": 33`},
 		"regime":       {`"PeakDeviation": 1`, `"PeakDeviation": 2`},
 		"series":       {`"v": 1`, `"v": 0`},
+		"syscalls":     {`"unknown": 1`, `"unknown": 2`},
 		"outcome":      {`"outcome": "ran"`, `"outcome": "run-failed"`},
 	}
 	for name, m := range mutations {
@@ -93,6 +95,20 @@ func TestCanonicalRecordDigestIgnoresVolatile(t *testing.T) {
 		if got := digestOf(t, changed); got != base {
 			t.Errorf("%s is volatile but the digest changed from %s to %s", name, base, got)
 		}
+	}
+}
+
+// TestCanonicalRecordDigestIgnoresHostOnlyCounts proves the address-space total
+// stays a diagnostic: the run's own unvirtualised syscalls are covered, but the
+// host's mapping-alignment count is not pinned.
+func TestCanonicalRecordDigestIgnoresHostOnlyCounts(t *testing.T) {
+	base := digestOf(t, sampleGoldenRecord)
+	changed := strings.Replace(sampleGoldenRecord, `"runtime_memory": 16709`, `"runtime_memory": 16655`, 1)
+	if changed == sampleGoldenRecord {
+		t.Fatal("the runtime_memory mutation did not match the sample")
+	}
+	if got := digestOf(t, changed); got != base {
+		t.Errorf("runtime_memory is host-only but the digest changed from %s to %s", base, got)
 	}
 }
 
