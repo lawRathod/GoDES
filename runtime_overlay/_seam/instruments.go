@@ -413,3 +413,18 @@ func dstSeedFromEnv(s string) {
 	}
 	dstSetSeed(v)
 }
+
+// dstHeapBaseFromEnv parses the test-only DST_HEAPBASE knob. It perturbs the
+// heap base inside one seed; it is not part of the seed and must not be used
+// to name a world.
+func dstHeapBaseFromEnv(s string) {
+	var v uint64
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			throw("runtime: DST_HEAPBASE must be a decimal integer")
+		}
+		v = v*10 + uint64(c-'0')
+	}
+	dstHeapBaseOverride = v
+}

@@ -40,6 +40,7 @@ deletion.
 | `hooks/net/dial.hook:19` | DialContext calls the registered dial hook and returns its conn and error when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetDialRoutes<br>TestContractNetDialConcurrent |
 | `hooks/net/dial.hook:23` | ListenConfig.Listen calls the registered listen hook and returns its listener when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetListenRoutes |
 | `hooks/runtime/chan.hook:20` | A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle. | TestContractChanAdoption |
+| `hooks/runtime/malloc.hook:9` | The heap base is drawn from DSTSEED instead of the host-seeded bootstrap generator, so every allocation address is a function of the seed and address-ordered work (a pointer tiebreak, a struct map key holding a pointer) is reproducible. | TestContractHeapAddressDeterminism |
 | `hooks/runtime/lock_spinbit.hook:14` | mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run. | TestContractMutexProfileOff |
 | `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result |
 | `hooks/runtime/mgc.hook:14` | Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs. | TestContractGCSuppressed |
@@ -198,6 +199,7 @@ deletion.
 | `TestContractFileCostFsyncChargesVirtualTime` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
 | `TestContractFileCostKeysMountedPathsLogically` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:50` |
 | `TestContractGCSuppressed` | `hooks/runtime/mgc.hook:14` |
+| `TestContractHeapAddressDeterminism` | `hooks/runtime/malloc.hook:9` |
 | `TestContractIdentityLeak` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:43`<br>`hooks/runtime/proc.hook:47` |
 | `TestContractLockAccounting` | `hooks/internal/sync/mutex.hook:45`<br>`hooks/internal/sync/mutex.hook:50`<br>`hooks/internal/sync/mutex.hook:52` |
 | `TestContractMapHashCrossProcess` | `hooks/runtime/proc.hook:122`<br>`hooks/runtime/proc.hook:127`<br>`hooks/runtime/rand.hook:48` |

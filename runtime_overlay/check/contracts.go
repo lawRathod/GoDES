@@ -109,6 +109,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractChanAdoption"},
 	},
 	{
+		Recipe:    "hooks/runtime/malloc.hook:9",
+		Behaviour: "The heap base is drawn from DSTSEED instead of the host-seeded bootstrap generator, so every allocation address is a function of the seed and address-ordered work (a pointer tiebreak, a struct map key holding a pointer) is reproducible.",
+		Tests:     []string{"TestContractHeapAddressDeterminism"},
+	},
+	{
 		Recipe:    "hooks/runtime/lock_spinbit.hook:14",
 		Behaviour: "mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run.",
 		Tests:     []string{"TestContractMutexProfileOff"},

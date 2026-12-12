@@ -305,4 +305,27 @@ func TestContractPointerMapHashCrossProcess(t *testing.T) {
 	if err := compareProbe("ptrmap", seeds, perSeed, true); err != nil {
 		t.Error(err)
 	}
+
+	// The heap base is seed-derived, so same-seed equality across processes no
+	// longer tells virtual-identity hashing apart from address hashing: the
+	// addresses are the same too. Ask the same seed for two heap bases. An
+	// identity hash is blind to the base, so the order must agree; a hash over
+	// the address moves with it.
+	byBase := map[string]string{}
+	for _, base := range []string{"1", "2"} {
+		out := mustChild(t, "TestChildPointerMapOrder", map[string]string{
+			"OVERLAY_CHILD_PTRMAP": "1",
+			"DSTSEED":              "42",
+			"DST_HEAPBASE":         base,
+			"GOMAXPROCS":           "1",
+			"GODEBUG":              "asyncpreemptoff=1",
+		}, 120*time.Second)
+		if bad := field(t, out, "PTRMAPBAD"); bad != "0" {
+			t.Fatalf("DST_HEAPBASE=%s: %s keys did not hash consistently across insert, lookup, grow and delete\n%s", base, bad, out)
+		}
+		byBase[base] = field(t, out, "PTRMAP")
+	}
+	if byBase["1"] != byBase["2"] {
+		t.Fatalf("the same seed at two heap bases iterated the pointer maps differently: the order follows addresses, not virtual identity")
+	}
 }
