@@ -60,12 +60,32 @@ func TestFailureRowHelperProcess(t *testing.T) {
 	Drive(t, opts, func(*testing.T) error { return errors.New("drive: leadership lost while committing log") })
 }
 
+// goDESRoot is this checkout's root, used to prove an in-bubble row names the
+// code that ran even when the process runs from another directory.
+func goDESRoot(t *testing.T) string {
+	t.Helper()
+	root, err := filepath.Abs("..")
+	if err != nil {
+		t.Fatalf("resolving the checkout root: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(root, "go.mod")); err != nil {
+		t.Skipf("the runner is not running from the checkout: %v", err)
+	}
+	return root
+}
+
 // childRow runs the helper process in the given mode and returns the single row it left.
+// It runs from a directory outside the checkout and names the checkout only
+// through GODES_RUN_GODES_ROOT, so a row that reads its identity inside the
+// bubble cannot fall back to the working tree.
 func childRow(t *testing.T, mode string, extraEnv ...string) Record {
 	t.Helper()
 	root := t.TempDir()
+	godes := goDESRoot(t)
 	cmd := exec.Command(os.Args[0], "-test.run=TestFailureRowHelperProcess")
-	cmd.Env = append(os.Environ(), failureRowHelperEnv+"="+mode, "DST_RECORD="+root)
+	cmd.Dir = t.TempDir()
+	cmd.Env = append(os.Environ(), failureRowHelperEnv+"="+mode, "DST_RECORD="+root,
+		"GODES_RUN_GODES_ROOT="+godes, "GODES_RUN_DIRTY=1")
 	cmd.Env = append(cmd.Env, extraEnv...)
 	if out, err := cmd.CombinedOutput(); err == nil {
 		t.Fatalf("the child was expected to report a FAILING test; its row is what is under test. Output:\n%s", out)
@@ -102,14 +122,21 @@ func TestRunFailureLeavesARow(t *testing.T) {
 	if r.Outcome != "run-failed" {
 		t.Errorf("outcome = %q, want run-failed (a run that failed is not a run that ran)", r.Outcome)
 	}
-	if r.Commit == "" {
-		t.Error("commit is empty: a failure row must keep the build identity it can read outside the bubble")
+	root := goDESRoot(t)
+	if want := HeadCommit(root); r.Commit != want {
+		t.Errorf("commit = %q, want %q: a failure row must keep the build identity the tools captured, not the empty value a node environment gives", r.Commit, want)
 	}
 	if r.Tags != "stock" {
 		t.Errorf("tags = %q, want stock: the row was written after the build identity was primed", r.Tags)
 	}
 	if r.Overlay == "" || r.Overlay == "none" {
 		t.Errorf("overlay = %q, want the hash of the declared overlay file", r.Overlay)
+	}
+	if !r.Dirty {
+		t.Error("dirty = false, want true: GODES_RUN_DIRTY was captured before the bubble, so an in-bubble row must not read the node's empty environment")
+	}
+	if want := XSysVersion(root); r.XSys != want || want == "" {
+		t.Errorf("xsys = %q, want %q: the row names the checkout through GODES_RUN_GODES_ROOT, not its working directory", r.XSys, want)
 	}
 	if !strings.Contains(r.Failure, "leadership lost") {
 		t.Errorf("failure = %q, want the error the run returned", r.Failure)

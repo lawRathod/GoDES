@@ -141,10 +141,11 @@ type Record struct {
 	// written beside record.json. It is not a JSON field, so it is outside
 	// the fingerprint and a reader never sees it in the row.
 	timeline []byte
-	// traceEvents is the arm's verbatim trace prefix, written beside
-	// record.json as trace.events. It is captured in recordOf, while the
-	// seam's counters still belong to this arm, and is not serialised.
-	traceEvents []rtseam.TraceEvent
+	// traceWindow is the arm's retained trace (prefix plus rolling tail) and
+	// its checkpoint hash chain, written beside record.json as trace.events.
+	// It is captured while the seam's counters still belong to this arm, and
+	// is not serialised.
+	traceWindow rtseam.TraceWindow
 }
 
 // Sched is the effective scheduler state for one row: the policy the run
@@ -658,8 +659,11 @@ func packageImportPath(dir string) string {
 // the test outside the bubble when the body failed, so the normal record path
 // never runs; this row still carries the inputs and the trace, which is what a
 // replay compares. Its fingerprint covers the empty check set both runs see.
-func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, runDir, tags, overlay string,
-	dirty bool, env runEnv, tr TraceRecord, evs []rtseam.TraceEvent) Record {
+// id and in are the identity and the replay description Drive captured before
+// the bubble; a nil in falls back to resolving them here for a caller that did
+// not supply them.
+func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, runDir string,
+	id identity, in *Inputs, env runEnv, tr TraceRecord, window rtseam.TraceWindow) Record {
 	r := Record{
 		Bench:         b.Name,
 		SchemaVersion: 1,
@@ -672,41 +676,45 @@ func abortRecord[S any](b Bench[S], seed int64, arm, profile string, sched *faul
 		RunDir:        runDir,
 		Nodes:         nodeRecords(),
 		Sched:         schedBlock(),
-		Pinned:        PinNames(),
+		Pinned:        env.pinNames,
 		Story:         append([]StoryLane(nil), b.Story...),
-		buildID: &identity{
-			toolchain: runtime.Version(),
-			commit:    headCommitFiles(),
-			dirty:     dirty,
-			tags:      tags,
-			overlay:   hashFile(overlay),
-			xsys:      xsysVersionOf(recordRootDir()),
-		},
+		buildID:       &id,
 	}
-	r.Inputs = inputsOf(b, seed, arm, profile, sched, r.Nodes, env)
-	if r.Inputs != nil {
-		r.Inputs.Trace, r.traceEvents = tr, evs
-		if r.Inputs.Trace.Hash == "" {
-			r.Inputs.Trace, r.traceEvents = traceSnapshot()
+	if in != nil {
+		cp := *in
+		cp.Nodes = r.Nodes
+		cp.Trace, r.traceWindow = tr, window
+		if cp.Trace.Hash == "" {
+			cp.Trace, r.traceWindow = traceSnapshot()
 		}
-		r.Inputs.TestFailed = b.TestName != ""
+		cp.TestFailed = b.TestName != ""
+		r.Inputs = &cp
+	} else {
+		r.Inputs = inputsOf(b, seed, arm, profile, sched, r.Nodes, env)
+		if r.Inputs != nil {
+			r.Inputs.Trace, r.traceWindow = tr, window
+			if r.Inputs.Trace.Hash == "" {
+				r.Inputs.Trace, r.traceWindow = traceSnapshot()
+			}
+			r.Inputs.TestFailed = b.TestName != ""
+		}
 	}
 	r.Fingerprint = fingerprintOf(r)
 	return r
 }
 
-// traceSnapshot is the current arm's trace digest and its verbatim prefix.
-func traceSnapshot() (TraceRecord, []rtseam.TraceEvent) {
+// traceSnapshot is the current arm's trace digest and its retained window.
+func traceSnapshot() (TraceRecord, rtseam.TraceWindow) {
 	events, hash := rtseam.SeamTraceStats()
-	evs := rtseam.SeamTraceEvents()
-	return TraceRecord{Events: events, Hash: strconv.FormatUint(hash, 10), Stored: uint64(len(evs))}, evs
+	window := rtseam.SeamTraceWindow()
+	return TraceRecord{Events: events, Hash: strconv.FormatUint(hash, 10), Stored: uint64(len(window.Events))}, window
 }
 
 // --- the sink ---------------------------------------------------------------------------------------
 
 // recordRoot is the sink. DST_RECORD=<dir> is the ROOT of a run-per-directory layout; unset writes
-// nothing.
-func recordRoot() string { return os.Getenv("DST_RECORD") }
+// nothing. It must be read outside a bubble; an in-bubble writer carries the captured root.
+func recordRoot() string { return hostGetenv("DST_RECORD") }
 
 // runStamp renders the UTC instant at the head of a run's directory name. Second resolution and a
 // fixed-width layout, so the names sort as strings into run order.
@@ -770,7 +778,7 @@ var (
 // the checkout falls back to its working tree.
 func recordRootDir() string {
 	for _, name := range []string{"GODES_RUN_GODES_ROOT", "GODES_ROOT"} {
-		if dir := os.Getenv(name); dir != "" {
+		if dir := hostGetenv(name); dir != "" {
 			return dir
 		}
 	}
@@ -782,10 +790,10 @@ func identityOf() identity {
 		root := recordRootDir()
 		identityValue = identity{
 			toolchain: runtime.Version(),
-			tags:      os.Getenv("DST_RECORD_TAGS"),
+			tags:      hostGetenv("DST_RECORD_TAGS"),
 			commit:    headCommit(root),
 			dirty:     dirtyFromEnvOrGit(root),
-			overlay:   hashFile(os.Getenv("DST_RECORD_OVERLAY")),
+			overlay:   hashFile(hostGetenv("DST_RECORD_OVERLAY")),
 			xsys:      xsysVersionOf(root),
 		}
 	})
@@ -796,7 +804,7 @@ func identityOf() identity {
 // failure row written inside the bubble does not have to run git there. When
 // no tool set it, a normal row asks git itself in dirtyWorktree.
 func dirtyFromEnvOrGit(root string) bool {
-	switch os.Getenv("GODES_RUN_DIRTY") {
+	switch hostGetenv("GODES_RUN_DIRTY") {
 	case "1", "true":
 		return true
 	case "0", "false":
@@ -877,16 +885,17 @@ func headCommit(root string) string {
 	return strings.TrimSpace(string(out))
 }
 
-// headCommitFiles resolves the same commit by reading .git. A failure row is
-// written inside the bubble, where spawning `git` would create goroutines on
-// the bench's clock; the file reads do not.
-func headCommitFiles() string {
-	dir, err := os.Getwd()
-	if err != nil {
-		return ""
-	}
-	if root := recordRootDir(); root != "" {
-		dir = root
+// headCommitFiles resolves the same commit by reading .git. A row written from
+// inside the bubble cannot spawn `git` there, because that would create
+// goroutines on the bench's clock; the file reads do not. root is the checkout
+// the tools named; empty means the current directory.
+func headCommitFiles(root string) string {
+	dir := root
+	if dir == "" {
+		var err error
+		if dir, err = os.Getwd(); err != nil {
+			return ""
+		}
 	}
 	for {
 		git := filepath.Join(dir, ".git")
@@ -1003,9 +1012,11 @@ func hashFile(path string) string {
 // stamp fills the process facts and the timestamp. A row written from inside
 // the bubble carries the identity it resolved there.
 func (r *Record) stamp() {
-	id := identityOf()
+	var id identity
 	if r.buildID != nil {
 		id = *r.buildID
+	} else {
+		id = identityOf()
 	}
 	r.Commit, r.Toolchain, r.Tags, r.Overlay = id.commit, id.toolchain, id.tags, id.overlay
 	r.Dirty, r.XSys = id.dirty, id.xsys
@@ -1017,12 +1028,14 @@ func (r *Record) stamp() {
 // emitRow writes one row as one pretty-printed JSON object at <runDir>/record.json.
 func emitRow(r Record) error {
 	root := r.RecordRoot
-	if root == "" {
+	if root == "" && !inBubble.Load() {
+		// An in-bubble row already carries the root Drive captured; reading
+		// DST_RECORD here would see the node's empty environment.
 		root = recordRoot()
 	}
-	// A failure row is written from inside the bubble, where DST_RECORD is not
-	// visible. Its RunDir was created before the bubble, so its existence --
-	// not a second environment read -- decides whether the row has a home.
+	// A failure row is written from inside the bubble. Its RunDir was created
+	// before the bubble, so its existence -- not a second environment read --
+	// decides whether the row has a home.
 	if root == "" && r.RunDir == "" {
 		return nil
 	}
@@ -1084,25 +1097,33 @@ func writeRecordFile(dir string, r Record) error {
 	if r.Inputs != nil {
 		tr = r.Inputs.Trace
 	}
-	if len(r.traceEvents) > 0 || tr.Events > 0 {
-		if err := writeTraceEvents(filepath.Join(dir, "trace.events"), r.traceEvents, tr); err != nil {
+	if len(r.traceWindow.Events) > 0 || tr.Events > 0 {
+		if err := writeTraceEvents(filepath.Join(dir, "trace.events"), r.traceWindow, tr); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// writeTraceEvents writes the verbatim event prefix and a header naming the
-// digest it is a prefix of. A replay compares these lines to name the first
-// divergent event; the digest alone can only say that one exists.
-func writeTraceEvents(path string, events []rtseam.TraceEvent, tr TraceRecord) error {
+// writeTraceEvents writes the retained event ranges, the checkpoint hash
+// chain and a header naming the digest they belong to. A replay compares these
+// lines to name the first divergent event; the digest alone can only say that
+// one exists.
+func writeTraceEvents(path string, window rtseam.TraceWindow, tr TraceRecord) error {
 	f, err := os.Create(path)
 	if err != nil {
 		return fmt.Errorf("runner: writing %s: %w", path, err)
 	}
-	fmt.Fprintf(f, "# events=%d hash=%s stored=%d\n", tr.Events, tr.Hash, len(events))
-	for i, e := range events {
-		if _, err := fmt.Fprintf(f, "EV %d kind=%d actor=%d goid=%d parent=%d\n", i, e.Kind, e.Actor, e.Goid, e.Parent); err != nil {
+	fmt.Fprintf(f, "# events=%d hash=%s stored=%d prefix=%d tail_from=%d check_stride=%d\n",
+		tr.Events, tr.Hash, len(window.Events), window.Prefix, window.TailFrom, rtseam.TraceCheckStride)
+	for i, ck := range window.Checkpoints {
+		if _, err := fmt.Fprintf(f, "CK %d %d\n", (i+1)*rtseam.TraceCheckStride, ck); err != nil {
+			_ = f.Close()
+			return fmt.Errorf("runner: writing %s: %w", path, err)
+		}
+	}
+	for _, e := range window.Events {
+		if _, err := fmt.Fprintf(f, "EV %d kind=%d actor=%d goid=%d parent=%d\n", e.Index, e.Kind, e.Actor, e.Goid, e.Parent); err != nil {
 			_ = f.Close()
 			return fmt.Errorf("runner: writing %s: %w", path, err)
 		}
@@ -1113,11 +1134,15 @@ func writeTraceEvents(path string, events []rtseam.TraceEvent, tr TraceRecord) e
 	return nil
 }
 
-// emit is emitRow for a run that returned, reporting a failure on the run's own line.
+// emitRunFailure is emitRow for a run that returned, reporting a failure on the run's own line.
 func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, details any, envelope string, regime *Regime) {
 	at := ""
 	if !o.startedAt.IsZero() {
 		at = o.startedAt.UTC().Format(time.RFC3339)
+	}
+	id := identity{toolchain: runtime.Version(), commit: headCommitFiles("")}
+	if o.buildID != nil {
+		id = *o.buildID
 	}
 	row := Record{
 		Bench:        o.BenchName,
@@ -1140,18 +1165,21 @@ func emitRunFailure(o Options, err error, desc string, verdicts []Verdict, detai
 		Pinned:       o.Pinned,
 		Toolchain:    runtime.Version(),
 		WallMsUnread: "written inside the bubble, where the clock is virtual",
-		// The row is written inside the bubble, where the node environment
-		// hides DST_RECORD_TAGS and DST_RECORD_OVERLAY. Resolve the build
-		// identity now, from the names Drive captured and from .git: those are
-		// file reads, not a subprocess, so they create no goroutines.
-		buildID: &identity{
-			toolchain: runtime.Version(),
-			commit:    headCommitFiles(),
-			dirty:     os.Getenv("GODES_RUN_DIRTY") == "1" || os.Getenv("GODES_RUN_DIRTY") == "true",
-			tags:      o.RecordTags,
-			overlay:   hashFile(o.RecordOverlay),
-			xsys:      xsysVersionOf(recordRootDir()),
-		},
+		// The identity was resolved before the bubble from the captured host
+		// environment and .git file reads: a node's environment does not carry
+		// DST_RECORD_TAGS, GODES_RUN_GODES_ROOT or GODES_RUN_DIRTY, and a
+		// subprocess started here would create goroutines on the bench's clock.
+		buildID: &id,
+	}
+	// A row from a run that failed before its checks is still a run replay can
+	// rerun: the inputs were resolved before the bubble, so replay neither
+	// refuses the row nor has to guess which world it described.
+	if o.inputs != nil {
+		in := *o.inputs
+		in.Nodes = row.Nodes
+		in.Trace, row.traceWindow = traceSnapshot()
+		in.TestFailed = in.Kind == "test"
+		row.Inputs = &in
 	}
 	verdictsInto(&row, verdicts)
 	row.Envelope = envelope
@@ -1265,6 +1293,10 @@ func emitAbort(o Options) {
 		// Which step it died in: the abort is written from OUTSIDE the bubble, where the bench's own
 		// snapshot cannot be read safely or correctly. See Record.Phase.
 		Phase: o.phaseName(),
+		// The watchdog fires while the bubble is still live, where a host
+		// environment read would see the node's empty environment. Stamp the
+		// identity Drive captured before the bubble.
+		buildID: o.buildID,
 		// The dose travelled into the watchdog, so it is known and recorded; the counters are not, and
 		// saying so is the whole point of this row.
 		Faults: Faults{

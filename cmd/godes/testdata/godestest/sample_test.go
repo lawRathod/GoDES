@@ -10,6 +10,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 
 	"github.com/lawRathod/GoDES"
@@ -135,6 +136,57 @@ func TestPlantedFailure(t *testing.T) {
 		if w.Seed() == 2 {
 			w.T().Errorf("planted failure for seed 2")
 		}
+	})
+}
+
+// TestPlantedRunFailure fails before its checks run: the node panics, World.Node
+// records the failure, and the runner's Drive returns it. The row is a
+// run-failed row, not a test-assertion abort, and its inputs are what make it
+// replayable even though no check ever ran.
+func TestPlantedRunFailure(t *testing.T) {
+	godes.Run(t, godes.Options{Seeds: []int64{1}}, func(w *godes.World) {
+		w.Node("fails", godes.NodeOptions{}, func() {
+			panic("planted node panic before the checks")
+		})
+	})
+}
+
+// TestLongTraceDivergence pads the schedule trace past the runtime's 262,144
+// event prefix, then optionally adds one goroutine. The extra spawn is the
+// first divergence between a record and a rerun that carries
+// GODES_SAMPLE_EXTRA_GOROUTINE; replay must name its index, kind, goroutine and
+// site even though the event is past the prefix, because the runtime keeps a
+// rolling tail of the trace.
+func TestLongTraceDivergence(t *testing.T) {
+	pad := 0
+	if v := godes.Getenv("GODES_SAMPLE_TRACE_PAD"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			t.Fatalf("GODES_SAMPLE_TRACE_PAD=%q: want a non-negative integer", v)
+		}
+		pad = n
+	}
+	extra := godes.Getenv("GODES_SAMPLE_EXTRA_GOROUTINE") != ""
+	godes.Run(t, godes.Options{
+		Seeds: []int64{1},
+		Env:   []string{"GODES_SAMPLE_TRACE_PAD", "GODES_SAMPLE_EXTRA_GOROUTINE"},
+	}, func(w *godes.World) {
+		w.Node("perturbed", godes.NodeOptions{}, func() {
+			for i := 0; i < pad; i++ {
+				done := make(chan struct{})
+				go func() { close(done) }()
+				<-done
+			}
+			done := make(chan struct{})
+			go func() { close(done) }()
+			<-done
+			if extra {
+				extraDone := make(chan struct{})
+				go func() { close(extraDone) }()
+				<-extraDone
+			}
+			w.T().Errorf("planted failure for the long-trace divergence check")
+		})
 	})
 }
 

@@ -9,8 +9,8 @@ import (
 	"strings"
 )
 
-// seamTraceBuf is the runtime buffer's event capacity (mkpatch.py dstTraceBuf).
-const seamTraceBuf = 262144
+// The runtime keeps the first 262,144 events and a rolling tail of the last
+// 65,536, plus a checkpointed hash chain; see runtime_overlay/_seam/trace.go.
 
 // SchedPolicy is the run-queue policy a run asks the runtime to use.
 type SchedPolicy uint32
@@ -369,49 +369,79 @@ func SeamTraceDisable() { seamTraceDisable() }
 // SeamTraceStats returns the recorded event count and the order-sensitive hash over every recorded event.
 func SeamTraceStats() (events, hash uint64) { return seamTraceStats() }
 
+// TraceCheckStride is the number of events between two checkpoint hashes. The
+// hash at checkpoint i covers events 0 through (i+1)*TraceCheckStride-1.
+const TraceCheckStride = 4096
+
 // TraceEvent is one schedule-trace event: what happened, whose seed the event
-// belongs to, the goroutine, and the site. A spawn's and a ready's site is the
-// parent or waker goroutine; a park's site is the caller PC.
+// belongs to, the goroutine, and the site. Index is the event's absolute
+// position in the trace. A spawn's and a ready's site is the parent or waker
+// goroutine; a park's site is the caller PC.
 type TraceEvent struct {
+	Index  uint64
 	Kind   uint8
 	Actor  uint64
 	Goid   uint64
 	Parent uint64
 }
 
-// SeamTraceEvents returns the verbatim event prefix the runtime kept: at most
-// seamTraceBuf events. The hash from SeamTraceStats covers every event,
-// including the ones beyond this prefix.
-func SeamTraceEvents() []TraceEvent {
-	events, _ := seamTraceStats()
-	n := events
-	if n > seamTraceBuf {
-		n = seamTraceBuf
-	}
-	out := make([]TraceEvent, 0, n)
-	for i := uint64(0); i < n; i++ {
-		kind, actor, goid, parent := seamTraceAt(i)
-		out = append(out, TraceEvent{Kind: kind, Actor: actor, Goid: goid, Parent: parent})
-	}
-	return out
+// TraceWindow is the verbatim slice of the trace the runtime kept. It is the
+// first Prefix events plus the last TailCap events; when the two ranges meet,
+// Events holds every event. TailFrom is the absolute index of the first event
+// in the tail range and equals the total event count when there is no tail.
+// Checkpoints is the hash chain, one entry per TraceCheckStride events.
+type TraceWindow struct {
+	Events      []TraceEvent
+	Checkpoints []uint64
+	Prefix      int
+	TailFrom    uint64
 }
 
-func SeamTraceWrite(w io.Writer) (uint64, error) {
-	events, _ := seamTraceStats()
-	n := events
-	if n > seamTraceBuf {
-		// Only the first seamTraceBuf events were stored verbatim; the hash
-		// above still covers all of them.
-		n = seamTraceBuf
+// SeamTraceWindow returns the retained event ranges and the checkpoint hash
+// chain. The hash from SeamTraceStats covers every event, including the ones
+// between the prefix and the tail.
+func SeamTraceWindow() TraceWindow {
+	count, prefix, tailStart := seamTraceStored()
+	w := TraceWindow{Prefix: int(prefix), TailFrom: tailStart}
+	if count == 0 {
+		return w
 	}
-	for i := uint64(0); i < n; i++ {
+	w.Events = make([]TraceEvent, 0, prefix+(count-tailStart))
+	for i := uint64(0); i < prefix; i++ {
 		kind, actor, goid, parent := seamTraceAt(i)
-		if _, err := fmt.Fprintf(w, "EV %d kind=%d actor=%d goid=%d parent=%d\n",
-			i, kind, actor, goid, parent); err != nil {
-			return i, err
+		w.Events = append(w.Events, TraceEvent{Index: i, Kind: kind, Actor: actor, Goid: goid, Parent: parent})
+	}
+	for i := tailStart; i < count; i++ {
+		kind, actor, goid, parent := seamTraceAt(i)
+		w.Events = append(w.Events, TraceEvent{Index: i, Kind: kind, Actor: actor, Goid: goid, Parent: parent})
+	}
+	n := seamTraceChecks()
+	w.Checkpoints = make([]uint64, n)
+	for i := uint64(0); i < n; i++ {
+		w.Checkpoints[i] = seamTraceCheckAt(i)
+	}
+	return w
+}
+
+// SeamTraceEvents returns the window's events. The hash from SeamTraceStats
+// covers every event, including ones this window does not retain.
+func SeamTraceEvents() []TraceEvent { return SeamTraceWindow().Events }
+
+func SeamTraceWrite(w io.Writer) (uint64, error) {
+	window := SeamTraceWindow()
+	events, _ := seamTraceStats()
+	for i, ck := range window.Checkpoints {
+		if _, err := fmt.Fprintf(w, "CK %d %d\n", (i+1)*TraceCheckStride, ck); err != nil {
+			return uint64(i), err
 		}
 	}
-	return n, nil
+	for _, e := range window.Events {
+		if _, err := fmt.Fprintf(w, "EV %d kind=%d actor=%d goid=%d parent=%d\n",
+			e.Index, e.Kind, e.Actor, e.Goid, e.Parent); err != nil {
+			return e.Index, err
+		}
+	}
+	return events, nil
 }
 
 // SeamTraceDump writes SeamTraceWrite to a new file at path.

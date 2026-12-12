@@ -30,6 +30,12 @@ func seamTraceStats() (events, hash uint64) { return 0, 0 }
 
 func seamTraceAt(i uint64) (kind uint8, actor, goid, parent uint64) { return 0, 0, 0, 0 }
 
+func seamTraceStored() (count, prefix, tailStart uint64) { return 0, 0, 0 }
+
+func seamTraceChecks() uint64 { return 0 }
+
+func seamTraceCheckAt(i uint64) uint64 { return 0 }
+
 // The lock-acquisition counters, stock form: honest zeroes, no error. A stock
 // run has no seam, so it has nothing to count.
 func seamLockReset() {}
