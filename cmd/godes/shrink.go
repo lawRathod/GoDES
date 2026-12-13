@@ -352,7 +352,7 @@ func (p *processEvaluator) Eval(fs []runner.FaultInput) (shrinkEvidence, error) 
 		os.RemoveAll(dir)
 		return shrinkEvidence{}, fmt.Errorf("the candidate did not finish within %s", p.timeout)
 	}
-	end, endPath, findErr := findRerunRecord(dir, p.rec.replayRecord)
+	end, endPath, findErr := findRerunRecord(dir, p.rec.replayRecord, "")
 	if findErr != nil {
 		os.RemoveAll(dir)
 		if runErr != nil {
@@ -382,7 +382,7 @@ func (p *processEvaluator) Eval(fs []runner.FaultInput) (shrinkEvidence, error) 
 // restores the record's environment exactly; withEnv replaces the one name the
 // search owns.
 func shrinkEnv(rec replayRecord) []string {
-	env := replayEnv(rec)
+	env := replayEnv(rec, true)
 	out := env[:0]
 	for _, kv := range env {
 		// A candidate deliberately changes the resolved schedule, so it cannot

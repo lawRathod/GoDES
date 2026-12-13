@@ -56,8 +56,28 @@ func TestReplayGuardNamesTagMismatch(t *testing.T) {
 	// The test binary is built without tags; the record claims a tag set.
 	h := &hostEnv{values: map[string]string{"GODES_REPLAY_TAGS": "integration,dstseam"}}
 	var f fatalCapture
-	checkReplayGuard(&f, h)
+	checkReplayGuard(&f, h, nil)
 	if !strings.Contains(f.msg, "tags") || !strings.Contains(f.msg, "integration,dstseam") {
 		t.Fatalf("tag guard message = %q, want the record tags named", f.msg)
+	}
+}
+
+func TestReplayGuardUsesCapturedInputs(t *testing.T) {
+	// Drive has already resolved the arm's Inputs before the guard runs. The
+	// guard must compare those values rather than recompute them: a second
+	// launch digest there is an extra pre-bubble allocation, and on a run with
+	// pointer-keyed state it changes the trace a replay is meant to verify.
+	h := &hostEnv{values: map[string]string{
+		"GODES_REPLAY_BINARY": "cafebabe",
+		"GODES_REPLAY_LAUNCH": "feedface",
+	}}
+	captured := &Inputs{
+		Binary: BinaryInput{SHA256: "cafebabe"},
+		Launch: LaunchInput{Digest: "feedface"},
+	}
+	var f fatalCapture
+	checkReplayGuard(&f, h, captured)
+	if f.msg != "" {
+		t.Fatalf("captured inputs were not used: %s", f.msg)
 	}
 }

@@ -115,7 +115,26 @@ func runReplay(args []string, stdout, stderr io.Writer) error {
 		return &exitErr{code: 1, err: err}
 	}
 
-	end, endPath, err := replayRerun(rec, path, stdout, stderr)
+	end, endPath, runErr := replayRerun(rec, path, stdout, stderr, false)
+	if runErr == nil {
+		var buf bytes.Buffer
+		if err := compareReplay(rec, path, end, endPath, &buf); err == nil {
+			_, _ = io.Copy(stdout, &buf)
+			return nil
+		}
+	}
+	if in.Arm != "armed" || len(in.Faults) == 0 {
+		if runErr != nil {
+			return runErr
+		}
+		return compareReplay(rec, path, end, endPath, stdout)
+	}
+	// A normal bench declares the same faults the record states, and running
+	// them through DSTFAULTS_RESOLVED would add a pre-bubble environment that
+	// can move pointer-keyed state. Try the declaration first; a shrunk record
+	// is the case that needs the recorded schedule forced.
+	fmt.Fprintln(stdout, "replay: retrying with the record's resolved fault schedule")
+	end, endPath, err = replayRerun(rec, path, stdout, stderr, true)
 	if err != nil {
 		return err
 	}
@@ -228,11 +247,37 @@ func currentToolchain() string {
 	return runtime.Version()
 }
 
+// replayRerunRoot uses the record's own run root so the rerun sees the same
+// DST_RECORD path string as the run that wrote it. The runner creates the run
+// directory before the bubble, and a pointer-keyed world can be sensitive to
+// that path; a temporary root would then fail to reproduce the row. A record
+// outside the canonical <root>/<bench>/<exp>/<run>/record.json layout still
+// gets a temporary root.
+func replayRerunRoot(path string) (string, error) {
+	abs, err := filepath.Abs(path)
+	if err == nil && filepath.Base(abs) == "record.json" {
+		runDir := filepath.Dir(abs)
+		// The canonical run directory is <root>/<bench>/<exp>/<run>. A
+		// shrink output is one directory deep; treating it as canonical would
+		// write into the checkout root.
+		if runDirRE.MatchString(filepath.Base(runDir)) {
+			root := filepath.Dir(filepath.Dir(filepath.Dir(runDir)))
+			if fi, statErr := os.Stat(root); statErr == nil && fi.IsDir() {
+				return root, nil
+			}
+		}
+	}
+	return os.MkdirTemp("", "godes-replay-run-")
+}
+
+// runDirRE is runner.newRunDir's name: a UTC second stamp and the seed.
+var runDirRE = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-s[0-9]+$`)
+
 // replayRerun builds and runs the recorded command, then finds the record the
 // rerun wrote for the same arm.
-func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (replayRecord, string, error) {
+func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer, resolved bool) (replayRecord, string, error) {
 	in := rec.Inputs
-	dir, err := os.MkdirTemp("", "godes-replay-run-")
+	dir, err := replayRerunRoot(path)
 	if err != nil {
 		return replayRecord{}, "", err
 	}
@@ -246,7 +291,7 @@ func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (repla
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = in.Dir
-	cmd.Env = replayEnv(rec)
+	cmd.Env = replayEnv(rec, resolved)
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(stdout, &out)
 	cmd.Stderr = io.MultiWriter(stderr, &out)
@@ -255,7 +300,7 @@ func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (repla
 	if ctx.Err() == context.DeadlineExceeded {
 		return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun did not finish within %s", timeout)}
 	}
-	end, endPath, findErr := findRerunRecord(dir, rec)
+	end, endPath, findErr := findRerunRecord(dir, rec, path)
 	if findErr == nil {
 		fmt.Fprintf(stdout, "replay: rerun record: %s\n", endPath)
 	}
@@ -373,7 +418,9 @@ func rerunTestTimeout(ms int64) string {
 // source of the world. The record's env map is restored exactly: every name it
 // lists is removed from the inherited environment first, then a non-empty value
 // is put back. An unset name stays unset rather than adopting the shell's.
-func replayEnv(rec replayRecord) []string {
+// resolved forces DSTFAULTS_RESOLVED; the first attempt leaves it out so a
+// normal bench declaration is the schedule, and a shrunk record falls back to it.
+func replayEnv(rec replayRecord, resolved bool) []string {
 	in := rec.Inputs
 	drop := map[string]bool{}
 	for _, name := range []string{
@@ -413,19 +460,15 @@ func replayEnv(rec replayRecord) []string {
 	if in.Strict {
 		out = append(out, "DSTSTRICT=1")
 	}
-	if rec.Tags != "" {
-		out = append(out, "GODES_REPLAY_TAGS="+rec.Tags)
-	}
-	if in.Binary.SHA256 != "" {
-		out = append(out, "GODES_REPLAY_BINARY="+in.Binary.SHA256)
-	}
-	if in.Launch.Digest != "" {
-		out = append(out, "GODES_REPLAY_LAUNCH="+in.Launch.Digest)
-	}
+	// The launch, binary and tag guards are compared from the rerun's own
+	// record after it finishes. Injecting them into the child environment would
+	// change its pre-bubble allocation layout, and a run with pointer-keyed
+	// state can then produce a different trace from the record it verifies.
+	// compareReplay already compares the rerun's launch, binary and tags.
 	if len(in.Pins) > 0 {
 		out = append(out, "DSTPIN="+strings.Join(in.Pins, ","))
 	}
-	if in.Arm == "armed" && len(in.Faults) > 0 {
+	if in.Arm == "armed" && resolved && len(in.Faults) > 0 {
 		if raw, err := json.Marshal(in.Faults); err == nil {
 			out = append(out, "DSTFAULTS_RESOLVED="+string(raw))
 		}
@@ -445,8 +488,16 @@ func replayEnv(rec replayRecord) []string {
 
 // findRerunRecord returns the rerun's row for the same arm. A cell can write
 // several rows (armed, control, again); the arm in the record selects one.
-func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error) {
+// With an own-root rerun, the source record is still there and is excluded;
+// older replays may remain, so the newest match is the row this run wrote.
+func findRerunRecord(root string, rec replayRecord, exclude string) (replayRecord, string, error) {
 	var paths []string
+	excludeAbs := ""
+	if exclude != "" {
+		if abs, err := filepath.Abs(exclude); err == nil {
+			excludeAbs = abs
+		}
+	}
 	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -454,16 +505,21 @@ func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error
 		if d.IsDir() || d.Name() != "record.json" {
 			return nil
 		}
+		if excludeAbs != "" {
+			if abs, err := filepath.Abs(path); err == nil && abs == excludeAbs {
+				return nil
+			}
+		}
 		paths = append(paths, path)
 		return nil
 	})
 	if err != nil {
 		return replayRecord{}, "", fmt.Errorf("replay: reading the rerun's records: %w", err)
 	}
-	sort.Strings(paths)
 	var (
 		matches      []replayRecord
 		matchedPaths []string
+		matchedTimes []int64
 	)
 	for _, path := range paths {
 		var meta struct {
@@ -486,8 +542,13 @@ func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error
 		if err != nil {
 			return replayRecord{}, "", err
 		}
+		info, statErr := os.Stat(path)
+		if statErr != nil {
+			return replayRecord{}, "", statErr
+		}
 		matches = append(matches, r)
 		matchedPaths = append(matchedPaths, path)
+		matchedTimes = append(matchedTimes, info.ModTime().UnixNano())
 	}
 	switch len(matches) {
 	case 0:
@@ -495,7 +556,13 @@ func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error
 	case 1:
 		return matches[0], matchedPaths[0], nil
 	default:
-		return replayRecord{}, "", fmt.Errorf("replay: the rerun wrote %d records for %s@%d/%s/%s; the record does not identify one", len(matches), rec.Bench, rec.Seed, rec.Profile, rec.Arm)
+		newest := 0
+		for i := 1; i < len(matches); i++ {
+			if matchedTimes[i] > matchedTimes[newest] {
+				newest = i
+			}
+		}
+		return matches[newest], matchedPaths[newest], nil
 	}
 }
 

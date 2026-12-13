@@ -199,6 +199,31 @@ func TestReplayRefusesOldPCTRecord(t *testing.T) {
 
 // TestReplayRerunArgsCarryTheRecordedWorld pins the command and environment a
 // record produces: the selectors come from the record, not the shell.
+func TestReplayRerunRootUsesRecordRoot(t *testing.T) {
+	root := t.TempDir()
+	run := filepath.Join(root, "bench", "exp", "20260101T000000Z-s1")
+	if err := os.MkdirAll(run, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(run, "record.json")
+	got, err := replayRerunRoot(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != root {
+		t.Fatalf("replayRerunRoot(%s) = %s, want %s", path, got, root)
+	}
+	// A shrink output is one directory deep and must not be mistaken for the
+	// canonical root: that would write the rerun into the checkout root.
+	shrink := filepath.Join(t.TempDir(), "shrunk", "record.json")
+	if err := os.MkdirAll(filepath.Dir(shrink), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := replayRerunRoot(shrink); err != nil || got == filepath.Dir(filepath.Dir(shrink)) {
+		t.Fatalf("replayRerunRoot(%s) = %s, %v; want a temporary root", shrink, got, err)
+	}
+}
+
 func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	rec := replayRecord{
 		Bench: "workerpool", Seed: 3, Arm: "armed", Profile: "degraded",
@@ -236,15 +261,24 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	if !strings.Contains(args, "-tags custom,dstseam,dstfault") {
 		t.Errorf("a test rerun did not carry its recorded build tags: %q", args)
 	}
-	env := strings.Join(replayEnv(rec), "\n")
+	env := strings.Join(replayEnv(rec, true), "\n")
 	if !strings.Contains(env, "DSTPIN=workers=1,cpu.dispatch_ps=1000") {
 		t.Errorf("replay env does not carry the recorded pins:\n%s", env)
+	}
+	// Guards are checked from the rerun's record after it finishes. Putting
+	// them in this environment would make the rerun's pre-bubble allocation
+	// layout differ from the record's run.
+	if strings.Contains(env, "GODES_REPLAY_") {
+		t.Errorf("replay env carries a guard variable that perturbs the run:\n%s", env)
 	}
 	if !strings.Contains(env, "DSTFAULTS_RESOLVED=") {
 		t.Errorf("an armed record's env does not carry the resolved schedule:\n%s", env)
 	}
+	if env := strings.Join(replayEnv(rec, false), "\n"); strings.Contains(env, "DSTFAULTS_RESOLVED=") {
+		t.Errorf("the first replay attempt forced a resolved schedule:\n%s", env)
+	}
 	rec.Inputs.Arm = "control"
-	if env := strings.Join(replayEnv(rec), "\n"); strings.Contains(env, "DSTFAULTS_RESOLVED=") {
+	if env := strings.Join(replayEnv(rec, true), "\n"); strings.Contains(env, "DSTFAULTS_RESOLVED=") {
 		t.Errorf("a control record's env forced a resolved schedule:\n%s", env)
 	}
 
@@ -261,7 +295,7 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 		"GODES_EXPERIMENT": "metastable-cluster",
 		"DST_QUOTA":        "7",
 	}
-	env = strings.Join(replayEnv(rec), "\n")
+	env = strings.Join(replayEnv(rec, true), "\n")
 	for _, want := range []string{
 		"TEMPORAL_PINS=pins=recorded",
 		"GODES_EXPERIMENT=metastable-cluster",

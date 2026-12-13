@@ -139,7 +139,7 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		id := o.host.identity()
 		o.buildID = &id
 	}
-	checkReplayGuard(t, o.host)
+	checkReplayGuard(t, o.host, o.inputs)
 	if o.RecordRoot == "" {
 		o.RecordRoot = o.host.get("DST_RECORD")
 	}

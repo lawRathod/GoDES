@@ -224,8 +224,11 @@ func binaryInput() BinaryInput {
 
 // checkReplayGuard runs before the bubble. A replay sets the two expected
 // values from the record; a mismatch is named before the world starts rather
-// than showing up later as a different trace.
-func checkReplayGuard(t interface{ Fatalf(string, ...any) }, host *hostEnv) {
+// than showing up later as a different trace. When the arm has already
+// resolved its Inputs, reuse them: recomputing the launch digest here would
+// add a pre-bubble allocation that a normal run did not make, which can move
+// pointer-keyed state and make a replay diverge from the record it verifies.
+func checkReplayGuard(t interface{ Fatalf(string, ...any) }, host *hostEnv, captured *Inputs) {
 	if host == nil {
 		return
 	}
@@ -235,12 +238,24 @@ func checkReplayGuard(t interface{ Fatalf(string, ...any) }, host *hostEnv) {
 		}
 	}
 	if want := host.get("GODES_REPLAY_BINARY"); want != "" {
-		if got := binaryInput().SHA256; got != want {
+		got := ""
+		if captured != nil {
+			got = captured.Binary.SHA256
+		} else {
+			got = binaryInput().SHA256
+		}
+		if got != want {
 			t.Fatalf("runner: the rerun's test binary is %s, but the record was written by %s; the replay would not be the same build", got, want)
 		}
 	}
 	if want := host.get("GODES_REPLAY_LAUNCH"); want != "" {
-		if got := launchInput().Digest; got != want {
+		got := ""
+		if captured != nil {
+			got = captured.Launch.Digest
+		} else {
+			got = launchInput().Digest
+		}
+		if got != want {
 			t.Fatalf("runner: the rerun's launch digest is %s, but the record was written by %s; the replay would not be the same command", got, want)
 		}
 	}
