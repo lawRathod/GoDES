@@ -1,0 +1,20 @@
+{
+  "note": "Phase 7A variant: a connection reset between history and matching during the zombie storm. At 40s, history's established links to matching reset, so both ends see ECONNRESET and matching reconnects. This is the cheap recovery case beside the 15s drop: the checks ask whether the reconnect preserves every acknowledged workflow and does not duplicate or strand an activity. The store is file-backed for the same 8 GiB reason as the partition cell.",
+  "record": "out/multinode/temporal-reset-history-matching",
+  "benches": [
+    "temporal-faults"
+  ],
+  "profiles": [
+    "quiet"
+  ],
+  "seeds": "1-3",
+  "run": "^TestBenchPartitionHistoryMatchingReset$",
+  "budget": "8m",
+  "cell_timeout": "40m",
+  "env": {
+    "TEMPORAL_RUN_MS": "195000",
+    "TEMPORAL_DRAIN_MS": "240000",
+    "TEMPORAL_SAMPLE_MS": "1000",
+    "TEMPORAL_PINS": "layout=multi,store=disk,workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=12,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=4,ds_variant=zombie,ds_service=exp"
+  }
+}

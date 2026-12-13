@@ -69,6 +69,41 @@ func TestBenchPartitionHistoryMatching(t *testing.T) {
 	runner.Run(t, b)
 }
 
+// TestBenchPartitionHistoryMatchingReset is the connection-level variant of
+// the directed cut: at 40s history's established links to matching reset, so
+// both ends see ECONNRESET and matching's next call is a fresh dial. The cut is
+// one instant rather than a window; the checks ask whether the reconnect
+// completes the work the partition cell says the drop loses.
+func TestBenchPartitionHistoryMatchingReset(t *testing.T) {
+	b := wireMulti(zombieBench(t))
+	b.Name = "temporal-reset-history-matching"
+	b.Exp = "reset-history-matching"
+	b.NodeFaults = []faults.Fault{{
+		Site: faults.SiteConn, Kind: faults.Reset,
+		Node: nodeHistory, Peer: nodeMatching,
+		Rate: 1000, Start: 40 * time.Second,
+	}}
+	runner.Run(t, b)
+}
+
+// TestBenchPartitionHistoryMatchingStall delays every write from history to
+// matching by twenty virtual seconds during the same 40s-55s window. Unlike
+// the drop variant the messages are not lost: they arrive after the service's
+// task-add timeout and matching's polls drain them late. The cell asks whether
+// late delivery duplicates an activity or leaves an execution stuck.
+func TestBenchPartitionHistoryMatchingStall(t *testing.T) {
+	b := wireMulti(zombieBench(t))
+	b.Name = "temporal-stall-history-matching"
+	b.Exp = "stall-history-matching"
+	b.NodeFaults = []faults.Fault{{
+		Site: faults.SiteWrite, Kind: faults.Delay,
+		Node: nodeHistory, Peer: nodeMatching,
+		Rate: 1000, Anchor: "drive", Offset: 20 * time.Second,
+		Start: 40 * time.Second, End: 55 * time.Second,
+	}}
+	runner.Run(t, b)
+}
+
 // TestBenchCrashMatching kills the matching service's process at two seconds
 // after the drive starts and brings a fresh one up three seconds later. The
 // store is the shared embedded SQLite database, so the restarted service reads
