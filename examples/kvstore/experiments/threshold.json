@@ -1,0 +1,19 @@
+{
+  "note": "The no-backoff retry bug alone. storm_per_burst=30 turns each burst request into 30 stale writes. 0 and 100 recover; 200-500 fail the recovery window but drain the apply queue by the horizon (late); 800 and above leave the queue full at the horizon (stuck). Seeds 1-3. Render with: go tool godes view out/kvstore-threshold.",
+  "record": "out/kvstore-threshold",
+  "benches": ["kvstore"],
+  "profiles": ["quiet"],
+  "policies": ["fifo"],
+  "seeds": "1-3",
+  "run": "^TestBench$",
+  "budget": "60s",
+  "shapes": [
+    {"name": "burst-0", "pins": ["burst_requests=0", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-100", "pins": ["burst_requests=100", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-200", "pins": ["burst_requests=200", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-300", "pins": ["burst_requests=300", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-500", "pins": ["burst_requests=500", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-800", "pins": ["burst_requests=800", "bug_retry_backoff=true", "storm_per_burst=30"]},
+    {"name": "burst-1200", "pins": ["burst_requests=1200", "bug_retry_backoff=true", "storm_per_burst=30"]}
+  ]
+}

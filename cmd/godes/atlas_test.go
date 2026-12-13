@@ -185,3 +185,24 @@ func TestViewSweepRootHonoursExplicitAxis(t *testing.T) {
 		t.Fatalf("explicit axis = %+v, want profile with two values", doc.Benches)
 	}
 }
+
+// TestAtlasClassifiesGoodputRecovery pins the tutorial's recovery rule: a
+// failed goodput check with an empty queue at the horizon is late, while a
+// queue still full at the horizon is stuck.
+func TestAtlasClassifiesGoodputRecovery(t *testing.T) {
+	fail := []runner.CheckRecord{{Name: "goodput_recovers", State: "FAIL", Detail: "goodput did not recover"}}
+	late := atlasRecord{
+		Checks: fail,
+		Regime: &runner.Regime{Metrics: []runner.RegimeMetric{{Name: "queue_depth", Baseline: 0, End: 0}}},
+	}
+	if got, _, check := classifyAtlasOutcome(late); got != "late" || check != "goodput_recovers" {
+		t.Fatalf("empty-queue recovery = (%q, %q), want late", got, check)
+	}
+	stuck := atlasRecord{
+		Checks: fail,
+		Regime: &runner.Regime{Metrics: []runner.RegimeMetric{{Name: "queue_depth", Baseline: 0, End: 16}}},
+	}
+	if got, _, check := classifyAtlasOutcome(stuck); got != "stuck" || check != "goodput_recovers" {
+		t.Fatalf("full-queue recovery = (%q, %q), want stuck", got, check)
+	}
+}

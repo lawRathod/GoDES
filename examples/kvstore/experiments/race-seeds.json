@@ -1,0 +1,30 @@
+{
+  "note": "Seed exploration, not a PCT demo: FIFO with the race pin on and off over seeds 1-10. Seed 5 fails requests_resolved; every other race seed and every control passes. Render with: go tool godes view out/kvstore-race-seeds. Replay the seed-5 record with: go tool godes replay <record.json>.",
+  "record": "out/kvstore-race-seeds",
+  "benches": [
+    "kvstore"
+  ],
+  "profiles": [
+    "quiet"
+  ],
+  "policies": [
+    "fifo"
+  ],
+  "seeds": "1-10",
+  "run": "^TestBench$",
+  "budget": "60s",
+  "shapes": [
+    {
+      "name": "race",
+      "pins": [
+        "bug_race=true"
+      ]
+    },
+    {
+      "name": "control",
+      "pins": [
+        "bug_race=false"
+      ]
+    }
+  ]
+}

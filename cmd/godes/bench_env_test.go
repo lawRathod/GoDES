@@ -24,7 +24,7 @@ func TestBenchEnvironmentReadsGoThroughRunner(t *testing.T) {
 	dirs := []string{
 		filepath.Join(root, "bench", "etcd"),
 		filepath.Join(root, "bench", "temporal"),
-		filepath.Join(root, "examples", "workerpool"),
+		filepath.Join(root, "examples", "kvstore"),
 		filepath.Join(root, "cmd", "godes", "testdata", "godestest"),
 	}
 	reads := map[string]bool{"Getenv": true, "LookupEnv": true, "Environ": true}

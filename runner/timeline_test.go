@@ -144,7 +144,7 @@ func TestBuildTimelineCarriesGridLinksAndEvents(t *testing.T) {
 	}
 }
 
-// TestTimelineSpanUsesTheRunNotTheLedgersCapacity pins the workerpool-shaped
+// TestTimelineSpanUsesTheRunNotTheLedgersCapacity pins the kvstore-shaped
 // case: the CPU ledger has 2000 buckets (200 s), but a 71ms run must not write a
 // 200 s timeline.
 func TestTimelineSpanUsesTheRunNotTheLedgersCapacity(t *testing.T) {

@@ -21,7 +21,7 @@ only; benches own their dependency graphs.
   machine faults, and the node table with its identity and syscall report in `node.go`,
   `node_syscall_*.go` and `syscall_report*.go`),
   `internal/conformance/` (one case table run by a plain host test and by a godes test: TCP,
-  node-mount files and time; a documented difference names both behaviours), `examples/workerpool`,
+  node-mount files and time; a documented difference names both behaviours), `examples/kvstore`,
   `cmd/godes`, `cmd/dstprofiles`.
 - `third_party/x-sys`: a tracked, pruned replacement for `golang.org/x/sys` v0.47.0. Go refuses
   `-overlay` entries beneath GOMODCACHE, so the benches and `runtime_overlay/check` replace the
@@ -71,13 +71,13 @@ backwards: fix a violation rather than listing it.
   comparison of `unsafe.Pointer` values follows the same order in two processes that ran one seed.
   `DST_HEAPBASE=<n>` is a test-only knob that perturbs the base inside one seed; identity hashing
   agrees across two bases while address hashing does not.
-- A cold first build takes about 1 minute for the root module and `examples/workerpool`, about 3
+- A cold first build takes about 1 minute for the root module and `examples/kvstore`, about 3
   minutes for etcd and 14 to 26 minutes for Temporal.
 
 ## Run
 
 - Any bench: `go tool godes bench <registered-name|directory> -seed 1 [-faults degraded] [-sched seeded|randprio:K|pct:d -pct-steps N] [-record out] [-strict]`.
-  Smallest example: `go tool godes bench ./examples/workerpool -seed 1`.
+  Smallest example: `go tool godes bench ./examples/kvstore -seed 1`.
 - Any ordinary test that calls `godes.Run(t, godes.Options{...}, func(w *godes.World))`:
   `go tool godes test <package> [-seed N] [-faults PROFILE] [-sched POLICY] [-budget DUR] [-record DIR] [go test flags]`.
   It supplies the overlay, `-tags dstseam,dstfault`, `GOMAXPROCS=1` and `GODEBUG=asyncpreemptoff=1`.
@@ -108,8 +108,12 @@ backwards: fix a violation rather than listing it.
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the
   simulated behaviour.
-- Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
-  list` is the table; it is the source of truth, not a copy in the docs.
+- `make check-kvstore` runs the tutorial's clean and armed cells in three processes for each of
+  seeds 1, 2 and 3. Each cell is under a minute; the armed cells are finding cells, so the
+  comparison is what must pass.
+- Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`) and `kvstore`
+  (`examples/kvstore`). `go tool godes bench list` is the table; it is the source of truth, not a
+  copy in the docs.
 - The Temporal bench's default topology is the two-node one: all four Temporal services in one
   `temporal.NewServer` on node `temporal-server`, the SDK worker on `temporal-worker`.
   `TEMPORAL_PINS=layout=multi` switches to one server per service (frontend, history, matching, the

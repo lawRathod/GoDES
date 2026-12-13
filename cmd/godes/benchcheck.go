@@ -55,7 +55,7 @@ func runBenchCheck(args []string, stdout, stderr io.Writer) error {
 	if len(args) == 0 {
 		fmt.Fprintf(stderr, "usage: godes bench check <bench|dir> [--run] [-faults PROFILE] [-- go-test-flags]\n")
 		fmt.Fprintf(stderr, "known benches: %s\n", benchNames())
-		fmt.Fprintf(stderr, "any package directory with a TestBench also works, e.g. ./examples/workerpool\n")
+		fmt.Fprintf(stderr, "any package directory with a TestBench also works, e.g. ./examples/kvstore\n")
 		return &exitErr{code: 2, err: errors.New("bench check: want a bench name or directory")}
 	}
 	if args[0] == "-h" || args[0] == "--help" {
