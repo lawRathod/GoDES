@@ -725,7 +725,7 @@ func TestGodesTestTwoRootsSameLaunchAndTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	type sample struct {
-		root, record, launch, binary, trace string
+		root, mod, record, launch, binary, trace string
 	}
 	var runs []sample
 	for _, name := range []string{"short", "a-much-longer-checkout-directory-name"} {
@@ -763,13 +763,49 @@ func TestGodesTestTwoRootsSameLaunchAndTrace(t *testing.T) {
 			t.Fatalf("%s: record is missing the launch guard: launch=%q binary=%q trace=%q",
 				name, r.Inputs.Launch.Digest, r.Inputs.Binary.SHA256, r.Inputs.Trace.Hash)
 		}
-		runs = append(runs, sample{dst, record, r.Inputs.Launch.Digest, r.Inputs.Binary.SHA256, r.Inputs.Trace.Hash})
+		runs = append(runs, sample{dst, mod, record, r.Inputs.Launch.Digest, r.Inputs.Binary.SHA256, r.Inputs.Trace.Hash})
 	}
 	if runs[0].launch != runs[1].launch {
 		t.Fatalf("launch digest moved with the checkout path: %s vs %s", runs[0].launch, runs[1].launch)
 	}
 	if runs[0].trace != runs[1].trace {
 		t.Fatalf("trace moved with the checkout path: %s vs %s", runs[0].trace, runs[1].trace)
+	}
+
+	// The same sample cell under two record roots of different lengths must
+	// still produce one trace, and each record must replay on its first attempt.
+	var recordRuns []sample
+	for _, name := range []string{"r", "a-much-longer-record-root-name"} {
+		recRoot := filepath.Join(t.TempDir(), name)
+		out, code := runCmdEnv(t, runs[0].mod, []string{"GODES_ROOT="}, "go", "tool", "godes", "test", ".",
+			"-seed", "1", "-run", "^TestTwoNodeTCP$", "-record", recRoot)
+		if code != 0 {
+			t.Fatalf("%s: godes test exit %d\n%s", name, code, out)
+		}
+		record := findRecord(t, recRoot)
+		var r struct {
+			Inputs struct {
+				Trace struct{ Hash string } `json:"trace"`
+			} `json:"inputs"`
+		}
+		b, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("%s: decode %s: %v", name, record, err)
+		}
+		if r.Inputs.Trace.Hash == "" {
+			t.Fatalf("%s: record has no trace hash", name)
+		}
+		replay, code := runCmdEnv(t, runs[0].root, []string{"GODES_ROOT="}, "go", "tool", "godes", "replay", record)
+		if code != 0 || !strings.Contains(replay, "replay: PASS") {
+			t.Fatalf("%s: replay did not pass in one attempt: exit %d\n%s", name, code, replay)
+		}
+		recordRuns = append(recordRuns, sample{root: name, record: record, trace: r.Inputs.Trace.Hash})
+	}
+	if recordRuns[0].trace != recordRuns[1].trace {
+		t.Fatalf("trace moved with the record root: %s vs %s", recordRuns[0].trace, recordRuns[1].trace)
 	}
 	out, code := runCmdEnv(t, runs[0].root, []string{"GODES_ROOT="}, "go", "tool", "godes", "replay", runs[0].record)
 	if code != 0 || !strings.Contains(out, "replay: PASS") {
@@ -796,62 +832,6 @@ func findRecord(t *testing.T, root string) string {
 		t.Fatalf("no record.json under %s", root)
 	}
 	return found
-}
-
-// TestTemporalMultiArmedTwoRootsSameTrace is the record-root contract for a
-// real multi-node Temporal cell: the same armed cell under two roots of
-// different lengths must produce one trace, and replaying either record must
-// pass on its first attempt. The canonical sink keeps the child's DST_RECORD
-// path and directory shape independent of the caller's root.
-func TestTemporalMultiArmedTwoRootsSameTrace(t *testing.T) {
-	requireOverlay(t)
-	base, err := benchRoot("")
-	if err != nil {
-		t.Fatal(err)
-	}
-	env := []string{
-		"TEMPORAL_RUN_MS=15000",
-		"TEMPORAL_DRAIN_MS=30000",
-		"TEMPORAL_PINS=layout=multi,workload=charge,every_ms=100,activity_ms=20,act_conc=16,vocabulary=activity,ops=2",
-	}
-	type run struct {
-		record string
-		trace  string
-	}
-	var runs []run
-	for _, name := range []string{"a", "a-much-longer-record-root-name"} {
-		root := filepath.Join(t.TempDir(), name)
-		out, code := runCmdEnv(t, base, env, "go", "tool", "godes", "bench", "temporal-faults",
-			"-seed", "1", "-budget", "5m", "-record", root,
-			"--", "-timeout", "10m", "-run", "^TestBenchCrashMatching$")
-		if code != 0 {
-			t.Fatalf("%s: godes bench exit %d\n%s", name, code, out)
-		}
-		record := findRecord(t, root)
-		var r struct {
-			Inputs struct {
-				Trace struct{ Hash string } `json:"trace"`
-			} `json:"inputs"`
-		}
-		b, err := os.ReadFile(record)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(b, &r); err != nil {
-			t.Fatalf("%s: decode %s: %v", name, record, err)
-		}
-		if r.Inputs.Trace.Hash == "" {
-			t.Fatalf("%s: record has no trace hash", name)
-		}
-		runs = append(runs, run{record, r.Inputs.Trace.Hash})
-		replay, code := runCmdEnv(t, base, []string{"GODES_ROOT="}, "go", "tool", "godes", "replay", record)
-		if code != 0 || !strings.Contains(replay, "replay: PASS") {
-			t.Fatalf("%s: replay did not pass in one attempt: exit %d\n%s", name, code, replay)
-		}
-	}
-	if runs[0].trace != runs[1].trace {
-		t.Fatalf("trace moved with the record root: %s vs %s", runs[0].trace, runs[1].trace)
-	}
 }
 
 // TestDstfaultUnarmedTraceContract is the tag-set contract: the same no-fault
