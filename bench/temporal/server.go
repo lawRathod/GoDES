@@ -104,6 +104,10 @@ const (
 	// MatchingAddress is the matching service's gRPC address.
 	MatchingAddress = "127.0.0.1:7235"
 	WorkerAddress   = "127.0.0.1:7239"
+	// DownstreamAddress is the downstream service's address in the multi-node
+	// layout. It is a plain TCP listener on the simulated loopback, which is
+	// how the activity reaches a service on another node.
+	DownstreamAddress = "127.0.0.1:7240"
 	// FrontendTarget is FrontendAddress in the SDK's passthrough form, so the
 	// client dials the address instead of resolving a scheme.
 	FrontendTarget = "passthrough:///" + FrontendAddress
@@ -162,6 +166,9 @@ type System struct {
 	// store read uses to decide whether a residual row belongs to a finished execution.
 	statusByID map[string]enumspb.WorkflowExecutionStatus
 	closeMs    []int64
+	// downstreamLn is the multi-node downstream service's listener, nil when
+	// the service is in-process (the single layout).
+	downstreamLn net.Listener
 
 	runStart time.Time
 	// stopAt is the instant offering stopped. Every run's close time is recorded against it,
@@ -259,6 +266,23 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 		}
 		_ = l.Close()
 	}
+	if cfg.Layout == LayoutMulti {
+		// The multi layout is a network topology, so a real kernel loopback
+		// would make every link fault inert while the record still claimed the
+		// node was cut. Refuse the combination instead.
+		if !cfg.TransportSim {
+			return nil, fmt.Errorf("temporal: layout=multi needs the simulated transport (pins may not say transport=real)")
+		}
+		// Every service host has a disk. The service's own durable state is the
+		// shared SQLite store (which is embedded and has no network form), but
+		// the mount is the durability boundary a scheduled crash needs, and it
+		// is where a service's local files would live.
+		for _, node := range multiNodeNames() {
+			if _, err := e.Mount(node); err != nil {
+				return nil, fmt.Errorf("temporal: layout=multi: mount %s: %w", node, err)
+			}
+		}
+	}
 	behaviour, ok := lookupWorkload(cfg.Workload)
 	if !ok {
 		// Validate already refused an unknown name; this is the belt.
@@ -276,7 +300,7 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	if err != nil {
 		return nil, err
 	}
-	base := buildBaseConfig(e.Seed, spec, cfg.historyShards(), cfg.ScheduleEveryMs > 0)
+	base := buildBaseConfig(e.Seed, spec, cfg.historyShards(), cfg.ScheduleEveryMs > 0 || cfg.Layout == LayoutMulti)
 	if cfg.StoreOnDisk {
 		if err := sqlite.SetupSchema(base.Persistence.DataStores[sqliteplugin.PluginName].SQL); err != nil {
 			return nil, fmt.Errorf("temporal: set up store schema: %w", err)
@@ -297,7 +321,13 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 		return nil, fmt.Errorf("temporal: create namespace: %w", err)
 	}
 	var startErr error
-	runner.WithNode(serverNode, func() { startErr = srv.Start() })
+	if cfg.Layout == LayoutMulti {
+		// The group labels each service's own server; an outer server label
+		// would leave a stray node holding whatever the group started itself.
+		startErr = srv.Start()
+	} else {
+		runner.WithNode(serverNode, func() { startErr = srv.Start() })
+	}
 	if startErr != nil {
 		return nil, fmt.Errorf("temporal: start server: %w", startErr)
 	}
@@ -322,6 +352,18 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 		_ = srv.Stop()
 		return nil, fmt.Errorf("temporal: %w", err)
 	}
+	var downstreamLn net.Listener
+	if cfg.Layout == LayoutMulti && cfg.Workload == workloadDownstream {
+		downstreamLn, err = startDownstreamService()
+		if err != nil {
+			c.Close()
+			_ = srv.Stop()
+			return nil, err
+		}
+		if d := downstreamFor(token); d != nil {
+			d.remote = true
+		}
+	}
 
 	s := &System{
 		cfg:       cfg,
@@ -329,21 +371,25 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 		seed:      e.Seed,
 		// The run's own directory, EMPTY when nothing is recording. Carried here because the ledger
 		// sidecar is written at the end of Drive, long after Env is out of scope.
-		runDir:      e.RunDir,
-		token:       token,
-		dsn:         spec,
-		base:        base,
-		newSrv:      func() (servertemporal.Server, error) { return newServerWith(base, cfg, capture, dc) },
-		dc:          dc,
-		server:      srv,
-		capture:     capture,
-		captured:    capture.StartCapture(),
-		client:      c,
-		runStart:    time.Now(),
-		arrival:     seed.NewSubstreamRNG(uint64(e.Seed), "temporal.arrival"),
-		retryJitter: seed.NewSubstreamRNG(uint64(e.Seed), "temporal.caller_retry"),
+		runDir:       e.RunDir,
+		token:        token,
+		dsn:          spec,
+		base:         base,
+		newSrv:       func() (servertemporal.Server, error) { return newServerForLayout(base, cfg, capture, dc) },
+		dc:           dc,
+		server:       srv,
+		capture:      capture,
+		captured:     capture.StartCapture(),
+		client:       c,
+		runStart:     time.Now(),
+		downstreamLn: downstreamLn,
+		arrival:      seed.NewSubstreamRNG(uint64(e.Seed), "temporal.arrival"),
+		retryJitter:  seed.NewSubstreamRNG(uint64(e.Seed), "temporal.caller_retry"),
 	}
 	if err := s.startWorker(); err != nil {
+		if downstreamLn != nil {
+			_ = downstreamLn.Close()
+		}
 		c.Close()
 		_ = srv.Stop()
 		return nil, err
@@ -562,7 +608,11 @@ func (s *System) runServerRestart(ctx context.Context) {
 		return
 	}
 	var startErr error
-	runner.WithNode(serverNode, func() { startErr = next.Start() })
+	if s.cfg.Layout == LayoutMulti {
+		startErr = next.Start()
+	} else {
+		runner.WithNode(serverNode, func() { startErr = next.Start() })
+	}
 	if startErr != nil {
 		s.serverRec.Err = "start: " + shortText(startErr.Error())
 		return
@@ -618,11 +668,22 @@ func (c *switchableDC) Set(key dynamicconfig.Key, val any) {
 func newServer(base *config.Config, cfg Config) (servertemporal.Server, *metricstest.CaptureHandler, *switchableDC, error) {
 	capture := metricstest.NewCaptureHandler()
 	dc := &switchableDC{m: dynamicconfig.StaticClient{}}
-	srv, err := newServerWith(base, cfg, capture, dc)
+	srv, err := newServerForLayout(base, cfg, capture, dc)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	return srv, capture, dc, nil
+}
+
+// newServerForLayout builds the server a world's layout asks for: one server
+// for every service (single), or one server per service on its own node
+// (multi). A server restart uses the same choice, so a multi-layout restart
+// rebuilds the whole group.
+func newServerForLayout(base *config.Config, cfg Config, capture *metricstest.CaptureHandler, dc *switchableDC) (servertemporal.Server, error) {
+	if cfg.Layout == LayoutMulti {
+		return newServerGroup(base, cfg, capture, dc)
+	}
+	return newServerWith(base, cfg, capture, dc)
 }
 
 func newServerWith(base *config.Config, cfg Config, capture *metricstest.CaptureHandler, switchDC *switchableDC) (servertemporal.Server, error) {
@@ -632,7 +693,29 @@ func newServerWith(base *config.Config, cfg Config, capture *metricstest.Capture
 		primitives.MatchingService: static.SingleLocalHost(MatchingAddress),
 		primitives.WorkerService:   static.SingleLocalHost(WorkerAddress),
 	}
+	applyDynamicConfig(switchDC, cfg)
+	dc := switchDC.m
 
+	srv, err := servertemporal.NewServer(
+		servertemporal.WithConfig(base),
+		servertemporal.ForServices(servicesFor(cfg)),
+		servertemporal.WithStaticHosts(hosts),
+		servertemporal.WithDynamicConfigClient(dc),
+		servertemporal.WithCustomMetricsHandler(metrics.Handler(capture)),
+		// The server's own logger prints every startup step; a bench run would be
+		// unreadable and the record is the evidence, not the log.
+		servertemporal.WithLogger(serverlog.NewNoopLogger()),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("temporal: construct server: %w", err)
+	}
+	return srv, nil
+}
+
+// applyDynamicConfig writes the bench's dynamic-config keys into the run's
+// shared client. Both layouts call it: a multi-layout service must see the same
+// backlog cadence and workflow-task timeout the single layout's one server did.
+func applyDynamicConfig(switchDC *switchableDC, cfg Config) {
 	dc := switchDC.m
 	dc[dynamicconfig.ForceSearchAttributesCacheRefreshOnRead.Key()] = true
 	if _, pinned := cfg.DynamicConfig["matching.backlogMetricsEmitInterval"]; !pinned {
@@ -651,21 +734,6 @@ func newServerWith(base *config.Config, cfg Config, capture *metricstest.Capture
 	for _, k := range keys {
 		dc[dynamicconfig.MakeKey(k)] = cfg.DynamicConfig[k]
 	}
-
-	srv, err := servertemporal.NewServer(
-		servertemporal.WithConfig(base),
-		servertemporal.ForServices(servicesFor(cfg)),
-		servertemporal.WithStaticHosts(hosts),
-		servertemporal.WithDynamicConfigClient(dc),
-		servertemporal.WithCustomMetricsHandler(metrics.Handler(capture)),
-		// The server's own logger prints every startup step; a bench run would be
-		// unreadable and the record is the evidence, not the log.
-		servertemporal.WithLogger(serverlog.NewNoopLogger()),
-	)
-	if err != nil {
-		return nil, fmt.Errorf("temporal: construct server: %w", err)
-	}
-	return srv, nil
 }
 
 // buildBaseConfig is the server's configuration: in-memory SQLite, three services on the fixed loopback addresses above, no archival, no ringpop.
@@ -749,6 +817,8 @@ func servicesConfig(frontend, history, matching, worker config.Service, schedule
 		string(primitives.MatchingService): matching,
 	}
 	if scheduleArm {
+		// The multi layout runs the internal worker service for every world, so
+		// its config must exist even when no schedule is armed.
 		m[string(primitives.WorkerService)] = worker
 	}
 	return m
@@ -2086,6 +2156,10 @@ func (s *System) Stop(t *testing.T) {
 	}
 	if s.client != nil {
 		s.client.Close()
+	}
+	if s.downstreamLn != nil {
+		_ = s.downstreamLn.Close()
+		s.downstreamLn = nil
 	}
 	if s.capture != nil && s.captured != nil {
 		s.capture.StopCapture(s.captured)

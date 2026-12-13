@@ -294,6 +294,14 @@ func TestBenchBystander(t *testing.T) {
 }
 
 func TestBenchZombie(t *testing.T) {
+	runner.Run(t, zombieBench(t))
+}
+
+// zombieBench is the zombie-activity arm's whole declaration, so an evaluation
+// cell can take the same world and add a fault to it without restating the
+// arm's premises.
+func zombieBench(t *testing.T) runner.Bench[*System] {
+	t.Helper()
 	if runner.Getenv(PinsEnv) == "" {
 		t.Skipf("%s is unset: the zombie-activity arm has to be asked for, e.g. %s=\"workload=downstream,"+
 			"every_ms=208,act_conc=16,stc_ms=2600,ds_c=14,ds_l0_ms=2000,ds_slow_at_ms=30000,ds_slow_ms=15000\"",
@@ -377,5 +385,5 @@ func TestBenchZombie(t *testing.T) {
 		"downstream_p50_ms":   "ms",
 		"downstream_p99_ms":   "ms",
 	}
-	runner.Run(t, b)
+	return b
 }

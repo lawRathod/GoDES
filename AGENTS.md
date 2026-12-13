@@ -109,6 +109,18 @@ backwards: fix a violation rather than listing it.
   simulated behaviour.
 - Registered benches: `etcd` (`bench/etcd`) and `temporal` (`bench/temporal`). `go tool godes bench
   list` is the table; it is the source of truth, not a copy in the docs.
+- The Temporal bench's default topology is the two-node one: all four Temporal services in one
+  `temporal.NewServer` on node `temporal-server`, the SDK worker on `temporal-worker`.
+  `TEMPORAL_PINS=layout=multi` switches to one server per service (frontend, history, matching, the
+  internal worker service) over Temporal's static host map, each on its own node, with the
+  downstream service as a TCP listener on `temporal-downstream`. The SQLite store stays one embedded
+  database in the harness process: SQLite has no network form, and a per-node mount cannot be shared,
+  so the store is deliberately not a node. The single-node layout is the default because the record
+  goldens and the zombie showcase fingerprints are pinned to it. Phase 7A's cells are
+  `bench/temporal/experiments/multinode/*.json`; the partition, crash and pause cells use node-targeted
+  faults, so their specs name the `temporal-faults` registration, which builds the same directory with
+  `dstfault` even for a quiet profile. The ordinary `temporal` entry keeps the exact tags its record
+  golden was made with.
 - Do not run a bench with a bare `go test`. The bench file is behind `//go:build dstseam`, so plain
   `go test` compiles no bench and still prints `ok`. `godes bench` adds the tags and the overlay.
 - `-record` is a root directory. Records land at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json`;
