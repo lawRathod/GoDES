@@ -291,6 +291,10 @@ backwards: fix a violation rather than listing it.
   refused. The old `pct:K` spelling is now `randprio:K`: a record with `policy:"pct"` and only a
   `k` is refused by `godes replay`, and a sweep spec naming `pct:K` without `pct_steps` is refused,
   so neither silently gets the new meaning.
+- A pct run's `sched` block records the drawn `change_points` and the actual `step_count`. The
+  standard `pct_change_points_reached` check fails if any change point is greater than the step
+  count, because that point never fired and the run did not exercise the policy it named; it is NA
+  when the scheduler is not pct.
 - `record.json`'s `cpu` block is a deterministic cost model, not a measurement: per node, busy =
   dispatches, syscalls, bytes and messages times `cpu.model`'s rates; `util_pct` is busy / (the
   node's declared NumCPU x `horizon_ms`), a negative `idle_ms` means the model over-subscribed the

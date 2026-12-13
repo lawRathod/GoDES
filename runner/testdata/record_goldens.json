@@ -41,17 +41,17 @@
     }
   ],
   "records": {
-    "etcd/1/partition/armed": "f905284e4c361655",
-    "etcd/1/partition/control": "9d38157e7e182b9b",
-    "etcd/1/partition/control-again": "8f9793589b1e0216",
-    "etcd/1/quiet/quiet": "927b61f25735ae17",
-    "etcd/1/quiet/quiet-again": "026c072ad1297d1e",
-    "etcd/2/partition/armed": "fd90329b4957f562",
-    "etcd/2/partition/control": "48aebf1e80456e3c",
-    "etcd/2/partition/control-again": "65710205e8015fb7",
-    "etcd/2/quiet/quiet": "629db468ebae7a2e",
-    "etcd/2/quiet/quiet-again": "e29acb0c42bad90b",
-    "kvstore/1/quiet/quiet": "1ed5a91e2948161e",
-    "kvstore/2/quiet/quiet": "6f6550a298d68915"
+    "etcd/1/partition/armed": "7b1bcd310a918d5b",
+    "etcd/1/partition/control": "1c1572025bab9975",
+    "etcd/1/partition/control-again": "a3d996c87982cf6b",
+    "etcd/1/quiet/quiet": "58fffaa310b151e7",
+    "etcd/1/quiet/quiet-again": "4b7a816271f15464",
+    "etcd/2/partition/armed": "6aacf16ac3211db6",
+    "etcd/2/partition/control": "4ec7c440d28f6270",
+    "etcd/2/partition/control-again": "b1210b08ba3f9dfc",
+    "etcd/2/quiet/quiet": "4750bf2380cd6f7f",
+    "etcd/2/quiet/quiet-again": "3479a5286a00bf1c",
+    "kvstore/1/quiet/quiet": "ce5dcc853079c7e9",
+    "kvstore/2/quiet/quiet": "94eabbce8fcc4787"
   }
 }
