@@ -225,6 +225,44 @@ func TestShrinkPlantedBenchAndReplay(t *testing.T) {
 	}
 }
 
+// TestMarkShrunkRecord pins the recorded fact replay uses to select its one
+// schedule. Only the shrink result says so; a normal record keeps the field
+// absent and runs the bench's own declaration.
+func TestMarkShrunkRecord(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "record.json")
+	raw := []byte(`{"bench":"x","inputs":{"arm":"armed","trace":{"events":1,"hash":"2"}},"checks":[]}` + "\n")
+	if err := os.WriteFile(path, raw, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := markShrunkRecord(path); err != nil {
+		t.Fatal(err)
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var doc struct {
+		Bench  string `json:"bench"`
+		Inputs struct {
+			Arm    string `json:"arm"`
+			Shrunk bool   `json:"shrunk"`
+			Trace  struct {
+				Events int    `json:"events"`
+				Hash   string `json:"hash"`
+			} `json:"trace"`
+		} `json:"inputs"`
+	}
+	if err := json.Unmarshal(b, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if doc.Bench != "x" || doc.Inputs.Arm != "armed" || doc.Inputs.Trace.Events != 1 || doc.Inputs.Trace.Hash != "2" {
+		t.Fatalf("marker changed another field: %s", b)
+	}
+	if !doc.Inputs.Shrunk {
+		t.Fatalf("marker did not set inputs.shrunk: %s", b)
+	}
+}
+
 // execGo builds a go command in root with the toolchain already on PATH.
 func execGo(t *testing.T, root string, args ...string) *exec.Cmd {
 	t.Helper()

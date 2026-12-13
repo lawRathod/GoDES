@@ -27,8 +27,6 @@ func canonicalRecordPath(root, key string) (string, func(), error) {
 	if err != nil {
 		return "", nil, fmt.Errorf("record path: %w", err)
 	}
-	// MkdirAll below follows the link only when its target already exists;
-	// a dangling link makes it report EEXIST for the link itself.
 	if err := os.MkdirAll(abs, 0o755); err != nil {
 		return "", nil, fmt.Errorf("record path: %w", err)
 	}

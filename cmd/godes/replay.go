@@ -115,11 +115,21 @@ func runReplay(args []string, stdout, stderr io.Writer) error {
 		return &exitErr{code: 1, err: err}
 	}
 
-	end, endPath, err := replayRerun(rec, path, stdout, stderr)
+	resolved := in.Shrunk
+	if !resolved {
+		// A shrink output written before Inputs.Shrunk existed still carries
+		// the report that says what it is. The sibling is the recorded fact;
+		// a normal record has no shrink.json.
+		if _, statErr := os.Stat(filepath.Join(filepath.Dir(path), "shrink.json")); statErr == nil {
+			resolved = true
+		}
+	}
+	end, endPath, err := replayRerun(rec, path, stdout, stderr, resolved)
 	if err != nil {
 		return err
 	}
 	return compareReplay(rec, path, end, endPath, stdout)
+
 }
 
 // loadReplayRecord decodes one record and rejects trailing data, so a file
@@ -230,7 +240,7 @@ func currentToolchain() string {
 
 // replayRerun builds and runs the recorded command, then finds the record the
 // rerun wrote for the same arm.
-func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (replayRecord, string, error) {
+func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer, resolved bool) (replayRecord, string, error) {
 	in := rec.Inputs
 	dir, err := os.MkdirTemp("", "godes-replay-run-")
 	if err != nil {
@@ -246,7 +256,7 @@ func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer) (repla
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "go", args...)
 	cmd.Dir = in.Dir
-	cmd.Env = replayEnv(rec)
+	cmd.Env = replayEnv(rec, resolved)
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(stdout, &out)
 	cmd.Stderr = io.MultiWriter(stderr, &out)
@@ -373,7 +383,9 @@ func rerunTestTimeout(ms int64) string {
 // source of the world. The record's env map is restored exactly: every name it
 // lists is removed from the inherited environment first, then a non-empty value
 // is put back. An unset name stays unset rather than adopting the shell's.
-func replayEnv(rec replayRecord) []string {
+// resolved forces DSTFAULTS_RESOLVED for a shrunk record; a normal record runs
+// the bench's own declaration.
+func replayEnv(rec replayRecord, resolved bool) []string {
 	in := rec.Inputs
 	drop := map[string]bool{}
 	for _, name := range []string{
@@ -413,19 +425,15 @@ func replayEnv(rec replayRecord) []string {
 	if in.Strict {
 		out = append(out, "DSTSTRICT=1")
 	}
-	if rec.Tags != "" {
-		out = append(out, "GODES_REPLAY_TAGS="+rec.Tags)
-	}
-	if in.Binary.SHA256 != "" {
-		out = append(out, "GODES_REPLAY_BINARY="+in.Binary.SHA256)
-	}
-	if in.Launch.Digest != "" {
-		out = append(out, "GODES_REPLAY_LAUNCH="+in.Launch.Digest)
-	}
+	// The launch, binary and tag guards are compared from the rerun's own
+	// record after it finishes. Injecting them into the child environment would
+	// change its pre-bubble allocation layout, and a run with pointer-keyed
+	// state can then produce a different trace from the record it verifies.
+	// compareReplay already compares the rerun's launch, binary and tags.
 	if len(in.Pins) > 0 {
 		out = append(out, "DSTPIN="+strings.Join(in.Pins, ","))
 	}
-	if in.Arm == "armed" && len(in.Faults) > 0 {
+	if in.Arm == "armed" && resolved && len(in.Faults) > 0 {
 		if raw, err := json.Marshal(in.Faults); err == nil {
 			out = append(out, "DSTFAULTS_RESOLVED="+string(raw))
 		}
