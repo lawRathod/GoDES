@@ -16,6 +16,19 @@ var foreignChan = make(chan struct{})
 // the channel, so the two contracts must not share one and inherit a dead bubble.
 var foreignSelectChan = make(chan struct{})
 
+// foreignClosedChan and foreignClosedSelectChan are closed at package init,
+// before any bubble exists. context.closedchan has exactly this shape: every
+// canceled context's Done returns it, in whichever bubble asks. A closed channel
+// can never block, so adoption must leave it pre-bubble and every bubble must be
+// able to receive from it.
+var foreignClosedChan = make(chan struct{})
+var foreignClosedSelectChan = make(chan struct{})
+
+func init() {
+	close(foreignClosedChan)
+	close(foreignClosedSelectChan)
+}
+
 // TestContractChanAdoption proves a direct receive on a package-init channel
 // becomes idle inside a bubble, so the clock can advance to another case.
 func TestContractChanAdoption(t *testing.T) {
@@ -43,6 +56,40 @@ func TestContractChanAdoption(t *testing.T) {
 		foreignChan <- struct{}{}
 		<-done
 	})
+}
+
+// TestContractChanClosedAdoption proves an already-closed package-init channel
+// stays usable in a later bubble. Before the closed check in dstAdopt, the first
+// bubble adopted context.closedchan, and the second bubble's receive on it was a
+// fatal "receive on synctest channel from outside bubble".
+func TestContractChanClosedAdoption(t *testing.T) {
+	declareContract(t, "hooks/runtime/chan.hook:20")
+
+	for i := 0; i < 2; i++ {
+		synctest.Test(t, func(t *testing.T) {
+			// A direct receive: this is chanrecv's adoption call, not select's.
+			// The channel is closed, so the receive cannot block; a pinned bubble
+			// would fatal before it returned.
+			<-foreignClosedChan
+		})
+	}
+}
+
+// TestContractSelectClosedAdoption is the select path's half: a select whose
+// closed package-init case is ready must not adopt that channel either.
+func TestContractSelectClosedAdoption(t *testing.T) {
+	declareContract(t, "hooks/runtime/select.hook:21")
+
+	for i := 0; i < 2; i++ {
+		bubble := i + 1
+		synctest.Test(t, func(t *testing.T) {
+			select {
+			case <-foreignClosedSelectChan:
+			default:
+				t.Fatalf("bubble %d: a select on a channel closed before any bubble was not ready", bubble)
+			}
+		})
+	}
 }
 
 // TestContractSelectAdoption proves a select whose cases include a package-init

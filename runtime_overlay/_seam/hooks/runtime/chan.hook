@@ -18,4 +18,4 @@
 # then compares equal instead of fataling. A goroutine outside any bubble assigns nothing
 # (getg().bubble is nil) and is still refused by the guard, which is the behaviour we want.
 @@ before*5		if c.bubble != nil && getg().bubble != c.bubble {
-	dstAdopt(&c.bubble)
+	dstAdopt(c)

@@ -105,8 +105,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/chan.hook:20",
-		Behaviour: "A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle.",
-		Tests:     []string{"TestContractChanAdoption"},
+		Behaviour: "An open channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle; a channel already closed before any bubble (context.closedchan) stays pre-bubble and usable from every bubble.",
+		Tests:     []string{"TestContractChanAdoption", "TestContractChanClosedAdoption"},
 	},
 	{
 		Recipe:    "hooks/runtime/malloc.hook:9",
@@ -405,8 +405,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/select.hook:21",
-		Behaviour: "A select case's channel is adopted into the current bubble before idleness is computed.",
-		Tests:     []string{"TestContractSelectAdoption"},
+		Behaviour: "An open select case's channel is adopted into the current bubble before idleness is computed; a case already closed before any bubble stays pre-bubble.",
+		Tests:     []string{"TestContractSelectAdoption", "TestContractSelectClosedAdoption"},
 	},
 	{
 		Recipe:    "hooks/runtime/time.hook:13",

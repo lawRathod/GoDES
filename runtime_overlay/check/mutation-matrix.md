@@ -169,7 +169,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 137 contracts in the overlay build, 1 of them visible on stock, 136 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 139 contracts in the overlay build, 1 of them visible on stock, 138 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -184,6 +184,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 137 contract
 | `TestContractCPURecord` | absent (overlay-only) | present |
 | `TestContractCPUZeroRatesNeutral` | absent (overlay-only) | present |
 | `TestContractChanAdoption` | absent (overlay-only) | present |
+| `TestContractChanClosedAdoption` | absent (overlay-only) | present |
 | `TestContractCheapRandSeed` | absent (overlay-only) | present |
 | `TestContractClockEscapes` | absent (overlay-only) | present |
 | `TestContractCryptoRandSeed` | absent (overlay-only) | present |
@@ -262,6 +263,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 137 contract
 | `TestContractScheduledNodePause` | absent (overlay-only) | present |
 | `TestContractSeedEnv` | absent (overlay-only) | present |
 | `TestContractSelectAdoption` | absent (overlay-only) | present |
+| `TestContractSelectClosedAdoption` | absent (overlay-only) | present |
 | `TestContractSelectSeed` | absent (overlay-only) | present |
 | `TestContractSwitchDelay` | absent (overlay-only) | present |
 | `TestContractSyscallClockGettime` | absent (overlay-only) | present |
