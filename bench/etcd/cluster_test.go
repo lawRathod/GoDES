@@ -40,7 +40,38 @@ type clusterMember struct {
 	e      *embed.Etcd
 	cli    *clientv3.Client
 	cfg    *embed.Config // kept so restart() can bring the same member back on the same data dir
+	// presync is the member's side of clusterCfg.PreSync: start() repairs exactly the
+	// bootstrap names the caller committed, so a probe can leave one of them unsynced.
+	presync presyncLevel
 }
+
+func normalizePresync(l presyncLevel) presyncLevel {
+	if l == presyncDefault {
+		return presyncSnap
+	}
+	return l
+}
+
+// presyncLevel says which bootstrap directory names the caller commits before etcd serves.
+// etcd itself fsyncs member/ after renaming wal.tmp into it (storage/wal/wal.go), but it
+// never fsyncs the data dir that names member/, and bbolt never fsyncs snap/. The levels
+// let a probe isolate each name:
+//
+//	presyncNone     leave every name to etcd
+//	presyncDataDir  commit the data dir, so member/ is durable
+//	presyncMember   also commit member/, so wal/ and snap/ are durable
+//	presyncWal      also commit member/wal/, so the initial WAL file is durable
+//	presyncSnap     also commit member/snap/, so bbolt's db is durable (the full pre-sync)
+type presyncLevel int
+
+const (
+	presyncDefault presyncLevel = iota // a caller that says nothing gets the full pre-sync
+	presyncNone
+	presyncDataDir
+	presyncMember
+	presyncWal
+	presyncSnap
+)
 
 // selfLeads reports whether this member believes IT is the leader, and in which term: the split-brain witness.
 func (m *clusterMember) selfLeads() (uint64, bool) {
@@ -82,12 +113,14 @@ func (m *clusterMember) start() error {
 		m.e = nil
 		return fmt.Errorf("%s never became ready", m.name)
 	}
-	var syncErr error
-	runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir) })
-	if syncErr != nil {
-		node.Close()
-		m.e = nil
-		return fmt.Errorf("sync %s's data dir: %w", m.name, syncErr)
+	if m.presync != presyncNone {
+		var syncErr error
+		runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir, m.presync) })
+		if syncErr != nil {
+			node.Close()
+			m.e = nil
+			return fmt.Errorf("sync %s's data dir: %w", m.name, syncErr)
+		}
 	}
 	cli, err := clientv3.New(clientv3.Config{
 		Endpoints:   []string{"http://" + node.Clients[0].Addr().String()},
@@ -121,6 +154,10 @@ type clusterCfg struct {
 	// a test can never inherit a previous run's WAL or member directory. A runner bench
 	// supplies Dirs from Env.Mount, one simulated disk per node.
 	Dirs func(name string) (string, error)
+	// PreSync commits the data dir's bootstrap names before the member serves. The zero
+	// value is the full pre-sync the crash proofs have always done; a probe lowers it to
+	// measure etcd's own durability boundary (see presyncLevel).
+	PreSync presyncLevel
 }
 
 func (c clusterCfg) withDefaults() clusterCfg {
@@ -154,9 +191,10 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 		client := fmt.Sprintf("127.0.0.1:%d", portBase+10*i)
 		peer := fmt.Sprintf("127.0.0.1:%d", portBase+3+10*i)
 		members = append(members, &clusterMember{
-			name:   fmt.Sprintf("m%d", i),
-			client: client,
-			peer:   peer,
+			name:    fmt.Sprintf("m%d", i),
+			client:  client,
+			peer:    peer,
+			presync: normalizePresync(cl.PreSync),
 		})
 		initial = append(initial, fmt.Sprintf("m%d=http://%s", i, peer))
 	}
@@ -212,11 +250,15 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 		// lose member/ and make etcd treat a restart as a new bootstrap. The data dir is
 		// host state the process was given, so create its member/ and member/snap/ skeleton
 		// and sync those names before etcd starts; the proof then measures key durability,
-		// not whether the root directory happened to be durable.
-		var prepErr error
-		runner.WithNode(m.name, func() { prepErr = prepareDataDir(cfg.Dir) })
-		if prepErr != nil {
-			t.Fatalf("etcd: prepare data dir %s: %v", m.name, prepErr)
+		// not whether the root directory happened to be durable. A lower PreSync level
+		// keeps the bootstrap crash probe honest by leaving those names to etcd.
+		level := normalizePresync(cl.PreSync)
+		if level != presyncNone {
+			var prepErr error
+			runner.WithNode(m.name, func() { prepErr = prepareDataDir(cfg.Dir, level) })
+			if prepErr != nil {
+				t.Fatalf("etcd: prepare data dir %s: %v", m.name, prepErr)
+			}
 		}
 		var node *embed.Etcd
 		var startErr error
@@ -236,9 +278,11 @@ func buildCluster(t *testing.T, cfgIn clusterCfg) []*clusterMember {
 			t.Fatalf("etcd: %s never became ready", m.name)
 		}
 		var syncErr error
-		runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir) })
-		if syncErr != nil {
-			t.Fatalf("etcd: sync %s's initial data dir: %v", m.name, syncErr)
+		if lvl := normalizePresync(cl.PreSync); lvl != presyncNone {
+			runner.WithNode(m.name, func() { syncErr = syncDataDir(m.cfg.Dir, lvl) })
+			if syncErr != nil {
+				t.Fatalf("etcd: sync %s's initial data dir: %v", m.name, syncErr)
+			}
 		}
 		cli, err := clientv3.New(clientv3.Config{
 			Endpoints:   []string{"http://" + m.e.Clients[0].Addr().String()},
@@ -261,25 +305,47 @@ func (m *clusterMember) stop() {
 	}
 }
 
-// prepareDataDir makes the member/ and member/snap/ names durable before etcd writes inside
-// them. The directory creation is host state the caller supplied, not a record write, so the
-// crash proof does not depend on etcd fsyncing the root entry (it does not).
-func prepareDataDir(dir string) error {
+// prepareDataDir creates the member/ and member/snap/ skeleton before etcd starts and
+// commits the names the caller asked for. The directory creation is host state the caller
+// supplied, not a record write; the level is the caller's statement of how much of etcd's
+// own namespace it makes durable.
+func prepareDataDir(dir string, level presyncLevel) error {
+	if level == presyncNone {
+		return nil
+	}
 	member := filepath.Join(dir, "member")
 	if err := os.MkdirAll(filepath.Join(member, "snap"), 0o700); err != nil {
 		return err
 	}
-	return syncDataDir(dir)
+	paths := []string{dir}
+	if level >= presyncMember {
+		paths = append(paths, member)
+	}
+	return syncPaths(paths)
 }
 
-// syncDataDir commits the names etcd created while bootstrapping: the data dir, member/,
-// member/wal/ and member/snap/. etcd fsyncs the WAL file's bytes and each later WAL segment's
-// parent, but its initial wal.tmp directory is renamed without fsyncing the file name inside
-// it, and bbolt creates snap/db without a parent-directory sync. Syncing these directories
-// after bring-up makes the initial namespace durable without committing any record data: a
-// crash still loses every unsynced write.
-func syncDataDir(dir string) error {
-	paths := []string{dir, filepath.Join(dir, "member"), filepath.Join(dir, "member", "wal"), filepath.Join(dir, "member", "snap")}
+// syncDataDir commits the bootstrap names directly inside the directories the level names:
+// the data dir (member/), member/ (wal/ and snap/), member/wal/ (the initial WAL file) and
+// member/snap/ (bbolt's db). etcd fsyncs member/ itself after it renames wal.tmp into it,
+// and a later WAL cut fsyncs member/wal/, but nothing fsyncs the data dir or snap/.
+func syncDataDir(dir string, level presyncLevel) error {
+	if level == presyncNone {
+		return nil
+	}
+	paths := []string{dir}
+	if level >= presyncMember {
+		paths = append(paths, filepath.Join(dir, "member"))
+	}
+	if level >= presyncWal {
+		paths = append(paths, filepath.Join(dir, "member", "wal"))
+	}
+	if level >= presyncSnap {
+		paths = append(paths, filepath.Join(dir, "member", "snap"))
+	}
+	return syncPaths(paths)
+}
+
+func syncPaths(paths []string) error {
 	for _, p := range paths {
 		f, err := os.Open(p)
 		if errors.Is(err, fs.ErrNotExist) {
