@@ -21,9 +21,9 @@
 // # The five planted bugs
 //
 // Every bug is off by default. A pin is the whole switch; the fault or the
-// burst named beside it is the scenario that makes the pin observable. Each
-// command below fails exactly the check named in parentheses, and the same
-// cell with the pin removed passes.
+// burst named beside it is the scenario that makes the pin observable. The
+// durability, lease, retry and queue commands fail exactly the check named in
+// parentheses; the race is a documented negative result, not a PCT-only claim.
 //
 // Durability: a new log file's directory entry is never synced.
 //

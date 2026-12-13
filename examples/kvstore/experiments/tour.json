@@ -1,5 +1,5 @@
 {
-  "note": "The tour: each bug's clean control and armed cell, under fifo and pct:2, for seeds 1-3. The clean, burst, crash-clean, clock-clean and race-clean controls pass; each armed cell fails its intended check. The race cell is scheduler-sensitive and is kept as a negative result in the README, not as a PCT-only claim.",
+  "note": "The tour: each bug's clean control and armed cell, under fifo and pct:2, for seeds 1-3. The clean, burst, crash-clean, clock-clean and race-clean controls pass. The durability, lease, retry and queue armed cells fail their intended checks. The race cell is scheduler-sensitive and is a documented negative result, not a PCT-only claim.",
   "record": "out/kvstore-tour",
   "benches": ["kvstore"],
   "profiles": ["quiet"],
