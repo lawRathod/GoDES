@@ -1,0 +1,25 @@
+# runtime/mcache.go
+#
+# A bubble mcache is a separate cache, and every central it touches is the
+# bubble table. The host P's cache stays untouched, so a host allocation made
+# while a bubble is active cannot consume a bubble span.
+
+@@ after		_ sys.NotInHeap
+	bubble bool
+
+@@ after	func getMCache(mp *m) *mcache {
+	if c := dstBubbleMCache(); c != nil {
+		return c
+	}
+
+@@ replace			mheap_.central[spc].mcentral.uncacheSpan(s)
+		dstBubbleCentralFor(c, spc).uncacheSpan(s)
+
+@@ replace		s = mheap_.central[spc].mcentral.cacheSpan()
+	s = dstBubbleCentralFor(c, spc).cacheSpan()
+
+@@ replace		mheap_.central[spc].mcentral.fullSwept(mheap_.sweepgen).push(s)
+	dstBubbleCentralFor(c, spc).fullSwept(mheap_.sweepgen).push(s)
+
+@@ replace				mheap_.central[i].mcentral.uncacheSpan(s)
+			dstBubbleCentralFor(c, spanClass(i)).uncacheSpan(s)

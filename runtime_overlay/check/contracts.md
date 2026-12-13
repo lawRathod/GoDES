@@ -44,7 +44,7 @@ deletion.
 | `hooks/runtime/lock_spinbit.hook:14` | mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run. | TestContractMutexProfileOff |
 | `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result |
 | `hooks/runtime/mgc.hook:14` | Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs. | TestContractGCSuppressed |
-| `hooks/runtime/mgc.hook:18` | The background sweep goroutine is not woken while the seam is active. | allowlisted: reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P |
+| `hooks/runtime/mgc.hook:23` | The background sweep goroutine is not woken while the seam is active. | allowlisted: reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P |
 | `hooks/runtime/mgcscavenge.hook:14` | scavengerState.ready does not arm sysmon's scavenger wake while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/mgcscavenge.hook:20` | scavengerState.wake does not unpark the scavenger while the seam is active. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
 | `hooks/runtime/mgcscavenge.hook:24` | The background scavenger goroutine parks forever on select{} under the seam, so it cannot inject a ready event. | allowlisted: reachable; no observable effect: defense in depth around one background goroutine, and the other two scavenger guards still keep it off when this one is omitted |
@@ -67,7 +67,7 @@ deletion.
 | `hooks/runtime/proc.hook:131` | A new goroutine inherits its parent's simulated node, so one node scope covers the whole spawn tree it starts. | TestContractNodeInheritance<br>TestContractCPUMaxRunnable<br>TestContractCPURecord<br>TestContractSchedRunnableMax<br>TestContractNodeSiblings<br>TestContractNodeUnlabelled<br>TestContractScheduledNodeCrashProcess<br>TestContractScheduledNodeCrashHost<br>TestContractNodeFaultDeterminism |
 | `hooks/runtime/proc.hook:133` | When the seam is active, schedinit forces one P and turns async preemption off before procresize, records whether it had to override the host, and stops the automatic GOMAXPROCS updater from undoing it. | TestContractSchedForcedOneP |
 | `hooks/runtime/synctest.hook:23` | With the opt-in CPU clock (DSTCPUCLOCK=1 or the cpu.clock pin), every bubble clock advance, after the fault transform, is delayed to the end of the CPU charged so far, so a timer fires at max(its deadline, the charged work before it) and never early; off by default, it returns the advance unchanged. | TestContractCPUClockWake<br>TestContractCPUClockAcrossProcesses<br>TestContractCPUClockOffNeutral<br>TestContractCPUClockRecord<br>TestContractCPUClockFaultClock |
-| `hooks/runtime/synctest.hook:26` | When synctest decides a bubble is deadlocked, the runtime captures every live goroutine in it before the panic: node, status, wait reason, spawn and park sites, and virtual time blocked, so the runner can write a wedge block instead of only an outcome. | TestContractWedgeLockCycle<br>TestContractWedgeChannel<br>TestContractWedgeHealthy |
+| `hooks/runtime/synctest.hook:29` | When synctest decides a bubble is deadlocked, the runtime captures every live goroutine in it before the panic: node, status, wait reason, spawn and park sites, and virtual time blocked, so the runner can write a wedge block instead of only an outcome. | TestContractWedgeLockCycle<br>TestContractWedgeChannel<br>TestContractWedgeHealthy |
 | `hooks/runtime/proc.hook:153` | execute advances pct's global scheduling-decision counter and demotes the goroutine the single P is about to run when the counter reaches one of the drawn change points. | TestContractSchedPCT |
 | `hooks/runtime/proc.hook:155` | newproc1 records a pct goroutine's spawn ordinal, the tie-break that makes two equal random initial keys a strict order rather than a ready-order tie. | TestContractSchedPCT |
 | `hooks/runtime/proc.hook:157` | findRunnable's every-61-ticks fairness branch is skipped under pct, so it cannot run a lower-priority global-queue goroutine around runqget's comparison of the local and global queues. | TestContractSchedPCTGlobal |
@@ -169,11 +169,30 @@ deletion.
 | `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11` | unix.Gettimeofday calls dstGettimeofday, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol. | TestContractXSysClock |
 | `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24` | unix.Time calls dstTime, which reaches the patched RawSyscall6 funnel, instead of x/sys's asm gettimeofday and the runtime VDSO symbol. | TestContractXSysClock |
 | `modulehooks/x-sys@v0.47.0/unix/syscall_linux.hook:8` | Declares dstGettimeofday and dstTime, the funnel-routed helpers the amd64 clock wrappers call; omitting it makes them undefined. | build-only |
+| `hooks/runtime/malloc.hook:12` | mallocinit reserves the seeded bubble arena after the ordinary heap is initialized and before any user allocation can shape the page allocator. | TestContractBubbleHistory |
+| `hooks/runtime/synctest.hook:26` | A synctest bubble gets its own mcache and mcentral epoch before its first user allocation, so it never inherits a pre-bubble partial span. | TestContractBubbleHistory<br>TestContractBubbleSequence |
+| `hooks/runtime/mheap.hook:6` | An mspan records the bubble that owns it, so the sweeper can route a freed bubble span back to the bubble arena. | TestContractBubbleHistory |
+| `hooks/runtime/mheap.hook:9` | A freshly initialized span starts with no bubble owner; only the bubble allocator tags a span after its arena carving. | TestContractBubbleHistory |
+| `hooks/runtime/mheap.hook:12` | A bubble goroutine's GC heap allocation is carved from the fixed bubble arena instead of the host page allocator. | TestContractBubbleHistory |
+| `hooks/runtime/mcentral.hook:7` | A bubble mcentral is distinguishable from a host mcentral, so its grow path can select the bubble arena. | TestContractBubbleHistory |
+| `hooks/runtime/mcentral.hook:10` | A bubble mcentral grows spans from the bubble arena; a host mcentral keeps the ordinary heap path. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:7` | An mcache records whether it belongs to a bubble, selecting the bubble mcentral table for every refill and release. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:10` | getMCache returns the bubble cache to a goroutine inside a bubble and the host P cache to every other goroutine. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:15` | Cached spans in a bubble mcache are released to the bubble central, never to the host central. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:18` | A refill in a bubble mcache asks the bubble central table for the next span. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:21` | A large object allocated through a bubble mcache is published on the bubble swept list, so the ordinary sweeper can see it. | TestContractBubbleHistory |
+| `hooks/runtime/mcache.hook:24` | A bubble mcache release returns every cached span to the bubble central, not the host central. | TestContractBubbleHistory |
+| `hooks/runtime/mgcsweep.hook:7` | The ordinary span sweeper walks the bubble central lists as well as the host central lists. | TestContractBubbleHistory |
+| `hooks/runtime/mgcsweep.hook:57` | A swept small bubble span goes back to the bubble partial/full lists and is never passed to mheap.freeSpan. | TestContractBubbleHistory |
+| `hooks/runtime/mgcsweep.hook:70` | A swept large bubble span is retained by the bubble arena and is never passed to mheap.freeSpan. | TestContractBubbleHistory |
+| `hooks/runtime/mgc.hook:18` | A forced GC flushes the bubble mcache before marking, so its cached spans are swept and visible to markrootSpans. | TestContractBubbleHistory<br>TestContractBubbleSequence |
 
 ## Contracts
 
 | Contract | Recipes |
 | --- | --- |
+| `TestContractBubbleHistory` | `hooks/runtime/malloc.hook:12`<br>`hooks/runtime/mcache.hook:10`<br>`hooks/runtime/mcache.hook:15`<br>`hooks/runtime/mcache.hook:18`<br>`hooks/runtime/mcache.hook:21`<br>`hooks/runtime/mcache.hook:24`<br>`hooks/runtime/mcache.hook:7`<br>`hooks/runtime/mcentral.hook:10`<br>`hooks/runtime/mcentral.hook:7`<br>`hooks/runtime/mgc.hook:18`<br>`hooks/runtime/mgcsweep.hook:57`<br>`hooks/runtime/mgcsweep.hook:7`<br>`hooks/runtime/mgcsweep.hook:70`<br>`hooks/runtime/mheap.hook:12`<br>`hooks/runtime/mheap.hook:6`<br>`hooks/runtime/mheap.hook:9`<br>`hooks/runtime/synctest.hook:26` |
+| `TestContractBubbleSequence` | `hooks/runtime/mgc.hook:18`<br>`hooks/runtime/synctest.hook:26` |
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
 | `TestContractCPUClockAcrossProcesses` | `hooks/runtime/synctest.hook:23` |
 | `TestContractCPUClockFaultClock` | `faulthooks/runtime/synctest.hook:16`<br>`hooks/runtime/synctest.hook:23` |
@@ -307,9 +326,9 @@ deletion.
 | `TestContractVFSTruncateJournal` | `hooks/internal/poll/fd_posix.hook:4` |
 | `TestContractVFSWriteJournal` | `hooks/internal/poll/fd_unix.hook:13` |
 | `TestContractWedgeBudget` | `hooks/runtime/proc.hook:151`<br>`hooks/runtime/proc.hook:47` |
-| `TestContractWedgeChannel` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:26` |
-| `TestContractWedgeHealthy` | `hooks/runtime/synctest.hook:26` |
-| `TestContractWedgeLockCycle` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:26` |
+| `TestContractWedgeChannel` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:29` |
+| `TestContractWedgeHealthy` | `hooks/runtime/synctest.hook:29` |
+| `TestContractWedgeLockCycle` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:47`<br>`hooks/runtime/synctest.hook:29` |
 | `TestContractXSysClock` | `modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/syscall_linux_amd64.hook:24` |
 | `TestContractXSysGetrandom` | `hooks/runtime/vgetrandom_linux.hook:12` |
 | `TestContractXSysIdentity` | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:44`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:55`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43` |

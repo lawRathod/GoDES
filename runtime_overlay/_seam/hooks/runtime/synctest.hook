@@ -23,5 +23,8 @@
 @@ after			bubble.now = next
 		bubble.now = dstCPUClockAdvance(bubble.id, bubble.now)
 
+@@ after		bubble.now = synctestBaseTime
+	dstBubbleStart(bubble.id)
+
 @@ before		if total != 1 {
 	dstWedgeCapture(bubble)

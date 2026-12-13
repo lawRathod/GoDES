@@ -15,5 +15,10 @@
 	if dstActive() && trigger.kind != gcTriggerCycle {
 		return
 	}
+@@ after		clearpools()
+	if dstBubbleCache != nil {
+		dstBubbleCache.releaseAll()
+	}
+
 @@ replace		if sweep.parked {
 	if sweep.parked && !dstActive() {

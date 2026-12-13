@@ -1,0 +1,15 @@
+# runtime/mheap.go
+#
+# A span remembers which bubble owns it. A bubble allocation gets its span from
+# the bubble arena; a host allocation keeps the ordinary page allocator.
+
+@@ after		isUserArenaChunk      bool          // whether or not this span represents a user arena
+	dstBubbleID uint32
+
+@@ after		s.init(base, npages)
+	s.dstBubbleID = 0
+
+@@ after	func (h *mheap) alloc(npages uintptr, spanclass spanClass) *mspan {
+	if dstBubbleMCache() != nil {
+		return h.allocBubbleSpan(npages, spanclass)
+	}

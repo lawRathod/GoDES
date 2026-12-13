@@ -66,7 +66,7 @@ func wedgeNodes(w runner.Wedge) map[string][]runner.WedgeGoroutine {
 // therefore reaches 80ms: n1 has been blocked for 50ms, n2 for 0ms.
 func TestContractWedgeLockCycle(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/synctest.hook:26",
+		"hooks/runtime/synctest.hook:29",
 		"hooks/runtime/proc.hook:14",
 		"hooks/runtime/proc.hook:47",
 	)
@@ -135,7 +135,7 @@ func TestContractWedgeLockCycle(t *testing.T) {
 // bubble.
 func TestContractWedgeChannel(t *testing.T) {
 	declareContract(t,
-		"hooks/runtime/synctest.hook:26",
+		"hooks/runtime/synctest.hook:29",
 		"hooks/runtime/proc.hook:14",
 		"hooks/runtime/proc.hook:47",
 	)
@@ -178,7 +178,7 @@ func TestContractWedgeChannel(t *testing.T) {
 // TestContractWedgeHealthy proves a healthy run has no block: the same Drive
 // path that captures a deadlock leaves no snapshot when the bubble returns.
 func TestContractWedgeHealthy(t *testing.T) {
-	declareContract(t, "hooks/runtime/synctest.hook:26")
+	declareContract(t, "hooks/runtime/synctest.hook:29")
 
 	line, err := wedgeChild(t, "TestChildWedgeHealthy", map[string]string{"OVERLAY_CHILD_WEDGE": "1"})
 	if err != nil {

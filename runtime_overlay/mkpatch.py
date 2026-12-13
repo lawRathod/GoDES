@@ -158,6 +158,7 @@ MODULES = [
     ("vfs/os.go", "os/zz_seam_vfs.go"),
     ("vfs/poll.go", "internal/poll/zz_seam_vfs.go"),
     ("vfs/syscall.go", "syscall/zz_seam_vfs.go"),
+    ("bubbleheap.go", "runtime/zz_seam_bubbleheap.go"),
 ]
 
 # Modules that exist only to inject faults. --no-faults omits them (and their

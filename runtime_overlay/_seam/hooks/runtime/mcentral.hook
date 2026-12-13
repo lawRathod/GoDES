@@ -1,0 +1,19 @@
+# runtime/mcentral.go
+#
+# A bubble gets its own central lists and its own span source. A host mcentral
+# never sees a bubble span, so a host allocation cannot consume a bubble's
+# address sequence.
+
+@@ after		spanclass spanClass
+	bubble bool
+
+@@ after	func (c *mcentral) grow() *mspan {
+	if c.bubble {
+		npages := uintptr(gc.SizeClassToNPages[c.spanclass.sizeclass()])
+		s := mheap_.allocBubbleSpan(npages, c.spanclass)
+		if s == nil {
+			return nil
+		}
+		s.initHeapBits()
+		return s
+	}

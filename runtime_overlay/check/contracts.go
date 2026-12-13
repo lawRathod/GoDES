@@ -129,7 +129,7 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractGCSuppressed"},
 	},
 	{
-		Recipe:    "hooks/runtime/mgc.hook:18",
+		Recipe:    "hooks/runtime/mgc.hook:23",
 		Behaviour: "The background sweep goroutine is not woken while the seam is active.",
 		Allowlist: "reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P",
 	},
@@ -244,7 +244,7 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractCPUClockWake", "TestContractCPUClockAcrossProcesses", "TestContractCPUClockOffNeutral", "TestContractCPUClockRecord", "TestContractCPUClockFaultClock"},
 	},
 	{
-		Recipe:    "hooks/runtime/synctest.hook:26",
+		Recipe:    "hooks/runtime/synctest.hook:29",
 		Behaviour: "When synctest decides a bubble is deadlocked, the runtime captures every live goroutine in it before the panic: node, status, wait reason, spawn and park sites, and virtual time blocked, so the runner can write a wedge block instead of only an outcome.",
 		Tests:     []string{"TestContractWedgeLockCycle", "TestContractWedgeChannel", "TestContractWedgeHealthy"},
 	},
@@ -765,6 +765,91 @@ var recipeInventory = []recipeContract{
 		Recipe:    "modulehooks/x-sys@v0.47.0/unix/syscall_linux.hook:8",
 		Behaviour: "Declares dstGettimeofday and dstTime, the funnel-routed helpers the amd64 clock wrappers call; omitting it makes them undefined.",
 		BuildOnly: true,
+	},
+	{
+		Recipe:    "hooks/runtime/malloc.hook:12",
+		Behaviour: "mallocinit reserves the seeded bubble arena after the ordinary heap is initialized and before any user allocation can shape the page allocator.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/synctest.hook:26",
+		Behaviour: "A synctest bubble gets its own mcache and mcentral epoch before its first user allocation, so it never inherits a pre-bubble partial span.",
+		Tests:     []string{"TestContractBubbleHistory", "TestContractBubbleSequence"},
+	},
+	{
+		Recipe:    "hooks/runtime/mheap.hook:6",
+		Behaviour: "An mspan records the bubble that owns it, so the sweeper can route a freed bubble span back to the bubble arena.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mheap.hook:9",
+		Behaviour: "A freshly initialized span starts with no bubble owner; only the bubble allocator tags a span after its arena carving.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mheap.hook:12",
+		Behaviour: "A bubble goroutine's GC heap allocation is carved from the fixed bubble arena instead of the host page allocator.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcentral.hook:7",
+		Behaviour: "A bubble mcentral is distinguishable from a host mcentral, so its grow path can select the bubble arena.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcentral.hook:10",
+		Behaviour: "A bubble mcentral grows spans from the bubble arena; a host mcentral keeps the ordinary heap path.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:7",
+		Behaviour: "An mcache records whether it belongs to a bubble, selecting the bubble mcentral table for every refill and release.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:10",
+		Behaviour: "getMCache returns the bubble cache to a goroutine inside a bubble and the host P cache to every other goroutine.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:15",
+		Behaviour: "Cached spans in a bubble mcache are released to the bubble central, never to the host central.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:18",
+		Behaviour: "A refill in a bubble mcache asks the bubble central table for the next span.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:21",
+		Behaviour: "A large object allocated through a bubble mcache is published on the bubble swept list, so the ordinary sweeper can see it.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mcache.hook:24",
+		Behaviour: "A bubble mcache release returns every cached span to the bubble central, not the host central.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgcsweep.hook:7",
+		Behaviour: "The ordinary span sweeper walks the bubble central lists as well as the host central lists.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgcsweep.hook:57",
+		Behaviour: "A swept small bubble span goes back to the bubble partial/full lists and is never passed to mheap.freeSpan.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgcsweep.hook:70",
+		Behaviour: "A swept large bubble span is retained by the bubble arena and is never passed to mheap.freeSpan.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgc.hook:18",
+		Behaviour: "A forced GC flushes the bubble mcache before marking, so its cached spans are swept and visible to markrootSpans.",
+		Tests:     []string{"TestContractBubbleHistory", "TestContractBubbleSequence"},
 	},
 }
 

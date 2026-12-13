@@ -211,6 +211,9 @@ func dstMutexSampleContentionProbe() bool
 //go:linkname dstNanotimeProbe runtime.dstNanotimeProbe
 func dstNanotimeProbe() int64
 
+//go:linkname dstBubbleSpanProbe runtime.dstBubbleSpanProbe
+func dstBubbleSpanProbe() (used, freed uint64)
+
 func actorIdentity() uint64 { return dstActor() }
 
 func decisionValue(actor uint64, site, ordinal uint32) uint64 {

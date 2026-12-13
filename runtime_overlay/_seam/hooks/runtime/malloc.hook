@@ -8,3 +8,6 @@
 
 @@ replace				heapRandSeed, heapRandSeedBitsRemaining = uintptr(bootstrapRand()), 64
 			heapRandSeed, heapRandSeedBitsRemaining = uintptr(dstHeapRand()), 64
+
+@@ after		mheap_.init()
+	dstBubbleArenaInit()
