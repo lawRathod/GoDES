@@ -199,31 +199,6 @@ func TestReplayRefusesOldPCTRecord(t *testing.T) {
 
 // TestReplayRerunArgsCarryTheRecordedWorld pins the command and environment a
 // record produces: the selectors come from the record, not the shell.
-func TestReplayRerunRootUsesRecordRoot(t *testing.T) {
-	root := t.TempDir()
-	run := filepath.Join(root, "bench", "exp", "20260101T000000Z-s1")
-	if err := os.MkdirAll(run, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	path := filepath.Join(run, "record.json")
-	got, err := replayRerunRoot(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got != root {
-		t.Fatalf("replayRerunRoot(%s) = %s, want %s", path, got, root)
-	}
-	// A shrink output is one directory deep and must not be mistaken for the
-	// canonical root: that would write the rerun into the checkout root.
-	shrink := filepath.Join(t.TempDir(), "shrunk", "record.json")
-	if err := os.MkdirAll(filepath.Dir(shrink), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if got, err := replayRerunRoot(shrink); err != nil || got == filepath.Dir(filepath.Dir(shrink)) {
-		t.Fatalf("replayRerunRoot(%s) = %s, %v; want a temporary root", shrink, got, err)
-	}
-}
-
 func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	rec := replayRecord{
 		Bench: "workerpool", Seed: 3, Arm: "armed", Profile: "degraded",

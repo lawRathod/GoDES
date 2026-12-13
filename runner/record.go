@@ -384,6 +384,10 @@ type Inputs struct {
 	// TestFailed says the seed's test assertions failed. Replaying such a
 	// record must fail again; a record from a passing cell must not.
 	TestFailed bool `json:"test_failed,omitempty"`
+	// Shrunk says this row is a shrink result, whose schedule may differ from
+	// the bench's declaration. Replay forces the recorded schedule only for
+	// such a row; a normal record runs its own declaration exactly once.
+	Shrunk bool `json:"shrunk,omitempty"`
 }
 
 // TraceRecord is the schedule trace's digest as the record states it.

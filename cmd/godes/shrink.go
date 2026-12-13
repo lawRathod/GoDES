@@ -352,7 +352,7 @@ func (p *processEvaluator) Eval(fs []runner.FaultInput) (shrinkEvidence, error) 
 		os.RemoveAll(dir)
 		return shrinkEvidence{}, fmt.Errorf("the candidate did not finish within %s", p.timeout)
 	}
-	end, endPath, findErr := findRerunRecord(dir, p.rec.replayRecord, "")
+	end, endPath, findErr := findRerunRecord(dir, p.rec.replayRecord)
 	if findErr != nil {
 		os.RemoveAll(dir)
 		if runErr != nil {
@@ -456,8 +456,43 @@ func writeShrinkResult(out, source string, ev shrinkEvidence) (string, error) {
 	if copied == 0 {
 		return "", fmt.Errorf("shrink: the accepted candidate %s has no record.json", srcDir)
 	}
+	if err := markShrunkRecord(filepath.Join(out, "record.json")); err != nil {
+		return "", err
+	}
 	if ev.Root != "" {
 		_ = os.RemoveAll(ev.Root)
 	}
 	return out, nil
+}
+
+// markShrunkRecord is the recorded fact replay uses to decide whether to force
+// the schedule. It touches only inputs.shrunk, so every other record field is
+// copied byte-for-byte in meaning.
+func markShrunkRecord(path string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return fmt.Errorf("shrink: read %s: %w", path, err)
+	}
+	var doc map[string]json.RawMessage
+	if err := json.Unmarshal(b, &doc); err != nil {
+		return fmt.Errorf("shrink: %s: %w", path, err)
+	}
+	var in map[string]json.RawMessage
+	if err := json.Unmarshal(doc["inputs"], &in); err != nil {
+		return fmt.Errorf("shrink: %s: inputs: %w", path, err)
+	}
+	in["shrunk"] = json.RawMessage("true")
+	doc["inputs"], err = json.Marshal(in)
+	if err != nil {
+		return fmt.Errorf("shrink: %s: inputs: %w", path, err)
+	}
+	out, err := json.MarshalIndent(doc, "", "  ")
+	if err != nil {
+		return fmt.Errorf("shrink: %s: %w", path, err)
+	}
+	out = append(out, '\n')
+	if err := os.WriteFile(path, out, 0o644); err != nil {
+		return fmt.Errorf("shrink: write %s: %w", path, err)
+	}
+	return nil
 }
