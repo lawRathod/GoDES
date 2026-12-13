@@ -21,8 +21,9 @@ type VolatileField struct {
 }
 
 // volatileRecordFields is the whole exclusion list for the record goldens. A
-// field belongs here only when its value names the machine, the moment or the
-// build that produced the run, never anything the run did.
+// field belongs here only when its value names the machine, the moment, the
+// build or a launch guard that did not reach the run, never a world selector
+// or a measurement.
 var volatileRecordFields = []VolatileField{
 	{Path: "at", Why: "wall-clock timestamp of the run's start"},
 	{Path: "wall_ms", Why: "wall-clock duration; it depends on host load"},
@@ -35,6 +36,7 @@ var volatileRecordFields = []VolatileField{
 	{Path: "dirty", Why: "worktree state; a golden is recorded from whatever tree runs it, and replay refuses a dirty row anyway"},
 	{Path: "inputs.dir", Why: "absolute host path of the command that wrote the row"},
 	{Path: "inputs.package_dir", Why: "absolute host path of the package the test process ran in"},
+	{Path: "inputs.test_timeout", Why: "go test's wall-clock guard; replay restores it, but a run that finished before it has the same behaviour for every value, so it is not a world selector"},
 	{Path: "inputs.trace", Why: "schedule-trace digest; park sites are caller PCs, so it moves with the binary's layout and is replay's evidence, not a behaviour golden"},
 }
 

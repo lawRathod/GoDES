@@ -79,6 +79,10 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprint(stdout, testUsage)
 		return nil
 	}
+	opts.args, _, err = normalizeTestTimeout(opts.args)
+	if err != nil {
+		return &exitErr{code: 2, err: err}
+	}
 	if opts.seed != "" {
 		if _, err := parsePositiveInt(opts.seed, "-seed"); err != nil {
 			return &exitErr{code: 2, err: err}
@@ -116,6 +120,16 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 	if opts.record != "" && !filepath.IsAbs(opts.record) {
 		opts.record = filepath.Join(cwd, opts.record)
 	}
+	recordKey := strings.Join([]string{
+		"test", cwd, profileOr(opts.faults, "quiet"), firstNonEmpty(opts.sched, "fifo"),
+		opts.pctSteps, testTimeoutOf(opts.args), canonicalDuration(opts.budget), mergeTags(opts.tags),
+	}, "\x00")
+	recordEnvPath, cleanupRecord, err := canonicalRecordPath(opts.record, recordKey)
+	if err != nil {
+		return &exitErr{code: 2, err: err}
+	}
+	defer cleanupRecord()
+	opts.record = recordEnvPath
 	moduleDir, err := mainModuleDir(cwd)
 	if err != nil {
 		return err
@@ -270,29 +284,30 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 		"GOTOOLCHAIN": firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
 		// -modfile cannot be used in workspace mode; the generated file is the
 		// module graph for this run.
-		"GOWORK":               "off",
-		"GODES_RUN_DIR":        cwd,
-		"GODES_RUN_GODES_ROOT": root,
-		"GODES_RUN_DIRTY":      boolToken(runner.DirtyWorktree(root)),
-		"DST_RECORD_TAGS":      tagsOrStock(tags),
+		"GOWORK":                 "off",
+		"PATH":                   canonicalPath(os.Getenv("PATH")),
+		"DSTFAULTS":              profileOr(o.faults, "quiet"),
+		"DSTSCHED":               firstNonEmpty(o.sched, "fifo"),
+		"GODES_RUN_DIR":          cwd,
+		"GODES_RUN_TEST_TIMEOUT": testTimeoutOf(o.args),
+		"GODES_RUN_GODES_ROOT":   root,
+		"GODES_RUN_DIRTY":        boolToken(runner.DirtyWorktree(root)),
+		"DST_RECORD_TAGS":        tagsOrStock(tags),
 	}
 	if overlay != "" {
 		env["DST_RECORD_OVERLAY"] = overlay
 	}
 	if o.seed != "" {
+		// Unlike a bench, a test can run several seeds in one invocation.
+		// godes.Run re-execs a seed with DSTSEED set; setting it in the parent
+		// would make the parent adopt seed 1 and never reach the others.
 		env["DSTSEED"] = o.seed
-	}
-	if o.faults != "" {
-		env["DSTFAULTS"] = o.faults
-	}
-	if o.sched != "" {
-		env["DSTSCHED"] = o.sched
 	}
 	if o.pctSteps != "" {
 		env["DSTPCTSTEPS"] = o.pctSteps
 	}
 	if o.budget != "" {
-		env["DSTBUDGET"] = o.budget
+		env["DSTBUDGET"] = canonicalDuration(o.budget)
 	}
 	if o.record != "" {
 		record := o.record

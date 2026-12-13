@@ -101,8 +101,9 @@ backwards: fix a violation rather than listing it.
   keeps its record and prints `go tool godes replay <record.json>`, which reruns that world and
   verifies the fingerprint and trace hash. A stock `go test` fails closed in `godes.Run` with the
   seam message. A seed is one process and one bubble: a fault declaration does not add a no-fault
-  control arm, because a user's test may hold package-level state (context's closed channel is one)
-  that adopts the first bubble.
+  control arm, because a user's test may hold package-level state that adopts the first bubble.
+  An already-closed channel is not such state: the overlay leaves it outside every bubble, so
+  context's closed channel is not pinned to the first arm.
 - `make check-conformance` runs `internal/conformance` twice: a plain `go test` (the `!dstseam`
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the

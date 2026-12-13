@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"testing"
 	"time"
 
 	"github.com/lawRathod/GoDES/runner"
@@ -278,5 +279,22 @@ func (s *System) writeProgress(atMs int64, st State) {
 	if err != nil {
 		return
 	}
-	_ = os.WriteFile(filepath.Join(s.runDir, "progress.json"), b, 0o644)
+	s.progressLines = append(s.progressLines, b)
+}
+
+// writeProgressLog flushes the buffered progress after the world has stopped.
+// Writing it from writeProgress would put a host file operation inside the
+// live bubble, where its wall latency is a host input to the synctest schedule.
+func (s *System) writeProgressLog(t *testing.T) {
+	if s.runDir == "" || len(s.progressLines) == 0 {
+		return
+	}
+	var buf strings.Builder
+	for _, b := range s.progressLines {
+		buf.Write(b)
+		buf.WriteByte('\n')
+	}
+	if err := os.WriteFile(filepath.Join(s.runDir, "progress.jsonl"), []byte(buf.String()), 0o644); err != nil {
+		t.Logf("progress.jsonl: %v", err)
+	}
 }

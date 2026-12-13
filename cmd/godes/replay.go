@@ -303,7 +303,13 @@ func rerunArgs(rec replayRecord, recordDir string) []string {
 	if in.Kind == "test" && rec.Tags != "" && rec.Tags != "stock" {
 		args = append(args, "-tags", rec.Tags)
 	}
-	return append(args, "--", "-timeout", rerunTestTimeout(in.BudgetMs))
+	timeout := in.TestTimeout
+	if timeout == "" {
+		// A record written before the timeout was an input keeps the old
+		// derivation, so its rows still rerun.
+		timeout = rerunTestTimeout(in.BudgetMs)
+	}
+	return append(args, "--", "-timeout", timeout)
 }
 
 // checkReplaySched refuses a scheduler input the new runtime cannot honour.
