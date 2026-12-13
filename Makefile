@@ -130,9 +130,12 @@ check-record-goldens: overlay
 check-replay-env: overlay
 	rm -rf out/check-replay-env
 	GODES_EXPERIMENT=disk $(GO) tool godes bench etcd -seed 1 -budget 10m \
-		-record out/check-replay-env -- -run '^TestDisk$$'
+		-record out/check-replay-env -- -run '^TestDisk$$' -timeout 9m
 	@rec=$$(find out/check-replay-env -name record.json -print -quit); \
 	if [ -z "$$rec" ]; then echo "check-replay-env: the cell wrote no record" >&2; exit 1; fi; \
+	if ! grep -Eq '"test_timeout": *"00000000540000ms"' "$$rec"; then \
+		echo "check-replay-env: the record did not capture the go test timeout" >&2; exit 1; \
+	fi; \
 	env -u GODES_EXPERIMENT -u TEMPORAL_PINS $(GO) tool godes replay "$$rec"
 
 # The same conformance bodies, twice: the host half is a plain `go test` (the

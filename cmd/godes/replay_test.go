@@ -203,21 +203,27 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 		Inputs: &runner.Inputs{
 			Kind: "bench", Target: "./examples/workerpool", Dir: t.TempDir(),
 			Arm: "armed", Seed: 3, Profile: "degraded", BudgetMs: 120000,
-			Sched:  runner.SchedInput{Policy: "pct", Depth: 4, Steps: 500},
-			Pins:   []string{"workers=1", "cpu.dispatch_ps=1000"},
-			Faults: []runner.FaultInput{{Site: "machine.io", Kind: "delay", Rate: 1000, Scale: 2000}},
-			Trace:  runner.TraceRecord{Events: 7, Hash: "9"},
-			TestFn: "^TestBench$",
+			Sched:       runner.SchedInput{Policy: "pct", Depth: 4, Steps: 500},
+			Pins:        []string{"workers=1", "cpu.dispatch_ps=1000"},
+			Faults:      []runner.FaultInput{{Site: "machine.io", Kind: "delay", Rate: 1000, Scale: 2000}},
+			Trace:       runner.TraceRecord{Events: 7, Hash: "9"},
+			TestFn:      "^TestBench$",
+			TestTimeout: "00000000720000ms",
 		},
 	}
 	args := strings.Join(rerunArgs(rec, "/tmp/records"), " ")
 	for _, want := range []string{
 		"tool godes bench ./examples/workerpool", "-seed 3", "-faults degraded",
 		"-sched pct:4", "-pct-steps 500", "-budget 2m0s", "-record /tmp/records", "-run ^TestBench$",
+		"-timeout 00000000720000ms",
 	} {
 		if !strings.Contains(args, want) {
 			t.Errorf("rerun args %q do not contain %q", args, want)
 		}
+	}
+	rec.Inputs.TestTimeout = ""
+	if got := strings.Join(rerunArgs(rec, "/tmp/records"), " "); !strings.Contains(got, "-timeout 4m0s") {
+		t.Errorf("a record without test_timeout did not keep the budget+2m fallback: %q", got)
 	}
 	if strings.Contains(args, " -tags ") {
 		t.Errorf("a bench rerun passed -tags, which godes bench does not accept: %q", args)

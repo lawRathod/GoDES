@@ -302,6 +302,55 @@ func runSelectorOf(extra []string) string {
 	return "^TestBench$"
 }
 
+// testTimeoutOf is the go test -timeout value a command used. Go's default is
+// 10m. The value is a replay input because the test binary receives it in its
+// argv, and argv width is part of the process layout.
+func testTimeoutOf(extra []string) string {
+	for i, a := range extra {
+		if a == "-timeout" && i+1 < len(extra) {
+			return extra[i+1]
+		}
+		if v, ok := strings.CutPrefix(a, "-timeout="); ok {
+			return v
+		}
+	}
+	return "10m0s"
+}
+
+// normalizeTestTimeout replaces the caller's -timeout with one fixed-width
+// spelling of the same duration. The test binary parses the duration, so the
+// zeros do not change its meaning, but the argv width is then the same for a
+// 2m cell and a 10m cell. The normalized value is what the record stores.
+func normalizeTestTimeout(extra []string) ([]string, string, error) {
+	out := make([]string, 0, len(extra)+2)
+	raw := "10m0s"
+	for i := 0; i < len(extra); i++ {
+		a := extra[i]
+		if a == "-timeout" {
+			if i+1 < len(extra) {
+				raw = extra[i+1]
+				i++
+			}
+			continue
+		}
+		if v, ok := strings.CutPrefix(a, "-timeout="); ok {
+			raw = v
+			continue
+		}
+		out = append(out, a)
+	}
+	d, err := time.ParseDuration(raw)
+	if err != nil {
+		return nil, "", fmt.Errorf("-timeout=%q: %w", raw, err)
+	}
+	if d < 0 {
+		return nil, "", fmt.Errorf("-timeout=%q: want a non-negative duration", raw)
+	}
+	canon := fmt.Sprintf("%014dms", d.Milliseconds())
+	out = append(out, "-timeout", canon)
+	return out, canon, nil
+}
+
 func benchRun(args []string) error {
 	if len(args) == 0 {
 		return errors.New("bench run: want a bench name or directory")
@@ -417,6 +466,11 @@ func benchRun(args []string) error {
 		}
 	}
 
+	extra, testTimeout, err := normalizeTestTimeout(extra)
+	if err != nil {
+		return &exitErr{code: 2, err: err}
+	}
+
 	if sched != "" {
 		spec, err := seam.ParseSched(sched)
 		if err != nil {
@@ -478,6 +532,13 @@ func benchRun(args []string) error {
 	if recordPath != "" && !filepath.IsAbs(recordPath) && target.path {
 		recordPath = filepath.Join(cwd, recordPath)
 	}
+	// The test process sees a fixed-width record path even when the caller's
+	// root has a different length; the link still writes to recordPath.
+	recordEnvPath, cleanupRecord, err := canonicalRecordPath(recordPath)
+	if err != nil {
+		return err
+	}
+	defer cleanupRecord()
 
 	runFrom, where := root, "./"+spec.Dir+"/"
 	switch {
@@ -511,13 +572,14 @@ func benchRun(args []string) error {
 	cmdArgs = append(cmdArgs, where, "-run", "^TestBench$", "-count=1", "-v")
 	cmdArgs = append(cmdArgs, extra...)
 
-	env := environment(root, spec, tags, overlay, seed, faults, sched, pctSteps, budget, recordPath, pins, resolvedPins, listPins, arms, strict,
+	env := environment(root, spec, tags, overlay, seed, faults, sched, pctSteps, budget, recordEnvPath, pins, resolvedPins, listPins, arms, strict,
 		runContext{
-			Target:    args[0],
-			Dir:       cwd,
-			TestFn:    runSelectorOf(extra),
-			GodesRoot: root,
-			Dirty:     boolToken(runner.DirtyWorktree(root)),
+			Target:      args[0],
+			Dir:         cwd,
+			TestFn:      runSelectorOf(extra),
+			TestTimeout: testTimeout,
+			GodesRoot:   root,
+			Dirty:       boolToken(runner.DirtyWorktree(root)),
 		})
 
 	fmt.Printf("# %s: %s%s\n", name, tagsOrNone(tags), faultsSuffix(faults))
@@ -994,28 +1056,31 @@ func parsePCTSteps(v string) (uint32, error) {
 // the go test -run selector, and the checkout whose build identity the records
 // carry.
 type runContext struct {
-	Target    string
-	Dir       string
-	TestFn    string
-	GodesRoot string
-	Dirty     string
+	Target      string
+	Dir         string
+	TestFn      string
+	TestTimeout string
+	GodesRoot   string
+	Dirty       string
 }
 
 func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched, pctSteps, budget, record string,
 	pins, pinfiles []string, listPins, arms, strict bool, rc runContext) []string {
 	env := map[string]string{
-		"GOMAXPROCS":           "1",
-		"GODEBUG":              "asyncpreemptoff=1",
-		"GOMEMLIMIT":           firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
-		"GOTOOLCHAIN":          firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
-		"GODES_RUN_TARGET":     rc.Target,
-		"GODES_RUN_DIR":        rc.Dir,
-		"GODES_RUN_TEST_FN":    rc.TestFn,
-		"GODES_RUN_GODES_ROOT": rc.GodesRoot,
-		"GODES_RUN_DIRTY":      rc.Dirty,
-	}
-	if seed != "" {
-		env["DSTSEED"] = seed
+		"GOMAXPROCS":             "1",
+		"GODEBUG":                "asyncpreemptoff=1",
+		"GOMEMLIMIT":             firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
+		"GOTOOLCHAIN":            firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
+		"GOWORK":                 "off",
+		"DSTSEED":                firstNonEmpty(seed, "1"),
+		"DSTFAULTS":              profileOr(faults, "quiet"),
+		"DSTSCHED":               firstNonEmpty(sched, "fifo"),
+		"GODES_RUN_TARGET":       rc.Target,
+		"GODES_RUN_DIR":          rc.Dir,
+		"GODES_RUN_TEST_FN":      rc.TestFn,
+		"GODES_RUN_TEST_TIMEOUT": rc.TestTimeout,
+		"GODES_RUN_GODES_ROOT":   rc.GodesRoot,
+		"GODES_RUN_DIRTY":        rc.Dirty,
 	}
 	if len(pins) > 0 {
 		env["DSTPIN"] = strings.Join(pins, ",")
@@ -1035,12 +1100,6 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 	}
 	if arms {
 		env["DSTARMS"] = "1"
-	}
-	if faults != "" {
-		env["DSTFAULTS"] = faults
-	}
-	if sched != "" {
-		env["DSTSCHED"] = sched
 	}
 	if pctSteps != "" {
 		env["DSTPCTSTEPS"] = pctSteps

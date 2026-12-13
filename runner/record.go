@@ -346,6 +346,10 @@ type Inputs struct {
 	Profile string `json:"profile"`
 	// BudgetMs is the wall-clock budget the command gave the arm.
 	BudgetMs int64 `json:"budget_ms,omitempty"`
+	// TestTimeout is the go test -timeout value the command gave the test
+	// binary. It reaches the bubble in argv, so both its value and its argv
+	// width are part of the launch layout replay must reproduce.
+	TestTimeout string `json:"test_timeout,omitempty"`
 	// Strict is the raw-syscall verdict's mode, which can change the checks.
 	Strict bool `json:"strict,omitempty"`
 	// Env is the host environment that selected or shaped the run: every name
@@ -516,12 +520,13 @@ func WindowsOf(s *faults.Schedule) []WindowInput {
 // before the bubble because a node's environment is the node's whole
 // environment: the host's GODES_RUN_* and pin names are not visible inside.
 type runEnv struct {
-	target   string
-	dir      string
-	testFn   string
-	strict   bool
-	pins     []string
-	pinNames []string
+	target      string
+	dir         string
+	testFn      string
+	testTimeout string
+	strict      bool
+	pins        []string
+	pinNames    []string
 	// env is the host environment the bench declared and the runner owns,
 	// captured before the bubble. It is the whole of what replay restores.
 	env map[string]string
@@ -532,10 +537,11 @@ type runEnv struct {
 // host setting, so a record carries everything that selected the run.
 func captureRunEnv[S any](b Bench[S]) (runEnv, error) {
 	e := runEnv{
-		target: os.Getenv("GODES_RUN_TARGET"),
-		dir:    os.Getenv("GODES_RUN_DIR"),
-		testFn: os.Getenv("GODES_RUN_TEST_FN"),
-		strict: os.Getenv("DSTSTRICT") != "",
+		target:      os.Getenv("GODES_RUN_TARGET"),
+		dir:         os.Getenv("GODES_RUN_DIR"),
+		testFn:      os.Getenv("GODES_RUN_TEST_FN"),
+		testTimeout: os.Getenv("GODES_RUN_TEST_TIMEOUT"),
+		strict:      os.Getenv("DSTSTRICT") != "",
 	}
 	if pins, err := allPins(); err == nil {
 		for _, p := range pins {
@@ -555,16 +561,17 @@ func captureRunEnv[S any](b Bench[S]) (runEnv, error) {
 // read after the arm so it names the identities the arm really declared.
 func inputsOf[S any](b Bench[S], seed int64, arm, profile string, sched *faults.Schedule, nodes []NodeRecord, env runEnv) *Inputs {
 	in := &Inputs{
-		Kind:     "bench",
-		Target:   env.target,
-		Dir:      env.dir,
-		Arm:      arm,
-		Seed:     seed,
-		Profile:  profile,
-		BudgetMs: budgetOf(b).Milliseconds(),
-		Strict:   env.strict,
-		Env:      env.env,
-		Nodes:    nodes,
+		Kind:        "bench",
+		Target:      env.target,
+		Dir:         env.dir,
+		Arm:         arm,
+		Seed:        seed,
+		Profile:     profile,
+		BudgetMs:    budgetOf(b).Milliseconds(),
+		TestTimeout: env.testTimeout,
+		Strict:      env.strict,
+		Env:         env.env,
+		Nodes:       nodes,
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		in.PackageDir = cwd
