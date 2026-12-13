@@ -39,7 +39,7 @@ deletion.
 | `faulthooks/math/rand/rand.hook:19` | When the seed-collapse fault is active, every NewSource seed collapses to one, so independent generators agree. | TestContractFaultSeedCollapse |
 | `hooks/net/dial.hook:19` | DialContext calls the registered dial hook and returns its conn and error when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetDialRoutes<br>TestContractNetDialConcurrent |
 | `hooks/net/dial.hook:23` | ListenConfig.Listen calls the registered listen hook and returns its listener when claimed; declined addresses fall through to the kernel. | TestContractNetNeutral<br>TestContractNetListenRoutes |
-| `hooks/runtime/chan.hook:20` | A channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle. | TestContractChanAdoption |
+| `hooks/runtime/chan.hook:20` | An open channel first touched from inside a bubble is adopted by that bubble before the cross-bubble guard, so send, receive and close on package-init channels are bubble-idle; a channel already closed before any bubble (context.closedchan) stays pre-bubble and usable from every bubble. | TestContractChanAdoption<br>TestContractChanClosedAdoption |
 | `hooks/runtime/malloc.hook:9` | The heap base is drawn from DSTSEED instead of the host-seeded bootstrap generator, so every allocation address is a function of the seed and address-ordered work (a pointer tiebreak, a struct map key holding a pointer) is reproducible. | TestContractHeapAddressDeterminism |
 | `hooks/runtime/lock_spinbit.hook:14` | mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run. | TestContractMutexProfileOff |
 | `hooks/runtime/lock_spinbit.hook:20` | The random anti-starvation tail wake is pinned off while the seam is active. | allowlisted: reachable; no deterministic observable effect: the tail wake only chooses which parked waiter is woken, which is a scheduler race rather than a result |
@@ -99,7 +99,7 @@ deletion.
 | `hooks/runtime/runtime2.hook:72` | Declares the node-paused wait reason, the label a frozen goroutine carries in a wedge block and in synctest's idle test. | build-only |
 | `hooks/runtime/runtime2.hook:78` | Names the node-paused wait reason "node paused" for the wedge block. | build-only |
 | `hooks/runtime/select.hook:19` | select's case choice draws from the seeded stream. | TestContractSelectSeed |
-| `hooks/runtime/select.hook:21` | A select case's channel is adopted into the current bubble before idleness is computed. | TestContractSelectAdoption |
+| `hooks/runtime/select.hook:21` | An open select case's channel is adopted into the current bubble before idleness is computed; a case already closed before any bubble stays pre-bubble. | TestContractSelectAdoption<br>TestContractSelectClosedAdoption |
 | `hooks/runtime/time.hook:13` | The timer heap's tie-break order draws from the seeded stream. | TestContractTimerOrder |
 | `hooks/runtime/time.hook:15` | Adds the arming node to the runtime timer struct, so a fire can be attributed to the node that set the timer rather than to the unlabelled timer goroutine. | build-only |
 | `hooks/runtime/time.hook:21` | Every timer arming (NewTimer, Reset, time.Sleep and a re-armed ticker) records the calling goroutine's simulated node on the timer. | TestContractSchedTimerFires<br>TestContractSchedBuckets |
@@ -185,6 +185,7 @@ deletion.
 | `TestContractCPURecord` | `hooks/runtime/proc.hook:131`<br>`hooks/runtime/proc.hook:149` |
 | `TestContractCPUZeroRatesNeutral` | `hooks/runtime/proc.hook:149` |
 | `TestContractChanAdoption` | `hooks/runtime/chan.hook:20` |
+| `TestContractChanClosedAdoption` | `hooks/runtime/chan.hook:20` |
 | `TestContractCheapRandSeed` | `hooks/runtime/rand.hook:36`<br>`hooks/runtime/rand.hook:40` |
 | `TestContractClockEscapes` | `hooks/runtime/proc.hook:45` |
 | `TestContractCryptoRandSeed` | `hooks/crypto/internal/sysrand/rand.hook:28` |
@@ -263,6 +264,7 @@ deletion.
 | `TestContractScheduledNodePause` | `faulthooks/runtime/proc.hook:19`<br>`hooks/runtime/runtime2.hook:62` |
 | `TestContractSeedEnv` | `hooks/runtime/proc.hook:18` |
 | `TestContractSelectAdoption` | `hooks/runtime/select.hook:21` |
+| `TestContractSelectClosedAdoption` | `hooks/runtime/select.hook:21` |
 | `TestContractSelectSeed` | `hooks/runtime/select.hook:19` |
 | `TestContractSwitchDelay` | `hooks/runtime/proc.hook:14`<br>`hooks/runtime/proc.hook:18` |
 | `TestContractSyscallClockGettime` | `hooks/syscall/syscall_linux.hook:12` |

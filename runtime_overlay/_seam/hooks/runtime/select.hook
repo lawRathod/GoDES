@@ -19,4 +19,4 @@
 @@ replace			j := cheaprandn(uint32(norder + 1))
 		j := dstRandn(dstSiteSelect, uint32(norder+1))
 @@ before			if cas.c.bubble != nil {
-		dstAdopt(&cas.c.bubble)
+		dstAdopt(cas.c)
