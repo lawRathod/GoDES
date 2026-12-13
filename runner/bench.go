@@ -1226,6 +1226,13 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		verdicts, regime, time.Since(wallStart), renv)
 	r.Inputs = inputsOf(b, runSeed, arm, profile, sched, r.Nodes, renv)
 	if r.Inputs != nil {
+		// inputsOf resolves the launch from the live process. The second call
+		// runs after the bubble, where os.Environ is the node's environment,
+		// so keep the vector the first call captured before the bubble.
+		if inputsTpl != nil {
+			r.Inputs.Launch = inputsTpl.Launch
+			r.Inputs.Binary = inputsTpl.Binary
+		}
 		r.Inputs.Trace, r.traceWindow = recTrace, recWindow
 		if r.Inputs.Trace.Hash == "" {
 			r.Inputs.Trace, r.traceWindow = traceSnapshot()

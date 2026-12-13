@@ -585,7 +585,7 @@ func benchRun(args []string) error {
 		runFrom, where = filepath.Join(root, spec.Dir), "./..."
 	}
 
-	cmdArgs := []string{"test"}
+	cmdArgs := []string{"test", "-trimpath", "-buildvcs=false"}
 	if tags != "" {
 		cmdArgs = append(cmdArgs, "-tags", tags)
 	}

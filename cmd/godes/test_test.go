@@ -554,6 +554,17 @@ func readEventTuples(t *testing.T, path string) map[uint64]string {
 func writeSampleModule(t *testing.T, root string) string {
 	t.Helper()
 	dir := t.TempDir()
+	writeSampleModuleAt(t, dir, root)
+	return dir
+}
+
+// writeSampleModuleAt writes the sample at dir. The two-root launch test puts
+// it under each checkout so the launch's cwd is <ROOT>/.godes-sample in both.
+func writeSampleModuleAt(t *testing.T, dir, root string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	mod := fmt.Sprintf(`module example.com/godes-sample
 
 go 1.27.3
@@ -574,7 +585,6 @@ tool github.com/lawRathod/GoDES/cmd/godes
 	if err := os.WriteFile(filepath.Join(dir, "sample_test.go"), src, 0o644); err != nil {
 		t.Fatal(err)
 	}
-	return dir
 }
 
 func fileHashes(t *testing.T, dir string, names ...string) string {
@@ -639,4 +649,89 @@ func sanitizedEnv() []string {
 		out = append(out, kv)
 	}
 	return append(out, "GOTOOLCHAIN=local", "GOWORK=off")
+}
+
+// TestGodesTestTwoRootsSameLaunchAndTrace is the launch-guard contract: the
+// same cell in two checkouts at different path lengths must record one launch
+// digest and one trace, and replay must accept the record. A path leak into
+// argv, cwd or env would change the digest; a layout-sensitive trace would
+// change the hash.
+func TestGodesTestTwoRootsSameLaunchAndTrace(t *testing.T) {
+	requireOverlay(t)
+	base, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	type sample struct {
+		root, record, launch, binary, trace string
+	}
+	var runs []sample
+	for _, name := range []string{"short", "a-much-longer-checkout-directory-name"} {
+		dst := filepath.Join(t.TempDir(), name)
+		if out, code := runCmd(t, base, "git", "clone", "--quiet", "--shared", base, dst); code != 0 {
+			t.Fatalf("clone %s: exit %d\n%s", name, code, out)
+		}
+		if out, code := runCmd(t, dst, "go", "tool", "godes", "overlay", "gen"); code != 0 {
+			t.Fatalf("%s: overlay gen exit %d\n%s", name, code, out)
+		}
+		mod := filepath.Join(dst, ".godes-sample")
+		writeSampleModuleAt(t, mod, dst)
+		recRoot := filepath.Join(dst, "records")
+		out, code := runCmdEnv(t, mod, []string{"GODES_ROOT="}, "go", "tool", "godes", "test", ".",
+			"-seed", "1", "-run", "^TestTwoNodeTCP$", "-record", recRoot)
+		if code != 0 {
+			t.Fatalf("%s: godes test exit %d\n%s", name, code, out)
+		}
+		record := findRecord(t, recRoot)
+		var r struct {
+			Inputs struct {
+				Launch struct{ Digest string } `json:"launch"`
+				Binary struct{ SHA256 string } `json:"binary"`
+				Trace  struct{ Hash string }   `json:"trace"`
+			} `json:"inputs"`
+		}
+		b, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("%s: decode %s: %v", name, record, err)
+		}
+		if len(r.Inputs.Launch.Digest) != 64 || len(r.Inputs.Binary.SHA256) != 64 || r.Inputs.Trace.Hash == "" {
+			t.Fatalf("%s: record is missing the launch guard: launch=%q binary=%q trace=%q",
+				name, r.Inputs.Launch.Digest, r.Inputs.Binary.SHA256, r.Inputs.Trace.Hash)
+		}
+		runs = append(runs, sample{dst, record, r.Inputs.Launch.Digest, r.Inputs.Binary.SHA256, r.Inputs.Trace.Hash})
+	}
+	if runs[0].launch != runs[1].launch {
+		t.Fatalf("launch digest moved with the checkout path: %s vs %s", runs[0].launch, runs[1].launch)
+	}
+	if runs[0].trace != runs[1].trace {
+		t.Fatalf("trace moved with the checkout path: %s vs %s", runs[0].trace, runs[1].trace)
+	}
+	out, code := runCmdEnv(t, runs[0].root, []string{"GODES_ROOT="}, "go", "tool", "godes", "replay", runs[0].record)
+	if code != 0 || !strings.Contains(out, "replay: PASS") {
+		t.Fatalf("replay of the first root: exit %d\n%s", code, out)
+	}
+}
+
+func findRecord(t *testing.T, root string) string {
+	t.Helper()
+	var found string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && d.Name() == "record.json" && found == "" {
+			found = path
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if found == "" {
+		t.Fatalf("no record.json under %s", root)
+	}
+	return found
 }

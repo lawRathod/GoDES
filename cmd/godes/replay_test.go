@@ -123,8 +123,11 @@ func TestFirstTraceDivergenceNamesIndexKindGoroutineSite(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	// Event 1 differs only in its parent: a park's parent is a caller PC and
+	// is not part of the trace hash, so it must not be reported as the first
+	// divergence. Event 2 differs in a hashed field.
 	wantBody := "EV 0 kind=1 actor=7 goid=11 parent=9\nEV 1 kind=2 actor=7 goid=12 parent=11\nEV 2 kind=3 actor=8 goid=13 parent=42\n"
-	gotBody := "EV 0 kind=1 actor=7 goid=11 parent=9\nEV 1 kind=2 actor=7 goid=12 parent=11\nEV 2 kind=2 actor=8 goid=14 parent=43\n"
+	gotBody := "EV 0 kind=1 actor=7 goid=11 parent=9\nEV 1 kind=2 actor=7 goid=12 parent=99\nEV 2 kind=2 actor=8 goid=14 parent=43\n"
 	if err := os.WriteFile(filepath.Join(wantDir, "trace.events"), []byte("# events=3 hash=1 stored=3\n"+wantBody), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -286,5 +289,26 @@ func TestCompareReplayInputsNamesEnvDifference(t *testing.T) {
 	}
 	if diffs := compareReplayInputs(&runner.Inputs{}, &runner.Inputs{Env: map[string]string{}}); len(diffs) != 0 {
 		t.Fatalf("an absent env block compared unequal to an empty one: %v", diffs)
+	}
+}
+
+func TestCompareReplayInputsNamesLaunchAndBinary(t *testing.T) {
+	want := &runner.Inputs{
+		Launch: runner.LaunchInput{Digest: "a"},
+		Binary: runner.BinaryInput{SHA256: "b"},
+	}
+	got := &runner.Inputs{
+		Launch: runner.LaunchInput{Digest: "c"},
+		Binary: runner.BinaryInput{SHA256: "d"},
+	}
+	diffs := compareReplayInputs(want, got)
+	joined := strings.Join(diffs, "\n")
+	if !strings.Contains(joined, "launch:") || !strings.Contains(joined, "binary:") {
+		t.Fatalf("compareReplayInputs = %v, want launch and binary", diffs)
+	}
+	// A row written before the guard existed has no expected values; it still
+	// replays and does not acquire a spurious difference.
+	if diffs := compareReplayInputs(&runner.Inputs{}, got); len(diffs) != 0 {
+		t.Fatalf("old record gained differences: %v", diffs)
 	}
 }
