@@ -54,6 +54,12 @@ func (h *mheap) nextSpanForSweep() *mspan {
 	return nil
 }
 
+@@ after	func (s *mspan) ensureSwept() {
+	if s.dstBubbleID != 0 {
+		dstBubbleEnsureSwept(s)
+		return
+	}
+
 @@ before			if !preserve {
 			// The caller may not have removed this span from whatever
 			// unswept set its on but taken ownership of the span for

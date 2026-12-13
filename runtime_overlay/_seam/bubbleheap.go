@@ -38,7 +38,7 @@ var (
 	dstBubbleLargeN   int
 	dstBubbleStarted  uint32
 	dstBubbleFreed    uint64
-	dstBubblePagesOn  uint32
+	dstBubblePagesOn uint32
 )
 
 var dstBubbleArenaHint arenaHint
@@ -80,6 +80,7 @@ func dstBubbleArenaInit() {
 // also means no pre-bubble span can be handed to a bubble allocation.
 //
 //go:linkname dstBubbleStart
+
 func dstBubbleStart(id uint64) {
 	if dstBubbleBase == 0 {
 		throw("dstBubbleStart: no bubble arena")
@@ -293,6 +294,21 @@ func dstBubbleSweepPut(s *mspan) {
 		dstBubbleCentral[spc].fullSwept(mheap_.sweepgen).push(s)
 	} else {
 		dstBubbleCentral[spc].partialSwept(mheap_.sweepgen).push(s)
+	}
+}
+
+// dstBubbleEnsureSwept lets addfinalizer/addspecial act on a bubble span even
+// when the ordinary sweep generation is between list sweeps. The span is either
+// already swept or has exactly the unswept generation; no host span is affected.
+
+
+
+func dstBubbleEnsureSwept(s *mspan) {
+	sg := mheap_.sweepgen
+	if atomic.Load(&s.sweepgen) == sg-2 {
+		atomic.Store(&s.sweepgen, sg-1)
+		sl := sweepLocked{s}
+		sl.sweep(false)
 	}
 }
 
