@@ -1,8 +1,10 @@
 package runner
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -41,5 +43,21 @@ func TestBinaryInputIsContentHash(t *testing.T) {
 	}
 	if again := binaryInput(); again.SHA256 != got.SHA256 {
 		t.Fatalf("binary hash changed within one process: %s vs %s", got.SHA256, again.SHA256)
+	}
+}
+
+type fatalCapture struct{ msg string }
+
+func (f *fatalCapture) Fatalf(format string, args ...any) {
+	f.msg = fmt.Sprintf(format, args...)
+}
+
+func TestReplayGuardNamesTagMismatch(t *testing.T) {
+	// The test binary is built without tags; the record claims a tag set.
+	h := &hostEnv{values: map[string]string{"GODES_REPLAY_TAGS": "integration,dstseam"}}
+	var f fatalCapture
+	checkReplayGuard(&f, h)
+	if !strings.Contains(f.msg, "tags") || !strings.Contains(f.msg, "integration,dstseam") {
+		t.Fatalf("tag guard message = %q, want the record tags named", f.msg)
 	}
 }

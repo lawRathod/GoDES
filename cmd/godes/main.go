@@ -103,17 +103,32 @@ type benchSpec struct {
 	QuietTags string `json:"quietTags"`
 	FaultTags string `json:"faultTags"`
 	Toolchain string `json:"toolchain"` // host
+	// Env lists the host names the bench declares in Bench.Env. godes bench
+	// starts the test process from an empty environment and passes only these
+	// and the launch names, so a shell's unrelated variables cannot reach the
+	// pre-bubble heap or the run.
+	Env []string `json:"env,omitempty"`
+}
+
+// temporalBenchEnv mirrors bench/temporal's Bench.Env. It is the allowlist for
+// the temporal registrations; go test builds for other targets still use their
+// own declaration and the launch names.
+var temporalBenchEnv = []string{
+	"TEMPORAL_ARRIVAL", "TEMPORAL_BUDGET_MS", "TEMPORAL_DRAIN_MS",
+	"TEMPORAL_DUMP_HISTORY", "TEMPORAL_DUMP_METRICS", "TEMPORAL_DUMP_OPENERS",
+	"TEMPORAL_PINS", "TEMPORAL_R5_EXPECT", "TEMPORAL_RUN_MS",
+	"TEMPORAL_SAMPLE_MS", "TEMPORAL_STORE_SETTLE_MS", "TEMPORAL_ZOMBIE_EXP",
 }
 
 var benches = []benchSpec{
 	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host"},
-	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
+	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host", Env: temporalBenchEnv},
 	// temporal-faults is the same bench, built with the fault seam even for a
 	// quiet profile. A node fault is declared by the bench (NodeFaults), not by
 	// a profile name, so a cell that schedules one cannot run through the
 	// ordinary quiet tags. The ordinary temporal entry keeps the exact tags its
 	// record golden was made with.
-	{Name: "temporal-faults", Dir: "bench/temporal", QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
+	{Name: "temporal-faults", Dir: "bench/temporal", QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault", Toolchain: "host", Env: temporalBenchEnv},
 }
 
 func main() {
@@ -528,10 +543,7 @@ func benchRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	tags := spec.QuietTags
-	if !isQuiet(faults) {
-		tags = spec.FaultTags
-	}
+	tags := tagsForProfile(spec, faults)
 	goBin := "go"
 	overlay, err := overlayFor(root, tags)
 	if err != nil {
@@ -1109,7 +1121,7 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 		"GOMEMLIMIT":             firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
 		"GOTOOLCHAIN":            firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
 		"GOWORK":                 "off",
-		"PATH":                   canonicalPath(os.Getenv("PATH")),
+		"PATH":                   runPath,
 		"DSTSEED":                firstNonEmpty(seed, "1"),
 		"DSTFAULTS":              profileOr(faults, "quiet"),
 		"DSTSCHED":               firstNonEmpty(sched, "fifo"),
@@ -1158,7 +1170,60 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 			env["DST_RECORD_OVERLAY"] = overlay
 		}
 	}
-	return mergeEnv(os.Environ(), env)
+	return mergeEnv(launchEnv(spec.Env), env)
+}
+
+// runPath is the child's PATH. It is deliberately fixed: the child is an
+// already-built test binary, and a shell's PATH length must not move the
+// pre-bubble heap or the launch digest.
+const runPath = "/usr/local/bin:/usr/bin:/bin"
+
+// launchEnv is the only inherited environment a child may see: the names that
+// shape the launch, plus the bench's declared names. Everything else in the
+// parent shell is dropped.
+func launchEnv(declared []string) []string {
+	names := []string{
+		"PATH", "GOMAXPROCS", "GODEBUG", "GOTOOLCHAIN", "GOWORK", "GOMEMLIMIT",
+		"GOFLAGS", "GOROOT", "GOPATH", "GOCACHE", "CGO_ENABLED", "GOOS", "GOARCH",
+		"HOME", "TMPDIR", "TMP", "TEMP", "GODES_EXPERIMENT", "GODES_SEED_CHILD",
+	}
+	names = append(names, declared...)
+	out := make([]string, 0, len(names))
+	seen := map[string]bool{}
+	for _, name := range names {
+		if seen[name] || name == "" || strings.HasPrefix(name, "DST") ||
+			strings.HasPrefix(name, "GODES_RUN_") || strings.HasPrefix(name, "GODES_REPLAY_") {
+			continue
+		}
+		seen[name] = true
+		if v, ok := os.LookupEnv(name); ok {
+			out = append(out, name+"="+v)
+		}
+	}
+	// DST world knobs are a runner-owned namespace; the selectors themselves
+	// are restated by the environment map below. The GODES_RUN_* and
+	// GODES_REPLAY_* names are a fixed set, not a prefix wildcard: a shell
+	// must not be able to invent a launch input.
+	for _, kv := range os.Environ() {
+		name, _, _ := strings.Cut(kv, "=")
+		switch {
+		case strings.HasPrefix(name, "DST_"):
+			out = append(out, kv)
+		case name == "DSTSEED", name == "DSTFAULTS", name == "DSTSCHED",
+			name == "DSTBUDGET", name == "DSTDOSE", name == "DSTANCHOR",
+			name == "DSTRATE", name == "DSTWINDOW", name == "DSTPIN",
+			name == "DSTPINFILE", name == "DSTPINS", name == "DSTARMS",
+			name == "DSTPCTSTEPS", name == "DSTSTRICT", name == "DSTFAULTS_RESOLVED":
+			out = append(out, kv)
+		case name == "GODES_RUN_TARGET", name == "GODES_RUN_DIR",
+			name == "GODES_RUN_TEST_FN", name == "GODES_RUN_TEST_TIMEOUT",
+			name == "GODES_RUN_GODES_ROOT", name == "GODES_RUN_DIRTY",
+			name == "GODES_REPLAY_TAGS", name == "GODES_REPLAY_BINARY",
+			name == "GODES_REPLAY_LAUNCH":
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // benchRoot finds the GoDES checkout that supplies the overlay and the registered benches.
@@ -1296,10 +1361,23 @@ func mergeEnv(base []string, extra map[string]string) []string {
 			out = append(out, k+"="+v)
 		}
 	}
+	sort.Strings(out)
 	return out
 }
 
 func withEnv(base []string, extra map[string]string) []string { return mergeEnv(base, extra) }
+
+// tagsForProfile is the one place a bench's build tags are chosen from its
+// registration and the cell's profile. A bench that needs the fault seam even
+// for a quiet cell has its own registration with dstfault in QuietTags; the
+// ordinary temporal registration deliberately keeps the tag set its showcase
+// records were made with.
+func tagsForProfile(spec benchSpec, profile string) string {
+	if isQuiet(profile) {
+		return spec.QuietTags
+	}
+	return spec.FaultTags
+}
 
 func isQuiet(profile string) bool {
 	switch profile {

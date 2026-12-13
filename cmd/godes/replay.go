@@ -178,6 +178,9 @@ func checkReplayIdentity(rec replayRecord, root string) error {
 	if rec.Tags == "" {
 		diffs = append(diffs, "tags: the record states no build tags")
 	}
+	if rec.Inputs != nil && rec.Inputs.Binary.SHA256 == runner.BinaryUnreadable {
+		diffs = append(diffs, "binary: the record could not hash its test binary; rerun it from a readable executable")
+	}
 	overlay, err := overlayFor(root, rec.Tags)
 	if err != nil {
 		diffs = append(diffs, fmt.Sprintf("overlay: %v", err))
@@ -378,7 +381,7 @@ func replayEnv(rec replayRecord) []string {
 		"DSTWINDOW", "DSTPIN", "DSTPINFILE", "DSTSTRICT", "DSTFAULTS_RESOLVED", "DST_RECORD",
 		"DST_RECORD_TAGS", "DST_RECORD_OVERLAY", "GODES_SEED_CHILD", "GODES_RUN_TARGET",
 		"GODES_RUN_DIR", "GODES_RUN_TEST_FN", "GODES_RUN_GODES_ROOT", "GODES_RUN_DIRTY",
-		"GODES_EXPERIMENT", "GODES_REPLAY_BINARY", "GODES_REPLAY_LAUNCH",
+		"GODES_EXPERIMENT", "GODES_REPLAY_TAGS", "GODES_REPLAY_BINARY", "GODES_REPLAY_LAUNCH",
 	} {
 		drop[name] = true
 	}
@@ -409,6 +412,9 @@ func replayEnv(rec replayRecord) []string {
 	)
 	if in.Strict {
 		out = append(out, "DSTSTRICT=1")
+	}
+	if rec.Tags != "" {
+		out = append(out, "GODES_REPLAY_TAGS="+rec.Tags)
 	}
 	if in.Binary.SHA256 != "" {
 		out = append(out, "GODES_REPLAY_BINARY="+in.Binary.SHA256)
@@ -496,7 +502,11 @@ func findRerunRecord(root string, rec replayRecord) (replayRecord, string, error
 // compareReplay checks what the record promises: the same inputs resolved, the
 // same fingerprint, and the same trace digest.
 func compareReplay(want replayRecord, path string, got replayRecord, gotPath string, stdout io.Writer) error {
-	if diffs := compareReplayInputs(want.Inputs, got.Inputs); len(diffs) > 0 {
+	diffs := compareReplayInputs(want.Inputs, got.Inputs)
+	if want.Tags != got.Tags {
+		diffs = append(diffs, fmt.Sprintf("tags: record %s, rerun %s", want.Tags, got.Tags))
+	}
+	if len(diffs) > 0 {
 		return &exitErr{code: 1, err: fmt.Errorf("replay: the rerun resolved different inputs than %s:\n  - %s", path, strings.Join(diffs, "\n  - "))}
 	}
 	fpOK := want.Fingerprint == got.Fingerprint

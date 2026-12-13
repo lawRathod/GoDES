@@ -440,3 +440,66 @@ func TestEnvironmentResolvesPinFile(t *testing.T) {
 		t.Fatalf("DSTPINFILE not resolved to %s in %v", path, env)
 	}
 }
+
+func TestTagsForProfileIsOneRule(t *testing.T) {
+	temporal := benchSpec{QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault"}
+	if got := tagsForProfile(temporal, "quiet"); got != temporal.QuietTags {
+		t.Fatalf("quiet tags = %q, want %q", got, temporal.QuietTags)
+	}
+	if got := tagsForProfile(temporal, "adversarial"); got != temporal.FaultTags {
+		t.Fatalf("fault tags = %q, want %q", got, temporal.FaultTags)
+	}
+	faults := benchSpec{QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault"}
+	if got := tagsForProfile(faults, "quiet"); got != faults.QuietTags {
+		t.Fatalf("faults-registration quiet tags = %q, want %q", got, faults.QuietTags)
+	}
+}
+
+func TestEnvironmentDropsAmbientShell(t *testing.T) {
+	t.Setenv("TERM", "xterm-junk")
+	t.Setenv("SSH_AUTH_SOCK", "/tmp/ssh-junk")
+	t.Setenv("LANG", "junk")
+	t.Setenv("PATH", "/a/very/long/path:/another/long/path:/usr/bin")
+	t.Setenv("TEMPORAL_PINS", "layout=multi")
+	root := t.TempDir()
+	env := environment(root, benchSpec{Name: "temporal", Env: temporalBenchEnv},
+		"integration,dstseam", "", "1", "", "", "", "", "",
+		nil, nil, false, false, false, runContext{})
+	seen := map[string]string{}
+	for i, kv := range env {
+		name, value, ok := strings.Cut(kv, "=")
+		if !ok {
+			t.Fatalf("environment entry %q has no '='", kv)
+		}
+		if i > 0 && env[i-1] > kv {
+			t.Fatalf("environment is not sorted: %q before %q", env[i-1], kv)
+		}
+		seen[name] = value
+	}
+	for _, name := range []string{"TERM", "SSH_AUTH_SOCK", "LANG"} {
+		if _, ok := seen[name]; ok {
+			t.Errorf("%s leaked from the shell", name)
+		}
+	}
+	if got := seen["PATH"]; got != runPath {
+		t.Errorf("PATH = %q, want fixed %q", got, runPath)
+	}
+	if got := seen["TEMPORAL_PINS"]; got != "layout=multi" {
+		t.Errorf("declared TEMPORAL_PINS = %q, want layout=multi", got)
+	}
+}
+
+func TestEnvironmentKeepsResolvedSchedule(t *testing.T) {
+	t.Setenv("DSTFAULTS_RESOLVED", `[{"site":"plant.toxic","kind":"delay"}]`)
+	env := environment(t.TempDir(), benchSpec{Name: "shrink"}, "dstseam,dstfault", "", "1", "", "", "", "", "",
+		nil, nil, false, false, false, runContext{})
+	found := false
+	for _, kv := range env {
+		if strings.HasPrefix(kv, "DSTFAULTS_RESOLVED=") {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("DSTFAULTS_RESOLVED was dropped from a shrink candidate's environment")
+	}
+}

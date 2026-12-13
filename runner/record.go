@@ -822,9 +822,15 @@ func recordRootDir() string {
 func identityOf() identity {
 	identityOnce.Do(func() {
 		root := recordRootDir()
+		tags := currentBuildTags()
+		if tags == "" {
+			// A stock go test build has no -tags setting; the tools still
+			// name it stock so a row is readable.
+			tags = hostGetenv("DST_RECORD_TAGS")
+		}
 		identityValue = identity{
 			toolchain: runtime.Version(),
-			tags:      hostGetenv("DST_RECORD_TAGS"),
+			tags:      tags,
 			commit:    headCommit(root),
 			dirty:     dirtyFromEnvOrGit(root),
 			overlay:   hashFile(hostGetenv("DST_RECORD_OVERLAY")),
