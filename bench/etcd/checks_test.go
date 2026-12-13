@@ -129,3 +129,30 @@ func TestEveryCheckHasAFailingControl(t *testing.T) {
 		}
 	}
 }
+
+// TestPartitionReachedNeedsDroppedMessages is the failing control for the directed
+// partition's dose. A link that reported "reached" without a dropped message is not a
+// partition; a shrink once kept a 0.1% fault for exactly that reason.
+func TestPartitionReachedNeedsDroppedMessages(t *testing.T) {
+	healthy := partitionReached(2, 81)
+	if healthy.State != runner.Pass {
+		t.Fatalf("2 reached links with 81 drops = %s (%s), want PASS", healthy.State, healthy.Detail)
+	}
+	for _, c := range []struct {
+		reached int
+		fired   uint64
+		token   string
+	}{
+		{2, 0, "no message was dropped"},
+		{1, 81, "1 of 2"},
+		{1, 0, "1 of 2"},
+	} {
+		v := partitionReached(c.reached, c.fired)
+		if v.Name != "fault_partition_reached" || v.State != runner.Fail {
+			t.Errorf("reached=%d fired=%d = %+v, want a FAIL under fault_partition_reached", c.reached, c.fired, v)
+		}
+		if !strings.Contains(v.Detail, c.token) {
+			t.Errorf("reached=%d fired=%d detail does not name its evidence: want %q in %q", c.reached, c.fired, c.token, v.Detail)
+		}
+	}
+}

@@ -184,6 +184,41 @@ check-net-faults: overlay
 			-run '^(TestDirectedPartitionOnPlainConn|TestConnectionResetOnPlainConn|TestBandwidthOnPlainConn|TestTransportFaultsDeterministic)$$' \
 			-count=1 -timeout 300s .
 
+# A dropped-fsync window on a member's mount, writes acknowledged inside it, then
+# crash.host. The single member loses every in-window ack (the check FAILs in the
+# record and the bench logs it); the leader and follower cells keep every ack
+# through the surviving quorum. Three processes per seed.
+.PHONY: check-fsync-window
+check-fsync-window: overlay
+	rm -rf out/check-fsync-window
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3,4,5,6,7,8,9,10 \
+		-run '^TestCrashFsyncWindowSingle$$' -budget 20m -record out/check-fsync-window/single
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3,4,5,6,7,8,9,10 \
+		-run '^TestCrashFsyncWindowLeader$$' -budget 20m -record out/check-fsync-window/leader
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3,4,5,6,7,8,9,10 \
+		-run '^TestCrashFsyncWindowFollower$$' -budget 20m -record out/check-fsync-window/follower
+	$(GO) tool godes record check out/check-fsync-window
+
+# The bootstrap crash probe: with the pre-sync off, crash.host before etcd's
+# first directory sync. A single member loses member/ (and with it the WAL and
+# db), refuses to restart and loses every acknowledged key; a three-member
+# cluster rejoins with the same member ID and catches up from the quorum. These
+# are finding cells: their checks FAIL by design and the determinism driver
+# compares the rows anyway. Three processes per seed.
+.PHONY: check-bootstrap-crash
+check-bootstrap-crash: overlay
+	rm -rf out/check-bootstrap-crash
+	GODES_EXPERIMENT=crash-bootstrap GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3,4,5,6,7,8,9,10 \
+		-run '^TestCrashBootstrapSingle$$' -budget 10m -record out/check-bootstrap-crash/single
+	GODES_EXPERIMENT=crash-bootstrap GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism bench/etcd -n 3 -seeds 1,2,3,4,5,6,7,8,9,10 \
+		-run '^TestCrashBootstrapCluster$$' -budget 10m -record out/check-bootstrap-crash/cluster
+	$(GO) tool godes record check out/check-bootstrap-crash
+
 # The directed partition on real three-member etcd: m0's outbound links are
 # dropped for five virtual seconds, the followers elect a new leader, and every
 # acknowledged key must survive the heal. This is a determinism cell: three

@@ -352,16 +352,30 @@ backwards: fix a violation rather than listing it.
   the window reached and fired, leadership to move, every acknowledged key to survive, and (for the
   pause) the resumed leader to step down. A crash cell's `details.vfs_digest` is the per-seed disk
   state, so the cross-process comparison covers it.
+- `make check-fsync-window` runs the dropped-fsync window proof on a single member, a three-member
+  leader and a three-member follower, seeds 1-10 in 3 processes each: a 100% `vfs.disk` drop on
+  `fsync` for 200ms, writes acknowledged inside it, then `crash.host`. The single member loses every
+  in-window acknowledgement and its `acked_keys_survived` check FAILS in the record; the quorum keeps
+  every acknowledged key for the leader and follower cells. Restarting the crashed follower
+  (`-pin restart_crashed=1`) panics raft with `tocommit(N) is out of range [lastIndex(M)]`, so the
+  committed follower cell leaves it down.
+- `make check-bootstrap-crash` runs the bootstrap crash probe with the pre-sync off (`-pin
+  bootstrap_presync=0..4` stages it), seeds 1-10 in 3 processes each: a single member loses the data
+  dir's `member/` entry and the initial WAL file's name, refuses to start and loses every acknowledged
+  key; a three-member cluster rejoins with the same member ID and catches up from the quorum. These
+  are finding cells: their checks FAIL by design and `godes bench determinism` compares the rows
+  anyway.
 - `make check-net-faults` runs the transport's directed-partition, reset and bandwidth contracts
   through plain `net.Conn` calls, plus the same cells in 3 processes per seed. It needs the overlay
   because the node labels come from the seam.
 - `make check-etcd-partition` runs the three-member etcd directed partition (the leader's outbound
   links dropped) as a determinism cell: three processes for each of seeds 1, 2 and 3. The record's
-  targeted rows say both links reached and fired; the bench's checks say whether leadership moved and
-  every acknowledged key survived; and the compared `SEAMTRACE` covers the faulted drive and etcd's
-  own `Close`. Pointer-keyed maps range by the runtime seam's virtual pointer identity, not by the
-  address, so the order in which Close releases its server chains is a function of the seed; the
-  record, checks and `Stop` run in full.
+  targeted rows say both links reached and fired; `fault_partition_reached` requires both links
+  reached AND at least one message dropped (a reached link with no dose is not a partition); the
+  bench's checks say whether leadership moved and every acknowledged key survived; and the compared
+  `SEAMTRACE` covers the faulted drive and etcd's own `Close`. Pointer-keyed maps range by the
+  runtime seam's virtual pointer identity, not by the address, so the order in which Close releases
+  its server chains is a function of the seed; the record, checks and `Stop` run in full.
 - `make check-overlay` runs the recipe contract suite; `make mutation-gate` proves every recipe is
   caught by a contract. Both need the overlay, and CI runs them on every supported toolchain.
 - A new check needs a failing control in the bench's `checks_test.go`.

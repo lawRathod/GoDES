@@ -86,10 +86,19 @@ func TestCrashSingle(t *testing.T) {
 		OneBubblePerProcess: true,
 		Determinism:         true,
 		SamplesNote:         "n/a: a crash proof reports acknowledged/kept/lost counts in details, not a time series",
+		World: func(seed int64) any {
+			w, _ := bootstrapConfig(4)
+			return w
+		},
 		Build: func(rt *testing.T, e runner.Env) (*crashSystem, error) {
+			w, err := bootstrapConfig(4)
+			if err != nil {
+				return nil, err
+			}
 			members := buildCluster(rt, clusterCfg{
 				N: 1, PortBase: 41000,
-				Dirs: func(name string) (string, error) { return e.Mount(name) },
+				PreSync: presyncFromPin(w.BootstrapPresync),
+				Dirs:    func(name string) (string, error) { return e.Mount(name) },
 			})
 			return &crashSystem{env: e, scenario: "single", members: members}, nil
 		},
@@ -245,10 +254,19 @@ func TestCrashCluster(t *testing.T) {
 		OneBubblePerProcess: true,
 		Determinism:         true,
 		SamplesNote:         "n/a: a crash proof reports acknowledged/kept/lost counts in details, not a time series",
+		World: func(seed int64) any {
+			w, _ := bootstrapConfig(4)
+			return w
+		},
 		Build: func(rt *testing.T, e runner.Env) (*crashSystem, error) {
+			w, err := bootstrapConfig(4)
+			if err != nil {
+				return nil, err
+			}
 			members := buildCluster(rt, clusterCfg{
 				N: 3, PortBase: 42000,
-				Dirs: func(name string) (string, error) { return e.Mount(name) },
+				PreSync: presyncFromPin(w.BootstrapPresync),
+				Dirs:    func(name string) (string, error) { return e.Mount(name) },
 			})
 			return &crashSystem{env: e, scenario: "cluster", members: members}, nil
 		},
