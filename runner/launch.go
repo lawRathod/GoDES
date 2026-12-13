@@ -125,7 +125,7 @@ func launchVector() string {
 			// The shell's PWD is a hint, not the child's cwd; the cwd line
 			// above is the value exec actually used.
 			continue
-		case "GODES_REPLAY_BINARY", "GODES_REPLAY_LAUNCH":
+		case "GODES_REPLAY_TAGS", "GODES_REPLAY_BINARY", "GODES_REPLAY_LAUNCH":
 			// Replay injects these after the launch being compared; they are
 			// not part of the original vector.
 			continue
