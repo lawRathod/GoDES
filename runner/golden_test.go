@@ -11,7 +11,7 @@ import (
 // cover, plus every volatile field. Keeping it as JSON (rather than a Record)
 // lets the tests change one field at a time without inventing a typed value.
 const sampleGoldenRecord = `{
-  "bench": "workerpool",
+  "bench": "kvstore",
   "seed": 1,
   "schema_version": 1,
   "exp": "quiet",
@@ -23,7 +23,7 @@ const sampleGoldenRecord = `{
   "tags": "dstseam",
   "overlay": "deadbeefdead",
   "at": "2026-12-08T17:53:14Z",
-  "run_dir": "/home/user/out/workerpool/quiet/20261208T175314Z-s1",
+  "run_dir": "/home/user/out/kvstore/quiet/20261208T175314Z-s1",
   "world": {"Workers": 1, "Jobs": 32},
   "describe": "workers=1 jobs=32",
   "details": {"offered": 32, "succeeded": 21, "failed": 11, "virtual_ms": 66},
@@ -85,7 +85,7 @@ func TestCanonicalRecordDigestIgnoresVolatile(t *testing.T) {
 		"toolchain":      {`"toolchain": "go1.27.4"`, `"toolchain": "go1.27.3"`},
 		"tags":           {`"tags": "dstseam"`, `"tags": "dstseam,dstfault"`},
 		"overlay":        {`"overlay": "deadbeefdead"`, `"overlay": "feedfacefeed"`},
-		"run_dir":        {`"run_dir": "/home/user/out/workerpool/quiet/20261208T175314Z-s1"`, `"run_dir": "/tmp/other"`},
+		"run_dir":        {`"run_dir": "/home/user/out/kvstore/quiet/20261208T175314Z-s1"`, `"run_dir": "/tmp/other"`},
 	}
 	for name, m := range mutations {
 		changed := strings.Replace(sampleGoldenRecord, m[0], m[1], 1)
@@ -175,10 +175,10 @@ func compareRecordGoldens(want, got map[string]string, regen string) []string {
 // TestRecordGoldenComparisonRejectsBothDirections is the record goldens
 // check's failing control.
 func TestRecordGoldenComparisonRejectsBothDirections(t *testing.T) {
-	want := map[string]string{"workerpool/1/quiet/quiet": "aaaa"}
-	got := map[string]string{"workerpool/1/quiet/quiet": "bbbb", "etcd/1/quiet/quiet": "cccc"}
+	want := map[string]string{"kvstore/1/quiet/quiet": "aaaa"}
+	got := map[string]string{"kvstore/1/quiet/quiet": "bbbb", "etcd/1/quiet/quiet": "cccc"}
 	msgs := strings.Join(compareRecordGoldens(want, got, "make goldens"), "\n")
-	if !strings.Contains(msgs, "workerpool/1/quiet/quiet changed") {
+	if !strings.Contains(msgs, "kvstore/1/quiet/quiet changed") {
 		t.Errorf("comparison missed the changed digest:\n%s", msgs)
 	}
 	if !strings.Contains(msgs, "etcd/1/quiet/quiet: no golden") {

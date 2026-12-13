@@ -4,30 +4,6 @@
   "regen": "make goldens",
   "cells": [
     {
-      "bench": "./examples/workerpool",
-      "seed": 1,
-      "faults": "quiet",
-      "budget": "2m"
-    },
-    {
-      "bench": "./examples/workerpool",
-      "seed": 1,
-      "faults": "adversarial",
-      "budget": "2m"
-    },
-    {
-      "bench": "./examples/workerpool",
-      "seed": 2,
-      "faults": "quiet",
-      "budget": "2m"
-    },
-    {
-      "bench": "./examples/workerpool",
-      "seed": 2,
-      "faults": "adversarial",
-      "budget": "2m"
-    },
-    {
       "bench": "etcd",
       "seed": 1,
       "faults": "quiet",
@@ -50,6 +26,18 @@
       "seed": 2,
       "faults": "partition",
       "budget": "5m"
+    },
+    {
+      "bench": "./examples/kvstore",
+      "seed": 1,
+      "faults": "quiet",
+      "budget": "2m"
+    },
+    {
+      "bench": "./examples/kvstore",
+      "seed": 2,
+      "faults": "quiet",
+      "budget": "2m"
     }
   ],
   "records": {
@@ -63,15 +51,7 @@
     "etcd/2/partition/control-again": "65710205e8015fb7",
     "etcd/2/quiet/quiet": "629db468ebae7a2e",
     "etcd/2/quiet/quiet-again": "e29acb0c42bad90b",
-    "workerpool/1/adversarial/armed": "92673473130295af",
-    "workerpool/1/adversarial/control": "32e6b182710a62e7",
-    "workerpool/1/adversarial/control-again": "29b100ec20c6076f",
-    "workerpool/1/quiet/quiet": "08173b22ba24cfe5",
-    "workerpool/1/quiet/quiet-again": "72a9e4c08ced940a",
-    "workerpool/2/adversarial/armed": "e0ae9c00d5987f33",
-    "workerpool/2/adversarial/control": "4234627001a8a685",
-    "workerpool/2/adversarial/control-again": "8ad540a8d2f793ac",
-    "workerpool/2/quiet/quiet": "30cc183d0ec4225d",
-    "workerpool/2/quiet/quiet-again": "9b3a96746a53b70d"
+    "kvstore/1/quiet/quiet": "e4f0ac27319e7299",
+    "kvstore/2/quiet/quiet": "09f3d98e8f4da18f"
   }
 }

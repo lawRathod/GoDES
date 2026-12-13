@@ -337,7 +337,7 @@ docs-build: docs-deps
 docs-api:
 	go run golang.org/x/pkgsite/cmd/pkgsite@latest -open
 
-.PHONY: bench bench-list bench-check bench-build bench-determinism sweep record-check
+.PHONY: bench bench-list bench-check bench-build bench-determinism check-kvstore sweep record-check
 bench:
 	go tool godes bench run $(BENCH) $(ARGS)
 
@@ -354,8 +354,22 @@ bench-build:
 	go tool godes bench build $(BENCH) $(ARGS)
 
 bench-determinism:
-	@[ -n "$(BENCH)" ] || { echo 'make bench-determinism: BENCH is required, e.g. make bench-determinism BENCH=./examples/workerpool'; exit 2; }
+	@[ -n "$(BENCH)" ] || { echo 'make bench-determinism: BENCH is required, e.g. make bench-determinism BENCH=./examples/kvstore'; exit 2; }
 	go tool godes bench determinism $(BENCH) $(ARGS)
+
+# The tutorial's clean and armed cells in separate processes: three runs of
+# each seed, comparing the canonical record digest, the trace and the timeline.
+# Each cell is under a minute; the armed cells are finding cells, so the driver
+# reports their check FAILs but still requires the three runs to agree.
+.PHONY: check-kvstore
+check-kvstore: overlay
+	@set -e; for cell in Clean Burst Crash Clock Queue Storm QueueStorm Race RaceClean; do \
+		echo "== TestBench$$cell"; \
+		GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+			$(GO) tool godes bench determinism kvstore -n 3 -seeds 1,2,3 \
+			-run "^TestBench$$cell$$" -budget 40s \
+			-record out/determinism/kvstore-$$cell; \
+	done
 
 sweep:
 	go tool godes sweep $(ARGS)

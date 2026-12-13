@@ -98,12 +98,18 @@ jobs:
       - name: Host and simulation conformance
         run: make check-conformance
 
-      # Whole-record digests for workerpool and etcd, on the primary toolchain.
+      # Whole-record digests for kvstore and etcd, on the primary toolchain.
       # The probe digests run in the overlay workflow on every supported toolchain.
-      - name: Record goldens (workerpool, etcd)
+      - name: Record goldens (kvstore, etcd)
         env:
           GOMAXPROCS: 1
         run: make check-record-goldens
+
+      # The tutorial's cells in three separate processes per seed. Each cell
+      # is under a minute; the armed cells are finding cells and still require
+      # their record digests to agree across processes.
+      - name: Tutorial determinism (kvstore)
+        run: make check-kvstore
 
       # The PCT theorem's hit-rate test. It runs one process per seed, so it
       # is separate from the mutation-gated contract suite.

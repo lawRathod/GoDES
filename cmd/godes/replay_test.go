@@ -21,7 +21,7 @@ func replayJSON(t *testing.T, root string) map[string]any {
 		t.Fatal(err)
 	}
 	return map[string]any{
-		"bench":       "workerpool",
+		"bench":       "kvstore",
 		"seed":        1,
 		"arm":         "quiet",
 		"profile":     "quiet",
@@ -35,7 +35,7 @@ func replayJSON(t *testing.T, root string) map[string]any {
 		"fingerprint": "b7ce3709ecb926df",
 		"inputs": map[string]any{
 			"kind":    "bench",
-			"target":  "./examples/workerpool",
+			"target":  "./examples/kvstore",
 			"dir":     root,
 			"arm":     "quiet",
 			"seed":    1,
@@ -101,7 +101,7 @@ func TestReplayRefusesChangedIdentity(t *testing.T) {
 
 func TestReplayRefusesRecordWithoutInputs(t *testing.T) {
 	path := writeReplayJSON(t, map[string]any{
-		"bench": "workerpool", "seed": 1, "arm": "quiet", "profile": "quiet",
+		"bench": "kvstore", "seed": 1, "arm": "quiet", "profile": "quiet",
 	})
 	var out, errOut bytes.Buffer
 	err := runReplay([]string{path}, &out, &errOut)
@@ -201,10 +201,10 @@ func TestReplayRefusesOldPCTRecord(t *testing.T) {
 // record produces: the selectors come from the record, not the shell.
 func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	rec := replayRecord{
-		Bench: "workerpool", Seed: 3, Arm: "armed", Profile: "degraded",
+		Bench: "kvstore", Seed: 3, Arm: "armed", Profile: "degraded",
 		Tags: "custom,dstseam,dstfault",
 		Inputs: &runner.Inputs{
-			Kind: "bench", Target: "./examples/workerpool", Dir: t.TempDir(),
+			Kind: "bench", Target: "./examples/kvstore", Dir: t.TempDir(),
 			Arm: "armed", Seed: 3, Profile: "degraded", BudgetMs: 120000,
 			Sched:       runner.SchedInput{Policy: "pct", Depth: 4, Steps: 500},
 			Pins:        []string{"workers=1", "cpu.dispatch_ps=1000"},
@@ -216,7 +216,7 @@ func TestReplayRerunArgsCarryTheRecordedWorld(t *testing.T) {
 	}
 	args := strings.Join(rerunArgs(rec, "/tmp/records"), " ")
 	for _, want := range []string{
-		"tool godes bench ./examples/workerpool", "-seed 3", "-faults degraded",
+		"tool godes bench ./examples/kvstore", "-seed 3", "-faults degraded",
 		"-sched pct:4", "-pct-steps 500", "-budget 2m0s", "-record /tmp/records", "-run ^TestBench$",
 		"-timeout 00000000720000ms",
 	} {

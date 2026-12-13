@@ -1,0 +1,24 @@
+{
+  "note": "The tour: each bug's clean control and armed cell, under fifo and pct:2, for seeds 1-3. Render with: go tool godes view out/kvstore-tour. Clean, crash-clean and clock-clean pass; each armed cell fails the check named in the example README.",
+  "record": "out/kvstore-tour",
+  "benches": ["kvstore"],
+  "profiles": ["quiet"],
+  "policies": ["fifo", "pct:2"],
+  "pct_steps": 2000000,
+  "seeds": "1-3",
+  "run": "^TestBench$",
+  "budget": "60s",
+  "shapes": [
+    {"name": "clean", "pins": []},
+    {"name": "crash-clean", "pins": ["fault=crash"]},
+    {"name": "crash-bug", "pins": ["fault=crash", "bug_dir_fsync=true"]},
+    {"name": "clock-clean", "pins": ["fault=clock"]},
+    {"name": "clock-bug", "pins": ["fault=clock", "bug_lease_clock=true"]},
+    {"name": "burst-clean", "pins": ["burst_requests=100"]},
+    {"name": "queue-bug", "pins": ["burst_requests=100", "bug_queue_zombie=true"]},
+    {"name": "storm-bug", "pins": ["burst_requests=100", "bug_retry_backoff=true"]},
+    {"name": "zombie-bug", "pins": ["burst_requests=100", "bug_queue_zombie=true", "bug_retry_backoff=true"]},
+    {"name": "race-clean", "pins": ["hedge_ms=5"]},
+    {"name": "race-bug", "pins": ["bug_race=true"]}
+  ]
+}

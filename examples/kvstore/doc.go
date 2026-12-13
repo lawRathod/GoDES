@@ -1,0 +1,110 @@
+// Package kvstore is the GoDES tour: a three-node replicated key-value store
+// over TCP, a bounded FIFO apply queue with a fixed worker pool, a
+// lease-elected leader, a write-ahead log on each node's mounted simulated
+// disk, and an open-loop client with retries and per-request deadlines. Everything is the Go
+// standard library. The system is small on purpose; the point is to show what
+// a GoDES bench declares and what each control exposes.
+//
+// # Run it
+//
+// From the checkout:
+//
+//	go tool godes bench kvstore -seed 1
+//	go tool godes bench kvstore -seed 1 -record out/kvstore/clean
+//	go tool godes test ./examples/kvstore -run '^TestGodes$'
+//
+// The first command runs the clean control. A plain `go test ./examples/kvstore`
+// runs the unit tests and the checks' failing controls; the bench and the
+// godes.Run variant are behind the dstseam tag and are built by the commands
+// above.
+//
+// # The five planted bugs
+//
+// Every bug is off by default. A pin is the whole switch; the fault or the
+// burst named beside it is the scenario that makes the pin observable. Each
+// command below fails exactly the check named in parentheses, and the same
+// cell with the pin removed passes.
+//
+// Durability: a new log file's directory entry is never synced.
+//
+//	go tool godes bench kvstore -seed 1 -pin bug_dir_fsync=true -pin fault=crash -run '^TestBench$'
+//
+// (acked_writes_survive). The same cell as the dedicated entry point:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchCrash$'
+//
+// Lease: the leader trusts a wall-clock deadline instead of its monotonic
+// lease, so a forward clock step on n2 lets it win an election while n1 is
+// still serving.
+//
+//	go tool godes bench kvstore -seed 1 -pin bug_lease_clock=true -pin fault=clock -run '^TestBench$'
+//
+// (single_leader). Dedicated entry point:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchClock$'
+//
+// Retries: no backoff. An overload burst turns retries into stale work that
+// keeps the apply queue full after the burst ends.
+//
+//	go tool godes bench kvstore -seed 1 -pin bug_retry_backoff=true -pin burst_requests=100 -run '^TestBench$'
+//
+// (goodput_recovers). Dedicated entry point:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchStorm$'
+//
+// Zombie queue: the apply workers keep requests whose client deadline has
+// passed, so a burst's stale work fills the queue and goodput collapses.
+//
+//	go tool godes bench kvstore -seed 1 -pin bug_queue_zombie=true -pin burst_requests=100 -run '^TestBench$'
+//
+// (expired_work_bounded). Dedicated entry point:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchQueue$'
+//
+// Race: an unlocked check-then-act on a request's terminal outcome. The
+// hedged workload puts two attempts for one request in flight.
+//
+//	go tool godes bench kvstore -seed 1 -pin bug_race=true -run '^TestBench$' -sched pct:2 -pct-steps 2000000
+//
+// (requests_resolved). Dedicated entry point:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchRace$'
+//
+// # The tour
+//
+// The tour spec runs each bug clean and armed, under fifo and pct:2, for seeds
+// 1 through 3. The threshold spec sweeps the burst size and, at distinct burst
+// columns, the queue's capacity, worker count and deadline. Both write records
+// under out/:
+//
+//	go tool godes sweep -spec examples/kvstore/experiments/tour.json
+//	go tool godes sweep -spec examples/kvstore/experiments/threshold.json
+//	go tool godes view out/kvstore-tour
+//	go tool godes view out/kvstore-threshold
+//
+// `godes view` on a sweep root writes atlas.html and atlas.json: one cell per
+// world, coloured by outcome, linking to the run that produced it.
+//
+// The queue lanes in the story are queue_depth, queue_wait_p99_ms and
+// expired_work; the run's Details carry the capacity and worker count.
+//
+// Shrink and replay one failing record:
+//
+//	go tool godes bench kvstore -seed 1 -run '^TestBenchClock$' -pin fault=clock -record out/kvstore/clock
+//	rec=$(find out/kvstore/clock -name record.json -print -quit)
+//	go tool godes shrink "$rec"
+//	go tool godes replay "$(dirname "$rec")/shrunk/record.json"
+//
+// The shrink keeps the check that failed and searches only the fault schedule,
+// so the accepted record is a smaller clock step that still makes two leaders
+// overlap. Replay reruns it and compares the fingerprint and trace.
+//
+// # What to read
+//
+// config.go is the world and its pins. store.go is the log, RPCs, election,
+// queue and apply pool. client.go is the open-loop load, deadlines and retry
+// policy. checks.go turns the run's evidence into the five verdicts; NA means
+// no evidence, not a pass.
+// bench_test.go is the bench declaration; godes_test.go is the same system
+// through godes.Run. checks_test.go gives every check a failing control.
+package kvstore

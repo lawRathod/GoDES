@@ -66,7 +66,7 @@ examples:
   go tool godes bench etcd -seed 1
 
   # any package directory with a TestBench works too, in this checkout or another module
-  go tool godes bench ./examples/workerpool -seed 1
+  go tool godes bench ./examples/kvstore -seed 1
 
   # Temporal: the workload and trigger are TEMPORAL_PINS, not -pin
   TEMPORAL_PINS="workload=downstream,every_ms=833,act_conc=16,stc_ms=10400,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000" \
@@ -79,7 +79,7 @@ examples:
   go tool godes bench check etcd --run
 
   # the same cell in separate processes; every record digest must agree
-  go tool godes bench determinism ./examples/workerpool -n 5
+  go tool godes bench determinism ./examples/kvstore -n 5
 
   # a declared sweep: seeds x faults x pins, resumable, one record per run
   go tool godes sweep -spec bench/etcd/experiments/metastable/t1-2mib.json
@@ -122,6 +122,10 @@ var temporalBenchEnv = []string{
 
 var benches = []benchSpec{
 	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host"},
+	// The tutorial example declares node faults for its clock and crash cells,
+	// so even a quiet profile needs the fault seam to run those cells.
+	{Name: "kvstore", Dir: "examples/kvstore", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host",
+		Env: []string{"KVSTORE_FAULT"}},
 	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host", Env: temporalBenchEnv},
 	// temporal-faults is the same bench, built with the fault seam even for a
 	// quiet profile. A node fault is declared by the bench (NodeFaults), not by

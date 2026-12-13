@@ -34,35 +34,35 @@ func repoPath(t *testing.T, rel string) string {
 	return root + "/" + rel
 }
 
-// TestBenchBuildWorkerpool exercises the module/arm build path on the
+// TestBenchBuildKvstore exercises the module/arm build path on the
 // smallest bench: both tags arms must vet cleanly.
-func TestBenchBuildWorkerpool(t *testing.T) {
+func TestBenchBuildKvstore(t *testing.T) {
 	requireOverlay(t)
 	var out bytes.Buffer
-	if err := runBenchBuild([]string{repoPath(t, "examples/workerpool")}, &out, &out); err != nil {
+	if err := runBenchBuild([]string{repoPath(t, "examples/kvstore")}, &out, &out); err != nil {
 		t.Fatalf("bench build: %v\n%s", err, out.String())
 	}
 	if !strings.Contains(out.String(), "BENCHBUILD PASS") {
 		t.Fatalf("bench build did not report PASS:\n%s", out.String())
 	}
-	if !strings.Contains(out.String(), "workerpool quiet") || !strings.Contains(out.String(), "workerpool fault") {
+	if !strings.Contains(out.String(), "kvstore quiet") || !strings.Contains(out.String(), "kvstore fault") {
 		t.Fatalf("bench build did not build both arms:\n%s", out.String())
 	}
 }
 
-// TestBenchCheckWorkerpool exercises the AST check, both vet arms and one real
+// TestBenchCheckKvstore exercises the AST check, both vet arms and one real
 // cell on the smallest bench.
-func TestBenchCheckWorkerpool(t *testing.T) {
+func TestBenchCheckKvstore(t *testing.T) {
 	requireOverlay(t)
 	var out bytes.Buffer
-	if err := runBenchCheck([]string{repoPath(t, "examples/workerpool"), "--run"}, &out, &out); err != nil {
+	if err := runBenchCheck([]string{repoPath(t, "examples/kvstore"), "--run"}, &out, &out); err != nil {
 		t.Fatalf("bench check: %v\n%s", err, out.String())
 	}
 	for _, want := range []string{
 		"runner       set: Budget Build Drive",
 		"vet quiet",
 		"vet fault",
-		"determinism  Determinism with dstseam",
+		"determinism  not claimed",
 		"ok    run",
 		"BENCHCHECK PASS",
 	} {
@@ -72,16 +72,16 @@ func TestBenchCheckWorkerpool(t *testing.T) {
 	}
 }
 
-// TestBenchDeterminismWorkerpool proves the positive direction: the same cell
+// TestBenchDeterminismKvstore proves the positive direction: the same cell
 // in two processes produces the committed canonical digests.
-func TestBenchDeterminismWorkerpool(t *testing.T) {
+func TestBenchDeterminismKvstore(t *testing.T) {
 	requireOverlay(t)
 	var out bytes.Buffer
-	if err := runBenchDeterminism([]string{repoPath(t, "examples/workerpool"), "-n", "2", "-budget", "60s", "-record", t.TempDir()},
+	if err := runBenchDeterminism([]string{repoPath(t, "examples/kvstore"), "-n", "2", "-budget", "60s", "-record", t.TempDir()},
 		&out, &out); err != nil {
 		t.Fatalf("bench determinism: %v\n%s", err, out.String())
 	}
-	for _, want := range []string{"RECORD quiet", "RECORD quiet-again", "EVENT", "determinism: bench=workerpool", "PASS"} {
+	for _, want := range []string{"RECORD quiet", "EVENT", "determinism: bench=kvstore", "PASS"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("determinism output does not contain %q:\n%s", want, out.String())
 		}
@@ -103,13 +103,13 @@ func TestBenchDeterminismRejectsNondeterminism(t *testing.T) {
 	}
 }
 
-// TestSweepWorkerpoolResumes exercises the whole sweep path: one cell, one
+// TestSweepKvstoreResumes exercises the whole sweep path: one cell, one
 // record per arm, then a second invocation that must skip the completed cell.
 // The records it leaves are then validated through the record command.
-func TestSweepWorkerpoolResumes(t *testing.T) {
+func TestSweepKvstoreResumes(t *testing.T) {
 	requireOverlay(t)
 	root := t.TempDir()
-	args := []string{"-bench", repoPath(t, "examples/workerpool"), "-seeds", "1", "-profiles", "quiet",
+	args := []string{"-bench", repoPath(t, "examples/kvstore"), "-seeds", "1", "-profiles", "quiet",
 		"-record", root, "-budget", "60s", "-cell-timeout", "2m"}
 
 	var first bytes.Buffer
@@ -157,17 +157,17 @@ func TestSweepWorkerpoolResumes(t *testing.T) {
 func TestSweepResumeRequiresFullArmSet(t *testing.T) {
 	requireOverlay(t)
 	root := t.TempDir()
-	writeSweepTestRecord(t, root, "workerpool/quiet/20260101T000000Z-s1/record.json",
-		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"control","outcome":"ran",`+
+	writeSweepTestRecord(t, root, "kvstore/quiet/20260101T000000Z-s1/record.json",
+		`{"bench":"kvstore","seed":1,"profile":"quiet","arm":"control","outcome":"ran",`+
 			`"checks":[{"name":"synthetic","state":"PASS"}],"fingerprint":"synthetic","samples":"n/a: test row"}`)
 
-	args := []string{"-bench", repoPath(t, "examples/workerpool"), "-seeds", "1", "-profiles", "quiet",
+	args := []string{"-bench", repoPath(t, "examples/kvstore"), "-seeds", "1", "-profiles", "quiet",
 		"-record", root, "-budget", "60s", "-cell-timeout", "2m"}
 	var first bytes.Buffer
 	if err := runSweep(args, &first, &first); err != nil {
 		t.Fatalf("sweep: %v\n%s", err, first.String())
 	}
-	if !strings.Contains(first.String(), "RERUN workerpool") || !strings.Contains(first.String(), "quiet,quiet-again") {
+	if !strings.Contains(first.String(), "RERUN kvstore") || !strings.Contains(first.String(), "missing or unusable arms: quiet") {
 		t.Fatalf("sweep did not report the missing arms:\n%s", first.String())
 	}
 	if !strings.Contains(first.String(), "ok=1 failed=0 skipped=0") {
@@ -180,11 +180,11 @@ func TestSweepResumeRequiresFullArmSet(t *testing.T) {
 	}
 	arms := map[string]bool{}
 	for _, row := range rows {
-		if row.Bench == "workerpool" && row.Seed == 1 && row.Profile == "quiet" {
+		if row.Bench == "kvstore" && row.Seed == 1 && row.Profile == "quiet" {
 			arms[row.Arm] = true
 		}
 	}
-	for _, want := range []string{"quiet", "quiet-again"} {
+	for _, want := range []string{"quiet"} {
 		if !arms[want] {
 			t.Errorf("after the rerun the cell has no %q arm; rows=%v", want, arms)
 		}
@@ -199,28 +199,28 @@ func TestSweepResumeRequiresFullArmSet(t *testing.T) {
 	}
 }
 
-// TestProbeArmsWorkerpool pins the listing the sweep trusts: quiet declares
+// TestProbeArmsKvstore pins the listing the sweep trusts: quiet declares
 // the determinism pair, a faulted profile declares armed/control/control-again.
-func TestProbeArmsWorkerpool(t *testing.T) {
+func TestProbeArmsKvstore(t *testing.T) {
 	requireOverlay(t)
 	root, err := benchRoot("")
 	if err != nil {
 		t.Fatal(err)
 	}
-	bench := repoPath(t, "examples/workerpool")
+	bench := repoPath(t, "examples/kvstore")
 	quiet, err := probeArms(root, bench, "quiet", "^TestBench$", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(quiet, ","); got != "quiet,quiet-again" {
-		t.Errorf("quiet arms = %s, want quiet,quiet-again", got)
+	if got := strings.Join(quiet, ","); got != "quiet" {
+		t.Errorf("quiet arms = %s, want quiet", got)
 	}
 	faulted, err := probeArms(root, bench, "adversarial", "^TestBench$", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := strings.Join(faulted, ","); got != "armed,control,control-again" {
-		t.Errorf("adversarial arms = %s, want armed,control,control-again", got)
+	if got := strings.Join(faulted, ","); got != "armed,control" {
+		t.Errorf("adversarial arms = %s, want armed,control", got)
 	}
 }
 
@@ -229,10 +229,10 @@ func TestProbeArmsWorkerpool(t *testing.T) {
 func TestCellCompleteRequiresUsableRecords(t *testing.T) {
 	root := t.TempDir()
 	quiet := writeSweepTestRecord(t, root, "a/quiet/record.json",
-		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet","outcome":"ran",`+
+		`{"bench":"kvstore","seed":1,"profile":"quiet","arm":"quiet","outcome":"ran",`+
 			`"checks":[{"name":"x","state":"PASS"}],"fingerprint":"x","samples":"n/a: test row"}`)
 	again := writeSweepTestRecord(t, root, "a/quiet-again/record.json",
-		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran"}`)
+		`{"bench":"kvstore","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran"}`)
 	rows := []sweepRow{
 		{Path: quiet, Arm: "quiet", Outcome: "ran"},
 		{Path: again, Arm: "quiet-again", Outcome: "ran"},
@@ -243,7 +243,7 @@ func TestCellCompleteRequiresUsableRecords(t *testing.T) {
 	}
 
 	writeSweepTestRecord(t, root, "a/quiet-again/record.json",
-		`{"bench":"workerpool","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran",`+
+		`{"bench":"kvstore","seed":1,"profile":"quiet","arm":"quiet-again","outcome":"ran",`+
 			`"checks":[{"name":"x","state":"PASS"}],"fingerprint":"x","samples":"n/a: test row"}`)
 	complete, used, missing = cellComplete(rows, []string{"quiet", "quiet-again"})
 	if !complete || len(used) != 2 || len(missing) != 0 {
@@ -372,7 +372,7 @@ func TestSweepPolicies(t *testing.T) {
 func TestSweepPolicyAxisRunsAndResumes(t *testing.T) {
 	requireOverlay(t)
 	root := t.TempDir()
-	args := []string{"-bench", repoPath(t, "examples/workerpool"), "-seeds", "1", "-profiles", "quiet",
+	args := []string{"-bench", repoPath(t, "examples/kvstore"), "-seeds", "1", "-profiles", "quiet",
 		"-policies", "lifo", "-record", root, "-budget", "60s", "-cell-timeout", "2m"}
 
 	var first bytes.Buffer
