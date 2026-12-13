@@ -10,6 +10,6 @@
 	s.dstBubbleID = 0
 
 @@ after	func (h *mheap) alloc(npages uintptr, spanclass spanClass) *mspan {
-	if dstBubbleMCache() != nil {
+	if dstBubbleMCache() != nil && spanclass.sizeclass() == 0 {
 		return h.allocBubbleSpan(npages, spanclass)
 	}

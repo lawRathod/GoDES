@@ -8,7 +8,7 @@
     "fifo/1234/select": "f8d70f69",
     "fifo/1234/shuffle": "5748c50c83851ddf",
     "fifo/1234/timer": "72ac695a5faa4982",
-    "fifo/1234/trace": "8d228ca50ae96b8e",
+    "fifo/1234/trace": "47347dc216b92062",
     "fifo/42/addr": "c093886036e3763a",
     "fifo/42/cryptorand": "81285834fff029c2",
     "fifo/42/mathrand": "49c899df4676e0ee",
@@ -16,7 +16,7 @@
     "fifo/42/select": "8df784b7",
     "fifo/42/shuffle": "090a876eb3372f26",
     "fifo/42/timer": "ceec9bb81c1b8581",
-    "fifo/42/trace": "1e6bff16d09f4b07",
+    "fifo/42/trace": "c97d5f1dad5bb289",
     "fifo/7/addr": "1c4b71f9d120101e",
     "fifo/7/cryptorand": "d94840c13df22b18",
     "fifo/7/mathrand": "300d56a8a1663ffe",
@@ -24,7 +24,7 @@
     "fifo/7/select": "df8130cc",
     "fifo/7/shuffle": "b921283a75d849a4",
     "fifo/7/timer": "d6bf732a0a4fbdff",
-    "fifo/7/trace": "49237f83e5aabd1d",
+    "fifo/7/trace": "ed5494e66ef595e1",
     "maphash/fallback/1234": "6feddcabb8471b59",
     "maphash/fallback/42": "7b87cc44f08932bb",
     "maphash/fallback/7": "35dfb909663b67aa",
@@ -38,7 +38,7 @@
     "seeded/1234/select": "f8d70f69",
     "seeded/1234/shuffle": "5e2fc16dedb191e8",
     "seeded/1234/timer": "29e7949937aecceb",
-    "seeded/1234/trace": "8d228ca50ae96b8e",
+    "seeded/1234/trace": "47347dc216b92062",
     "seeded/42/addr": "c093886036e3763a",
     "seeded/42/cryptorand": "81285834fff029c2",
     "seeded/42/mathrand": "49c899df4676e0ee",
@@ -46,7 +46,7 @@
     "seeded/42/select": "8df784b7",
     "seeded/42/shuffle": "51e7b4e6b6a4bd4a",
     "seeded/42/timer": "3e3fb462179378c9",
-    "seeded/42/trace": "1e6bff16d09f4b07",
+    "seeded/42/trace": "c97d5f1dad5bb289",
     "seeded/7/addr": "1c4b71f9d120101e",
     "seeded/7/cryptorand": "d94840c13df22b18",
     "seeded/7/mathrand": "300d56a8a1663ffe",
@@ -54,6 +54,6 @@
     "seeded/7/select": "df8130cc",
     "seeded/7/shuffle": "3f6f98f0c34b1a3c",
     "seeded/7/timer": "c707962c40c8dd7f",
-    "seeded/7/trace": "49237f83e5aabd1d"
+    "seeded/7/trace": "ed5494e66ef595e1"
   }
 }

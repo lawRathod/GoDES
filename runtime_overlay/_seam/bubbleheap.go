@@ -70,6 +70,7 @@ func dstBubbleArenaInit() {
 	// start, after the pre-bubble world is complete.
 	for i := range dstBubbleCentral {
 		dstBubbleCentral[i].init(spanClass(i))
+		dstBubbleCentral[i].bubble = true
 	}
 	unlock(&mheap_.lock)
 }
@@ -213,6 +214,9 @@ func (h *mheap) allocBubbleSpan(npages uintptr, spanclass spanClass) *mspan {
 		if s != nil {
 			s.dstBubbleID = uint32(dstBubbleID)
 			s.needzero = 1
+			s.specials = nil
+			s.largeType = nil
+			memclrNoHeapPointers(unsafe.Pointer(s.base()), nbytes)
 			s.limit = s.base() + nbytes
 			s.allocCount = 0
 			s.freeindex = 0
