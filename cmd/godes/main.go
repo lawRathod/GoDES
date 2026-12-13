@@ -588,6 +588,9 @@ func benchRun(args []string) error {
 		return err
 	}
 	defer cleanupRecord()
+	if os.Getenv("GODES_DEBUG_RECORD") != "" {
+		fmt.Printf("DEBUG_RECORD=%s KEY=%s\n", recordEnvPath, recordKey)
+	}
 
 	runFrom, where := root, "./"+spec.Dir+"/"
 	switch {
