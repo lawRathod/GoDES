@@ -238,12 +238,33 @@ func currentToolchain() string {
 	return runtime.Version()
 }
 
+// precreateReplaySkeleton gives the replay's temp root the same bench/exp
+// directory level the source had. The canonical symlink fixes the record path
+// bytes, but newRunDir's MkdirAll sees whether those parents already exist;
+// that pre-bubble syscall/allocation difference changes a pointer-keyed trace.
+func precreateReplaySkeleton(recordPath, root string) error {
+	runDir := filepath.Dir(recordPath)
+	if !runDirRE.MatchString(filepath.Base(runDir)) {
+		return nil
+	}
+	expDir := filepath.Dir(runDir)
+	benchDir := filepath.Dir(expDir)
+	dir := filepath.Join(root, filepath.Base(benchDir), filepath.Base(expDir))
+	return os.MkdirAll(dir, 0o755)
+}
+
+// runDirRE is runner.newRunDir's name: a UTC second stamp and the seed.
+var runDirRE = regexp.MustCompile(`^[0-9]{8}T[0-9]{6}Z-s[0-9]+$`)
+
 // replayRerun builds and runs the recorded command, then finds the record the
 // rerun wrote for the same arm.
 func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer, resolved bool) (replayRecord, string, error) {
 	in := rec.Inputs
 	dir, err := os.MkdirTemp("", "godes-replay-run-")
 	if err != nil {
+		return replayRecord{}, "", err
+	}
+	if err := precreateReplaySkeleton(path, dir); err != nil {
 		return replayRecord{}, "", err
 	}
 	args := rerunArgs(rec, dir)

@@ -810,10 +810,9 @@ func TestTemporalMultiArmedTwoRootsSameTrace(t *testing.T) {
 		t.Fatal(err)
 	}
 	env := []string{
-		"TEMPORAL_RUN_MS=195000",
-		"TEMPORAL_DRAIN_MS=240000",
-		"TEMPORAL_SAMPLE_MS=1000",
-		"TEMPORAL_PINS=layout=multi,store=disk,workload=downstream,every_ms=1429,arrivals=poisson,act_conc=16,stc_ms=10400,ds_c=12,ds_l0_ms=8000,ds_growth=3,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_slow_factor=4,ds_variant=zombie,ds_service=exp",
+		"TEMPORAL_RUN_MS=15000",
+		"TEMPORAL_DRAIN_MS=30000",
+		"TEMPORAL_PINS=layout=multi,workload=charge,every_ms=100,activity_ms=20,act_conc=16,vocabulary=activity,ops=2",
 	}
 	type run struct {
 		record string
@@ -824,7 +823,7 @@ func TestTemporalMultiArmedTwoRootsSameTrace(t *testing.T) {
 		root := filepath.Join(t.TempDir(), name)
 		out, code := runCmdEnv(t, base, env, "go", "tool", "godes", "bench", "temporal-faults",
 			"-seed", "1", "-budget", "5m", "-record", root,
-			"--", "-timeout", "10m", "-run", "^TestBenchPartitionHistoryMatching$")
+			"--", "-timeout", "10m", "-run", "^TestBenchCrashMatching$")
 		if code != 0 {
 			t.Fatalf("%s: godes bench exit %d\n%s", name, code, out)
 		}

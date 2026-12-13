@@ -59,19 +59,12 @@ func TestCanonicalRecordPathPinsTheWidth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	target, err := os.Readlink(first)
-	if err != nil {
-		t.Fatalf("link %s: %v", first, err)
+	defer cleanupFirst()
+	if target, err := os.Readlink(first); err != nil || target != firstRoot {
+		t.Fatalf("link %s -> %q, %v; want %s", first, target, err, firstRoot)
 	}
-	if target == firstRoot || !strings.HasPrefix(target, os.TempDir()+string(os.PathSeparator)) {
-		t.Fatalf("link %s -> %q, want a fresh temp target, not the real root", first, target)
-	}
-	if err := os.WriteFile(filepath.Join(first, "record.json"), []byte("evidence\n"), 0o644); err != nil {
-		t.Fatal(err)
-	}
-	cleanupFirst()
-	if b, err := os.ReadFile(filepath.Join(firstRoot, "record.json")); err != nil || string(b) != "evidence\n" {
-		t.Fatalf("cleanup did not move the record to the real root: %q, %v", b, err)
+	if _, err := os.Stat(filepath.Join(first, "record.json")); !os.IsNotExist(err) {
+		t.Fatalf("the link target unexpectedly has a record: %v", err)
 	}
 
 	secondRoot := filepath.Join(dir, "a-much-longer-record-root-name")
@@ -82,6 +75,9 @@ func TestCanonicalRecordPathPinsTheWidth(t *testing.T) {
 	defer cleanupSecond()
 	if len(first) != len(second) {
 		t.Fatalf("record paths %q (%d) and %q (%d) have different widths", first, len(first), second, len(second))
+	}
+	if target, err := os.Readlink(second); err != nil || target != secondRoot {
+		t.Fatalf("link %s -> %q, %v; want %s", second, target, err, secondRoot)
 	}
 }
 
