@@ -157,13 +157,22 @@ go tool godes bench kvstore -seed 1 \
 The check is `requests_resolved`; `TestBenchRace` is the dedicated entry point
 and `TestBenchRaceClean` is the same workload with the lock.
 
-**Caveat, stated plainly:** I could not make this a PCT-only demonstration.
-After the long-run and queue retuning, the race is not reliably caught by
-`pct:2`; FIFO can also interleave the two finishers on some seeds, and forcing
-the handoff with a channel/go actor still left both schedulers passing. The
-bench does not claim PCT is the only finder, and the race is not presented as a
-proven showcase cell. This is the one requested demonstrator that did not work;
-no check or label was weakened to hide it.
+**This is a seed-exploration demo, not a PCT demo.** The `race-seeds` spec runs
+FIFO over seeds 1–10 with the race pin on and off. Seed 5 is the one that
+doubles an outcome; every other race seed and every control passes:
+
+```sh
+go tool godes sweep -spec examples/kvstore/experiments/race-seeds.json
+go tool godes view out/kvstore-race-seeds
+rec=$(find out/kvstore-race-seeds -path '*-s5/record.json' -print -quit)
+go tool godes replay "$rec"
+```
+
+`pct:2` with `-pct-steps 2000000` did not find it in 100 seeds. The PCT record
+for one race run used depth 2 and a 2,000,000-step budget; its one change point
+was 937,922 while the run executed only 89,136 scheduling decisions, so the
+change point fell beyond the run. That is a tuning note about the guarantee,
+not a PCT-only claim. The check retains its unit failing control.
 
 ## Checks
 
@@ -216,6 +225,9 @@ not break that monotonic retry axis:
 go tool godes sweep -spec examples/kvstore/experiments/queue-threshold.json
 go tool godes view out/kvstore-queue-threshold
 ```
+
+The race seed sweep is a third atlas: FIFO, seeds 1–10, race pin on and off.
+Seed 5 is the failing race cell; replay its record with the command above.
 
 ## Shrink and replay
 

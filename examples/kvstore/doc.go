@@ -62,16 +62,19 @@
 //
 //	go tool godes bench kvstore -seed 1 -run '^TestBenchQueue$'
 //
-// Race: an unlocked check-then-act on a request's terminal outcome. The
-// hedged workload puts two attempts for one request in flight. This is a
-// negative result: it could not be made PCT-only, and the bench does not claim
-// that it is. The check's failing control lives in checks_test.go.
+// Race: an unlocked check-then-act on a request's terminal outcome. This is a
+// seed-exploration demo, not a PCT demo. FIFO over seeds 1-10 finds seed 5;
+// pct:2 with 2,000,000 steps did not find it in 100 seeds. The check retains
+// its unit failing control.
 //
-//	go tool godes bench kvstore -seed 1 -pin bug_race=true -pin hedge_ms=5 -run '^TestBench$'
+//	go tool godes sweep -spec examples/kvstore/experiments/race-seeds.json
+//	go tool godes view out/kvstore-race-seeds
+//	rec=$(find out/kvstore-race-seeds -path '*-s5/record.json' -print -quit)
+//	go tool godes replay "$rec"
 //
-// (requests_resolved). Dedicated entry point:
+// (requests_resolved). Dedicated bench entry point:
 //
-//	go tool godes bench kvstore -seed 1 -run '^TestBenchRace$'
+//	go tool godes bench kvstore -seed 1 -pin bug_race=true -run '^TestBench$'
 //
 // # The tour
 //
