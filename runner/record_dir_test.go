@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -40,6 +41,43 @@ func TestRecordOneRunPerDirectory(t *testing.T) {
 		if r.RunDir != "" {
 			t.Errorf("run_dir = %q, want it absent from the row: the sink's path is not evidence", r.RunDir)
 		}
+	}
+}
+
+func TestNewRunDirMakesTheSameCalls(t *testing.T) {
+	root := t.TempDir()
+	old := mkdirRecordDir
+	defer func() { mkdirRecordDir = old }()
+	var calls []string
+	seen := map[string]bool{}
+	mkdirRecordDir = func(path string, mode uint32) error {
+		calls = append(calls, path)
+		if seen[path] {
+			return syscall.EEXIST
+		}
+		seen[path] = true
+		return nil
+	}
+	at := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	if _, err := newRunDir(root, "bench", "exp", 1, at); err != nil {
+		t.Fatal(err)
+	}
+	first := append([]string(nil), calls...)
+	calls = nil
+	if _, err := newRunDir(root, "bench", "exp", 2, at.Add(time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	second := append([]string(nil), calls...)
+	if len(first) != 3 || len(second) != 3 {
+		t.Fatalf("mkdir calls per run = %d and %d, want bench, exp, run each time", len(first), len(second))
+	}
+	for i := 0; i < 2; i++ {
+		if first[i] != second[i] {
+			t.Fatalf("parent mkdir %d changed with existence: %q vs %q", i, first[i], second[i])
+		}
+	}
+	if first[2] == second[2] {
+		t.Fatalf("run directory did not get a fresh name: %q", first[2])
 	}
 }
 

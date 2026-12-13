@@ -834,6 +834,60 @@ func findRecord(t *testing.T, root string) string {
 	return found
 }
 
+// TestSweepReusedRootReplays is the reused-root contract: a sweep writes
+// several runs into one <bench>/<exp>, and every record must replay on its
+// first attempt even after the earlier runs created that directory.
+func TestSweepReusedRootReplays(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	recordRoot := t.TempDir()
+	spec := map[string]any{
+		"note":         "root-reuse regression",
+		"record":       recordRoot,
+		"benches":      []string{filepath.Join(root, "examples/workerpool")},
+		"profiles":     []string{"quiet"},
+		"seeds":        "1-3",
+		"run":          "^TestBench$",
+		"budget":       "2m",
+		"cell_timeout": "5m",
+	}
+	specPath := filepath.Join(t.TempDir(), "sweep.json")
+	b, err := json.Marshal(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(specPath, b, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	out, code := runCmd(t, root, "go", "tool", "godes", "sweep", "-spec", specPath)
+	if code != 0 {
+		t.Fatalf("sweep exit %d\n%s", code, out)
+	}
+	records := 0
+	if err := filepath.WalkDir(recordRoot, func(path string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		if d.IsDir() || d.Name() != "record.json" {
+			return nil
+		}
+		records++
+		replay, code := runCmd(t, root, "go", "tool", "godes", "replay", path)
+		if code != 0 || !strings.Contains(replay, "replay: PASS") {
+			t.Fatalf("%s: replay did not pass in one attempt: exit %d\n%s", path, code, replay)
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if records == 0 {
+		t.Fatal("sweep wrote no records")
+	}
+}
+
 // TestDstfaultUnarmedTraceContract is the tag-set contract: the same no-fault
 // cell built with dstseam and with dstseam,dstfault must have one trace. The
 // control adds one goroutine and must move the trace, so the equality check
