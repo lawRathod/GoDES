@@ -961,9 +961,8 @@ def apply_recipe_set(
 
 
 def gofmt_text(text: str, label: str) -> str:
-    """gofmt a patched third-party file, so the copy's generated source is
-    gofmt-clean like the official module. GOROOT recipes are not formatted:
-    their tracked patches are the exact hook output."""
+    """gofmt a patched generated file. Every tracked patch is gofmt-clean, so a
+    hook's inserted alignment or blank line cannot make check-format fail."""
     proc = subprocess.run(["gofmt"], input=text, capture_output=True, text=True)
     if proc.returncode != 0:
         die(f"gofmt {label}: {proc.stderr.strip()}")
@@ -1097,7 +1096,8 @@ def main() -> int:
     replace = {}
     goroot_files, goroot_diffs, goroot_counts = apply_recipe_set(
         edits_by_rel, goroot / "src", version, omit, "src",
-        lambda rel: banner.format(rel=rel, version=version))
+        lambda rel: banner.format(rel=rel, version=version),
+        gofmt_text)
     # The GOROOT patch also records the generated modules and guards below.
     # Module recipes have their own patch: they replace files in the tracked
     # copy, not in GOROOT.

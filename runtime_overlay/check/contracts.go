@@ -782,12 +782,12 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractBubbleHistory"},
 	},
 	{
-		Recipe:    "hooks/runtime/mheap.hook:9",
+		Recipe:    "hooks/runtime/mheap.hook:209",
 		Behaviour: "A freshly initialized span starts with no bubble owner; only the bubble allocator tags a span after its arena carving.",
 		Tests:     []string{"TestContractBubbleHistory"},
 	},
 	{
-		Recipe:    "hooks/runtime/mheap.hook:12",
+		Recipe:    "hooks/runtime/mheap.hook:212",
 		Behaviour: "A bubble goroutine's GC heap allocation is carved from the fixed bubble arena instead of the host page allocator.",
 		Tests:     []string{"TestContractBubbleHistory"},
 	},
@@ -842,7 +842,12 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractBubbleHistory"},
 	},
 	{
-		Recipe:    "hooks/runtime/mgcsweep.hook:70",
+		Recipe:    "hooks/runtime/mgcsweep.hook:63",
+		Behaviour: "addfinalizer and addspecial can sweep a bubble span whose generation is between list sweeps without spinning in ensureSwept.",
+		Tests:     []string{"TestContractBubbleHistory"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgcsweep.hook:76",
 		Behaviour: "A swept large bubble span is retained by the bubble arena and is never passed to mheap.freeSpan.",
 		Tests:     []string{"TestContractBubbleHistory"},
 	},

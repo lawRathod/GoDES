@@ -133,13 +133,13 @@ func TestContractBubbleSequence(t *testing.T) {
 // also covers large objects, forced GCs, and repeated GC under a small GOGC.
 func TestContractBubbleHistory(t *testing.T) {
 	declareContract(t, "hooks/runtime/synctest.hook:26", "hooks/runtime/malloc.hook:12", "hooks/runtime/mheap.hook:6",
-		"hooks/runtime/mheap.hook:9", "hooks/runtime/mheap.hook:12",
+		"hooks/runtime/mheap.hook:209", "hooks/runtime/mheap.hook:212",
 		"hooks/runtime/mcentral.hook:7", "hooks/runtime/mcentral.hook:10",
 		"hooks/runtime/mcache.hook:7", "hooks/runtime/mcache.hook:10",
 		"hooks/runtime/mcache.hook:15", "hooks/runtime/mcache.hook:18",
 		"hooks/runtime/mcache.hook:21", "hooks/runtime/mcache.hook:24",
 		"hooks/runtime/mgcsweep.hook:7", "hooks/runtime/mgcsweep.hook:57",
-		"hooks/runtime/mgcsweep.hook:70", "hooks/runtime/mgc.hook:18")
+		"hooks/runtime/mgcsweep.hook:63", "hooks/runtime/mgcsweep.hook:76", "hooks/runtime/mgc.hook:18")
 
 	child := func(history string, env map[string]string) string {
 		t.Helper()

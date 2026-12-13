@@ -172,8 +172,8 @@ deletion.
 | `hooks/runtime/malloc.hook:12` | mallocinit reserves the seeded bubble arena after the ordinary heap is initialized and before any user allocation can shape the page allocator. | TestContractBubbleHistory |
 | `hooks/runtime/synctest.hook:26` | A synctest bubble gets its own mcache and mcentral epoch before its first user allocation, so it never inherits a pre-bubble partial span. | TestContractBubbleHistory<br>TestContractBubbleSequence |
 | `hooks/runtime/mheap.hook:6` | An mspan records the bubble that owns it, so the sweeper can route a freed bubble span back to the bubble arena. | TestContractBubbleHistory |
-| `hooks/runtime/mheap.hook:9` | A freshly initialized span starts with no bubble owner; only the bubble allocator tags a span after its arena carving. | TestContractBubbleHistory |
-| `hooks/runtime/mheap.hook:12` | A bubble goroutine's GC heap allocation is carved from the fixed bubble arena instead of the host page allocator. | TestContractBubbleHistory |
+| `hooks/runtime/mheap.hook:209` | A freshly initialized span starts with no bubble owner; only the bubble allocator tags a span after its arena carving. | TestContractBubbleHistory |
+| `hooks/runtime/mheap.hook:212` | A bubble goroutine's GC heap allocation is carved from the fixed bubble arena instead of the host page allocator. | TestContractBubbleHistory |
 | `hooks/runtime/mcentral.hook:7` | A bubble mcentral is distinguishable from a host mcentral, so its grow path can select the bubble arena. | TestContractBubbleHistory |
 | `hooks/runtime/mcentral.hook:10` | A bubble mcentral grows spans from the bubble arena; a host mcentral keeps the ordinary heap path. | TestContractBubbleHistory |
 | `hooks/runtime/mcache.hook:7` | An mcache records whether it belongs to a bubble, selecting the bubble mcentral table for every refill and release. | TestContractBubbleHistory |
@@ -184,14 +184,15 @@ deletion.
 | `hooks/runtime/mcache.hook:24` | A bubble mcache release returns every cached span to the bubble central, not the host central. | TestContractBubbleHistory |
 | `hooks/runtime/mgcsweep.hook:7` | The ordinary span sweeper walks the bubble central lists as well as the host central lists. | TestContractBubbleHistory |
 | `hooks/runtime/mgcsweep.hook:57` | A swept small bubble span goes back to the bubble partial/full lists and is never passed to mheap.freeSpan. | TestContractBubbleHistory |
-| `hooks/runtime/mgcsweep.hook:70` | A swept large bubble span is retained by the bubble arena and is never passed to mheap.freeSpan. | TestContractBubbleHistory |
+| `hooks/runtime/mgcsweep.hook:63` | addfinalizer and addspecial can sweep a bubble span whose generation is between list sweeps without spinning in ensureSwept. | TestContractBubbleHistory |
+| `hooks/runtime/mgcsweep.hook:76` | A swept large bubble span is retained by the bubble arena and is never passed to mheap.freeSpan. | TestContractBubbleHistory |
 | `hooks/runtime/mgc.hook:18` | A forced GC flushes the bubble mcache before marking, so its cached spans are swept and visible to markrootSpans. | TestContractBubbleHistory<br>TestContractBubbleSequence |
 
 ## Contracts
 
 | Contract | Recipes |
 | --- | --- |
-| `TestContractBubbleHistory` | `hooks/runtime/malloc.hook:12`<br>`hooks/runtime/mcache.hook:10`<br>`hooks/runtime/mcache.hook:15`<br>`hooks/runtime/mcache.hook:18`<br>`hooks/runtime/mcache.hook:21`<br>`hooks/runtime/mcache.hook:24`<br>`hooks/runtime/mcache.hook:7`<br>`hooks/runtime/mcentral.hook:10`<br>`hooks/runtime/mcentral.hook:7`<br>`hooks/runtime/mgc.hook:18`<br>`hooks/runtime/mgcsweep.hook:57`<br>`hooks/runtime/mgcsweep.hook:7`<br>`hooks/runtime/mgcsweep.hook:70`<br>`hooks/runtime/mheap.hook:12`<br>`hooks/runtime/mheap.hook:6`<br>`hooks/runtime/mheap.hook:9`<br>`hooks/runtime/synctest.hook:26` |
+| `TestContractBubbleHistory` | `hooks/runtime/malloc.hook:12`<br>`hooks/runtime/mcache.hook:10`<br>`hooks/runtime/mcache.hook:15`<br>`hooks/runtime/mcache.hook:18`<br>`hooks/runtime/mcache.hook:21`<br>`hooks/runtime/mcache.hook:24`<br>`hooks/runtime/mcache.hook:7`<br>`hooks/runtime/mcentral.hook:10`<br>`hooks/runtime/mcentral.hook:7`<br>`hooks/runtime/mgc.hook:18`<br>`hooks/runtime/mgcsweep.hook:57`<br>`hooks/runtime/mgcsweep.hook:63`<br>`hooks/runtime/mgcsweep.hook:7`<br>`hooks/runtime/mgcsweep.hook:76`<br>`hooks/runtime/mheap.hook:209`<br>`hooks/runtime/mheap.hook:212`<br>`hooks/runtime/mheap.hook:6`<br>`hooks/runtime/synctest.hook:26` |
 | `TestContractBubbleSequence` | `hooks/runtime/mgc.hook:18`<br>`hooks/runtime/synctest.hook:26` |
 | `TestContractBubbleTime` | `hooks/runtime/time_nofake.hook:14` |
 | `TestContractCPUClockAcrossProcesses` | `hooks/runtime/synctest.hook:23` |

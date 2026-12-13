@@ -864,13 +864,12 @@
  	mcache0 = allocmcache()
  	lockInit(&gcBitsArenas.lock, lockRankGcBitsArenas)
  	lockInit(&profInsertLock, lockRankProfInsert)
-@@ -575,7 +579,8 @@
+@@ -575,7 +579,7 @@
  		if randomizeHeapBase {
  			// Generate a random value, and take the bottom heapAddrBits-logHeapArenaBytes
  			// bits, using them as the top bits for randHeapBase.
 -			heapRandSeed, heapRandSeedBitsRemaining = uintptr(bootstrapRand()), 64
 +			heapRandSeed, heapRandSeedBitsRemaining = uintptr(dstHeapRand()), 64
-+
  
  			topBits := (randHeapAddrBits - logHeapArenaBytes)
  			randHeapBase = nextHeapRandBits(topBits) << (randHeapAddrBits - topBits)
@@ -886,16 +885,17 @@
  package runtime
  
  import (
-@@ -19,6 +22,8 @@
+@@ -18,7 +21,8 @@
+ // mcaches are allocated from non-GC'd memory, so any heap pointers
  // must be specially handled.
  type mcache struct {
- 	_ sys.NotInHeap
+-	_ sys.NotInHeap
++	_      sys.NotInHeap
 +	bubble bool
-+
  
  	// The following members are accessed on every malloc,
  	// so they are grouped here for better caching.
-@@ -137,6 +142,10 @@
+@@ -137,6 +141,10 @@
  // Returns nil if we're not bootstrapping or we don't have a P. The caller's
  // P must not change, so we must be in a non-preemptible state.
  func getMCache(mp *m) *mcache {
@@ -906,17 +906,16 @@
  	// Grab the mcache, since that's where stats live.
  	pp := mp.p.ptr()
  	var c *mcache
-@@ -179,7 +188,8 @@
+@@ -179,7 +187,7 @@
  		if s.sweepgen != mheap_.sweepgen+3 {
  			throw("bad sweepgen in refill")
  		}
 -		mheap_.central[spc].mcentral.uncacheSpan(s)
 +		dstBubbleCentralFor(c, spc).uncacheSpan(s)
-+
  
  		// Count up how many slots were used and record it.
  		stats := memstats.heapStats.acquire()
-@@ -202,7 +212,8 @@
+@@ -202,7 +210,8 @@
  	}
  
  	// Get a new cached span from the central lists.
@@ -926,17 +925,16 @@
  	if s == nil {
  		throw("out of memory")
  	}
-@@ -273,7 +284,8 @@
+@@ -273,7 +282,7 @@
  
  	// Put the large span in the mcentral swept list so that it's
  	// visible to the background sweeper.
 -	mheap_.central[spc].mcentral.fullSwept(mheap_.sweepgen).push(s)
 +	dstBubbleCentralFor(c, spc).fullSwept(mheap_.sweepgen).push(s)
-+
  
  	// Adjust s.limit down to the object-containing part of the span.
  	//
-@@ -319,7 +331,7 @@
+@@ -319,7 +328,7 @@
  			}
  
  			// Release the span to the mcentral.
@@ -957,16 +955,15 @@
  package runtime
  
  import (
-@@ -22,6 +25,8 @@
+@@ -22,6 +25,7 @@
  type mcentral struct {
  	_         sys.NotInHeap
  	spanclass spanClass
-+	bubble bool
-+
++	bubble    bool
  
  	// partial and full contain two mspan sets: one of swept in-use
  	// spans, and one of unswept in-use spans. These two trade
-@@ -249,6 +254,15 @@
+@@ -249,6 +253,15 @@
  
  // grow allocates a new empty span from the heap and initializes it for c's size class.
  func (c *mcentral) grow() *mspan {
@@ -1004,18 +1001,17 @@
  	// Since this is called from malloc and malloc is called in
  	// the guts of a number of libraries that might be holding
  	// locks, don't attempt to start GC in non-preemptible or
-@@ -855,6 +861,10 @@
+@@ -855,6 +861,9 @@
  	// clearpools before we start the GC. If we wait the memory will not be
  	// reclaimed until the next GC cycle.
  	clearpools()
 +	if dstBubbleCache != nil {
 +		dstBubbleCache.releaseAll()
 +	}
-+
  
  	work.cycles.Add(1)
  
-@@ -2108,7 +2118,7 @@
+@@ -2108,7 +2117,7 @@
  
  	// Background sweep.
  	lock(&sweep.lock)
@@ -1087,25 +1083,17 @@
  package runtime
  
  import (
-@@ -104,6 +107,9 @@
+@@ -103,6 +106,9 @@
+ 			s = c.fullUnswept(sg).pop()
  		} else {
  			s = c.partialUnswept(sg).pop()
- 		}
++		}
 +		if s == nil {
 +			s = dstBubbleNextSpan(spc, full)
-+		}
+ 		}
  		if s != nil {
  			// Write down that we found something so future sweepers
- 			// can start from here.
-@@ -115,6 +121,7 @@
- 	sweep.centralIndex.update(sweepClassDone)
- 	return nil
- }
-+
- 
- const sweepDrainedMask = 1 << 31
- 
-@@ -463,6 +470,11 @@
+@@ -463,6 +469,11 @@
  //
  //go:nowritebarrier
  func (s *mspan) ensureSwept() {
@@ -1117,15 +1105,15 @@
  	// Caller must disable preemption.
  	// Otherwise when this function returns the span can become unswept again
  	// (if GC is triggered on another goroutine).
-@@ -777,6 +789,18 @@
+@@ -777,6 +788,18 @@
  			// Count the frees in the inconsistent, internal stats.
  			gcController.totalFree.Add(int64(nfreed) * int64(s.elemsize))
  		}
-+			// The caller may not have removed this span from whatever
-+			// unswept set its on but taken ownership of the span for
-+			// sweeping by updating sweepgen. If this span still is in
-+			// an unswept set, then the mcentral will pop it off the
-+			// set, check its sweepgen, and ignore it.
++		// The caller may not have removed this span from whatever
++		// unswept set its on but taken ownership of the span for
++		// sweeping by updating sweepgen. If this span still is in
++		// an unswept set, then the mcentral will pop it off the
++		// set, check its sweepgen, and ignore it.
 +		if s.dstBubbleID != 0 {
 +			if !preserve {
 +				dstBubbleSweepPut(s)
@@ -1136,7 +1124,7 @@
  		if !preserve {
  			// The caller may not have removed this span from whatever
  			// unswept set its on but taken ownership of the span for
-@@ -796,6 +820,10 @@
+@@ -796,6 +819,10 @@
  			}
  		}
  	} else if !preserve {
@@ -1159,16 +1147,29 @@
  package runtime
  
  import (
-@@ -506,6 +509,8 @@
+@@ -506,13 +509,14 @@
  	state                 mSpanStateBox // mSpanInUse etc; accessed atomically (get/set methods)
  	needzero              uint8         // needs to be zeroed before allocation
  	isUserArenaChunk      bool          // whether or not this span represents a user arena
-+	dstBubbleID uint32
-+
- 	allocCountBeforeCache uint16        // a copy of allocCount that is stored just before this span is cached
- 	elemsize              uintptr       // computed from sizeclass or from npages
- 	limit                 uintptr       // end of data in span
-@@ -995,6 +1000,9 @@
+-	allocCountBeforeCache uint16        // a copy of allocCount that is stored just before this span is cached
+-	elemsize              uintptr       // computed from sizeclass or from npages
+-	limit                 uintptr       // end of data in span
+-	speciallock           mutex         // guards specials list and changes to pinnerBits
+-	specials              *special      // linked list of special records sorted by offset.
+-	userArenaChunkFree    addrRange     // interval for managing chunk allocation
+-	largeType             *_type        // malloc header for large objects.
++	dstBubbleID           uint32
++	allocCountBeforeCache uint16    // a copy of allocCount that is stored just before this span is cached
++	elemsize              uintptr   // computed from sizeclass or from npages
++	limit                 uintptr   // end of data in span
++	speciallock           mutex     // guards specials list and changes to pinnerBits
++	specials              *special  // linked list of special records sorted by offset.
++	userArenaChunkFree    addrRange // interval for managing chunk allocation
++	largeType             *_type    // malloc header for large objects.
+ }
+ 
+ func (s *mspan) base() uintptr {
+@@ -995,6 +999,9 @@
  // Returns a span that has been fully initialized. span.needzero indicates
  // whether the span has been zeroed. Note that it may not be.
  func (h *mheap) alloc(npages uintptr, spanclass spanClass) *mspan {
@@ -1178,7 +1179,7 @@
  	// Don't do any operations that lock the heap on the G stack.
  	// It might trigger stack growth, and the stack growth code needs
  	// to be able to allocate heap.
-@@ -1431,6 +1439,8 @@
+@@ -1431,6 +1438,8 @@
  	// At this point, both s != nil and base != 0, and the heap
  	// lock is no longer held. Initialize the span.
  	s.init(base, npages)
@@ -7506,7 +7507,7 @@
 +}
 --- /dev/null
 +++ b/src/runtime/zz_seam_bubbleheap.go
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,332 @@
 +// Code generated by runtime_overlay/mkpatch.py from runtime_overlay/_seam/bubbleheap.go (go1.27.4). DO NOT EDIT.
 +// Edit runtime_overlay/_seam/bubbleheap.go and re-run it instead; edits made
 +// here are discarded on the next run.
@@ -7539,17 +7540,17 @@
 +)
 +
 +var (
-+	dstBubbleBase     uintptr
-+	dstBubbleEnd      uintptr
-+	dstBubbleNext     uintptr
-+	dstBubbleMapped   uintptr
-+	dstBubbleID       uint64
-+	dstBubbleCache    *mcache
-+	dstBubbleCentral  [numSpanClasses]mcentral
-+	dstBubbleLarge    [dstBubbleMaxLarge]*mspan
-+	dstBubbleLargeN   int
-+	dstBubbleStarted  uint32
-+	dstBubbleFreed    uint64
++	dstBubbleBase    uintptr
++	dstBubbleEnd     uintptr
++	dstBubbleNext    uintptr
++	dstBubbleMapped  uintptr
++	dstBubbleID      uint64
++	dstBubbleCache   *mcache
++	dstBubbleCentral [numSpanClasses]mcentral
++	dstBubbleLarge   [dstBubbleMaxLarge]*mspan
++	dstBubbleLargeN  int
++	dstBubbleStarted uint32
++	dstBubbleFreed   uint64
 +	dstBubblePagesOn uint32
 +)
 +
@@ -7812,8 +7813,6 @@
 +// dstBubbleEnsureSwept lets addfinalizer/addspecial act on a bubble span even
 +// when the ordinary sweep generation is between list sweeps. The span is either
 +// already swept or has exactly the unswept generation; no host span is affected.
-+
-+
 +
 +func dstBubbleEnsureSwept(s *mspan) {
 +	sg := mheap_.sweepgen

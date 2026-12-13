@@ -27,17 +27,17 @@ const (
 )
 
 var (
-	dstBubbleBase     uintptr
-	dstBubbleEnd      uintptr
-	dstBubbleNext     uintptr
-	dstBubbleMapped   uintptr
-	dstBubbleID       uint64
-	dstBubbleCache    *mcache
-	dstBubbleCentral  [numSpanClasses]mcentral
-	dstBubbleLarge    [dstBubbleMaxLarge]*mspan
-	dstBubbleLargeN   int
-	dstBubbleStarted  uint32
-	dstBubbleFreed    uint64
+	dstBubbleBase    uintptr
+	dstBubbleEnd     uintptr
+	dstBubbleNext    uintptr
+	dstBubbleMapped  uintptr
+	dstBubbleID      uint64
+	dstBubbleCache   *mcache
+	dstBubbleCentral [numSpanClasses]mcentral
+	dstBubbleLarge   [dstBubbleMaxLarge]*mspan
+	dstBubbleLargeN  int
+	dstBubbleStarted uint32
+	dstBubbleFreed   uint64
 	dstBubblePagesOn uint32
 )
 
@@ -300,8 +300,6 @@ func dstBubbleSweepPut(s *mspan) {
 // dstBubbleEnsureSwept lets addfinalizer/addspecial act on a bubble span even
 // when the ordinary sweep generation is between list sweeps. The span is either
 // already swept or has exactly the unswept generation; no host span is affected.
-
-
 
 func dstBubbleEnsureSwept(s *mspan) {
 	sg := mheap_.sweepgen
