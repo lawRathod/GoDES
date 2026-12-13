@@ -197,14 +197,6 @@ func (s *partitionSystem) verdicts() []runner.Verdict {
 	}
 }
 
-func partitionReached(reached int, fired uint64) runner.Verdict {
-	return runner.Verdict{
-		Name:   "fault_partition_reached",
-		State:  verdictState(reached == 2),
-		Detail: fmt.Sprintf("%d of 2 directed links reached, %d message(s) dropped", reached, fired),
-	}
-}
-
 func partitionLeaderChanged(d partitionDetails) runner.Verdict {
 	return runner.Verdict{
 		Name:  "leader_changed",

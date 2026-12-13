@@ -175,3 +175,20 @@ func names(xs []string) string {
 	}
 	return "[" + strings.Join(head, " ") + "]" + suffix
 }
+
+// partitionReached is the directed partition's dose check. A link that was reached is not a
+// partition: the fault must also have dropped a message. Requiring the dose keeps a shrink
+// from keeping a 0.1% fault whose window never reached a single write, which is the shape
+// fault_delivered_the_dose exists to reject too.
+func partitionReached(reached int, fired uint64) runner.Verdict {
+	if reached != 2 {
+		return runner.Verdict{Name: "fault_partition_reached", State: runner.Fail,
+			Detail: fmt.Sprintf("%d of 2 directed links reached, %d message(s) dropped", reached, fired)}
+	}
+	if fired == 0 {
+		return runner.Verdict{Name: "fault_partition_reached", State: runner.Fail,
+			Detail: "2 of 2 directed links reached, 0 message(s) dropped: the links were reached but no message was dropped"}
+	}
+	return runner.Verdict{Name: "fault_partition_reached", State: runner.Pass,
+		Detail: fmt.Sprintf("%d of 2 directed links reached, %d message(s) dropped", reached, fired)}
+}
