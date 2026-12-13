@@ -162,12 +162,12 @@ backwards: fix a violation rather than listing it.
   the binary hash. `cmd/godes`'s `tagsForProfile` is the one rule for choosing quiet or fault tags;
   `temporal-faults` is the explicit registration for a quiet cell that declares node faults, and the
   ordinary `temporal` registration keeps the tags its showcase records were made with.
-- `godes bench` starts the test binary from a closed environment: a fixed PATH, the launch-shaping
-  names, the registration's declared `benchSpec.Env`, and the runner-owned `DST_*` names (including
+- `godes bench` and `godes test` start the test binary from a closed environment: a fixed PATH, the
+  launch-shaping names, the declared names (`benchSpec.Env`, or the `Options.Env` names a one-shot
+  `GODES_ENV_PROBE` run reports), and the runner-owned `DST_*` names (including
   `DSTFAULTS_RESOLVED`), sorted. TERM, SSH_*, LANG, PWD and an unrecognised GODES_RUN_* are not
-  inherited, so two user shells do not move the child's pre-bubble heap. `godes test` still inherits
-  the caller's environment; its declared names are not visible to the tool before the test binary
-  runs.
+  inherited, so two user shells do not move the child's pre-bubble heap. The probe runs
+  `godes.Run` only far enough to write those names and returns before any world.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
