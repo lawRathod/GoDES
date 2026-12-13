@@ -124,12 +124,13 @@ type System struct {
 	// recorded. The ledger sidecar is written there and nowhere else; see writeItems.
 	runDir string
 	// token identifies this run's evidence; see Ledger.
-	token    string
-	server   servertemporal.Server
-	capture  *metricstest.CaptureHandler
-	captured *metricstest.Capture
-	client   sdkclient.Client
-	worker   sdkworker.Worker
+	token         string
+	progressLines [][]byte
+	server        servertemporal.Server
+	capture       *metricstest.CaptureHandler
+	captured      *metricstest.Capture
+	client        sdkclient.Client
+	worker        sdkworker.Worker
 	// dsn is the store this world runs on, base its server configuration, and newSrv the factory a
 	// server restart uses to build the second instance over the same store and metrics capture.
 	dsn    storeSpec
@@ -987,6 +988,14 @@ func (s *System) maxRuns() int {
 
 func (s *System) Drive(t *testing.T) error {
 	t.Helper()
+	// The evidence sidecars are outputs, not world inputs. Write them after the
+	// bubble: a host file operation inside the live world makes the record-root
+	// path part of the synctest schedule.
+	t.Cleanup(func() {
+		s.writeItems(t)
+		s.writeBurst(t)
+		s.writeProgressLog(t)
+	})
 	ctx, cancel := context.WithTimeout(context.Background(),
 		time.Duration(s.cfg.runWindowMs()+s.cfg.drainWindowMs()+30_000)*time.Millisecond)
 	defer cancel()
@@ -1124,8 +1133,6 @@ func (s *System) Drive(t *testing.T) error {
 	s.res.Samples = len(s.Samples())
 	s.scheduleEvidence(ctx)
 	s.runEndMs = time.Since(s.runStart).Milliseconds()
-	s.writeItems(t)
-	s.writeBurst(t)
 	return nil
 }
 
