@@ -1,0 +1,19 @@
+{
+  "note": "Phase 7A (b): crash.process of the matching service mid-run with restart. The matching node's process dies at drive+2s and a fresh matching server starts at drive+5s over the shared store. The store is one embedded in-memory SQLite database in the harness process (SQLite has no network form), so the restart reads the same task-queue rows; the checks say whether a task was lost, an activity completed twice, or an execution stuck.",
+  "record": "out/multinode/temporal-crash-matching",
+  "benches": [
+    "temporal-faults"
+  ],
+  "profiles": [
+    "quiet"
+  ],
+  "seeds": "1-3",
+  "run": "^TestBenchCrashMatching$",
+  "budget": "10m",
+  "cell_timeout": "30m",
+  "env": {
+    "TEMPORAL_RUN_MS": "15000",
+    "TEMPORAL_DRAIN_MS": "30000",
+    "TEMPORAL_PINS": "layout=multi,workload=charge,every_ms=100,activity_ms=20,act_conc=16,vocabulary=activity,ops=2"
+  }
+}

@@ -108,6 +108,12 @@ type benchSpec struct {
 var benches = []benchSpec{
 	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host"},
 	{Name: "temporal", Dir: "bench/temporal", QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
+	// temporal-faults is the same bench, built with the fault seam even for a
+	// quiet profile. A node fault is declared by the bench (NodeFaults), not by
+	// a profile name, so a cell that schedules one cannot run through the
+	// ordinary quiet tags. The ordinary temporal entry keeps the exact tags its
+	// record golden was made with.
+	{Name: "temporal-faults", Dir: "bench/temporal", QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault", Toolchain: "host"},
 }
 
 func main() {

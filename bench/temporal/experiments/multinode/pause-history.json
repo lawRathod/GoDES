@@ -1,0 +1,19 @@
+{
+  "note": "Phase 7A (c): pause the history service for 20s, ten times the history.acquireShardInterval the cell pins (2s). Only one history host exists, and the layout uses Temporal's static membership, so no other host can take the shards; the cell measures whether the frontend's starts fail loudly, whether in-flight workflows resume, and whether history re-acquires its shards and drains when it thaws. A lost workflow, a duplicate activity completion or an execution still open after the drain is a finding.",
+  "record": "out/multinode/temporal-pause-history",
+  "benches": [
+    "temporal-faults"
+  ],
+  "profiles": [
+    "quiet"
+  ],
+  "seeds": "1-3",
+  "run": "^TestBenchPauseHistory$",
+  "budget": "10m",
+  "cell_timeout": "30m",
+  "env": {
+    "TEMPORAL_RUN_MS": "30000",
+    "TEMPORAL_DRAIN_MS": "40000",
+    "TEMPORAL_PINS": "layout=multi,workload=charge,every_ms=100,activity_ms=20,act_conc=16,vocabulary=activity,ops=2,dc_history.acquireShardInterval=2s"
+  }
+}

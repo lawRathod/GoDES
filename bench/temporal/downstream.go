@@ -2,8 +2,10 @@ package temporal
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
+	"net"
 	"sort"
 	"sync"
 	"time"
@@ -157,6 +159,9 @@ type downstreamSnapshot struct {
 type downstreamSim struct {
 	token string
 	world DownstreamWorld
+	// remote says the service runs on its own node, so each call is a request
+	// over the simulated network instead of an in-process function call.
+	remote bool
 
 	mu          sync.Mutex
 	inFlight    int
@@ -206,19 +211,30 @@ func downstreamFor(token string) *downstreamSim {
 // begin registers one attempt, keyed by its deadline: an attempt whose deadline has passed but which has not
 // returned is a ZOMBIE SLOT, and the gauge is read from this map.
 func (d *downstreamSim) begin(deadline time.Time, info activity.Info) uint64 {
+	policy := ""
+	if info.RetryPolicy != nil {
+		p := info.RetryPolicy
+		policy = fmt.Sprintf("initial=%s/backoff=%.2f/max_interval=%s/max_attempts=%d",
+			p.InitialInterval, p.BackoffCoefficient, p.MaximumInterval, p.MaximumAttempts)
+	}
+	return d.beginAt(deadline, int32(info.Attempt), policy)
+}
+
+// beginAt is begin with the attempt's facts already in their wire form: the
+// downstream service on its own node receives them from the worker, and has
+// no activity.Info to read.
+func (d *downstreamSim) beginAt(deadline time.Time, attempt int32, policy string) uint64 {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	d.nextID++
 	id := d.nextID
 	d.live[id] = deadline
 	d.attempts++
-	if info.Attempt > 1 {
+	if attempt > 1 {
 		d.retries++
 	}
-	if d.policy == "" && info.RetryPolicy != nil {
-		p := info.RetryPolicy
-		d.policy = fmt.Sprintf("initial=%s/backoff=%.2f/max_interval=%s/max_attempts=%d",
-			p.InitialInterval, p.BackoffCoefficient, p.MaximumInterval, p.MaximumAttempts)
+	if d.policy == "" && policy != "" {
+		d.policy = policy
 	}
 	return id
 }
@@ -238,7 +254,29 @@ func (d *downstreamSim) end(id uint64, discarded bool) {
 
 // call spends the service time and returns the observed latency in milliseconds.
 func (d *downstreamSim) call(obey bool, ctx context.Context, atMs int64) int64 {
+	wait := d.spend(atMs)
+	start := time.Now()
+	if obey {
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-ctx.Done():
+			t.Stop()
+		}
+	} else {
+		time.Sleep(wait)
+	}
+	took := time.Since(start).Milliseconds()
+	d.spent(took)
+	return took
+}
+
+// spend admits one request to the service and draws the time it will take. It
+// is the half of call that must happen on the service's own node in the
+// multi-node layout: the in-flight count, the trigger and the seeded draw.
+func (d *downstreamSim) spend(atMs int64) time.Duration {
 	d.mu.Lock()
+	defer d.mu.Unlock()
 	d.inFlight++
 	if d.inFlight > d.peak {
 		d.peak = d.inFlight
@@ -252,21 +290,11 @@ func (d *downstreamSim) call(obey bool, ctx context.Context, atMs int64) int64 {
 	if d.world.Service == serviceExp {
 		wait = d.exponential(meanMs)
 	}
-	d.mu.Unlock()
+	return wait
+}
 
-	start := time.Now()
-	if obey {
-		t := time.NewTimer(wait)
-		select {
-		case <-t.C:
-		case <-ctx.Done():
-			t.Stop()
-		}
-	} else {
-		time.Sleep(wait)
-	}
-	took := time.Since(start).Milliseconds()
-
+// spent closes one admitted request, recording the latency it observed.
+func (d *downstreamSim) spent(took int64) {
 	d.mu.Lock()
 	d.inFlight--
 	d.completions++
@@ -275,7 +303,6 @@ func (d *downstreamSim) call(obey bool, ctx context.Context, atMs int64) int64 {
 		d.latencies = d.latencies[len(d.latencies)-downstreamLatencyWindow:]
 	}
 	d.mu.Unlock()
-	return took
 }
 
 // exponential draws one service time with the given mean. The caller holds d.mu, so the draw is in call
@@ -348,6 +375,9 @@ func DownstreamActivity(ctx context.Context, token, variant string) (int64, erro
 		// A previous run's attempt, finishing late. It must not touch this run's counters.
 		return 0, nil
 	}
+	if d.remote {
+		return d.callRemote(ctx, token, variant, info)
+	}
 	id := d.begin(info.Deadline, info)
 	obey := variant == variantAware
 	callCtx := ctx
@@ -361,6 +391,158 @@ func DownstreamActivity(ctx context.Context, token, variant string) (int64, erro
 	// result is discarded and no response is sent.
 	d.end(id, ctx.Err() != nil)
 	return took, nil
+}
+
+// downstreamRequest is one call to the downstream service over the simulated
+// network. DeadlineMs is the time left on the attempt's deadline, measured on
+// the caller's clock, so a node clock offset cannot stretch or shrink it.
+type downstreamRequest struct {
+	Token      string `json:"token"`
+	Variant    string `json:"variant"`
+	Attempt    int32  `json:"attempt"`
+	DeadlineMs int64  `json:"deadline_ms"`
+	Policy     string `json:"policy,omitempty"`
+}
+
+type downstreamResponse struct {
+	TookMs int64 `json:"took_ms"`
+}
+
+// startDownstreamService brings the downstream service up on its own node and
+// returns the listener Stop closes. The accept loop and every connection's
+// handler run labelled nodeDownstream, so the service's waits are the
+// downstream node's waits in the timeline and a fault aimed at it reaches it.
+func startDownstreamService() (net.Listener, error) {
+	type ready struct {
+		ln  net.Listener
+		err error
+	}
+	up := make(chan ready, 1)
+	go runner.WithNode(nodeDownstream, func() {
+		ln, err := net.Listen("tcp", DownstreamAddress)
+		if err != nil {
+			up <- ready{err: err}
+			return
+		}
+		up <- ready{ln: ln}
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go serveDownstream(conn)
+		}
+	})
+	r := <-up
+	if r.err != nil {
+		return nil, fmt.Errorf("temporal: start downstream service: %w", r.err)
+	}
+	return r.ln, nil
+}
+
+// serveDownstream answers one attempt. The aware variant holds the connection
+// open only while the activity context lives: closing it is the client giving
+// up, which the handler sees as EOF and answers by aborting the service time.
+// The zombie variant never closes early, so it holds its slot to the end --
+// the behaviour the arm exists to measure.
+func serveDownstream(conn net.Conn) {
+	defer conn.Close()
+	var req downstreamRequest
+	if err := json.NewDecoder(conn).Decode(&req); err != nil {
+		return
+	}
+	d := downstreamFor(req.Token)
+	if d == nil {
+		return
+	}
+	deadline := time.Now().Add(time.Duration(req.DeadlineMs) * time.Millisecond)
+	id := d.beginAt(deadline, req.Attempt, req.Policy)
+	obey := req.Variant == variantAware
+	gone := make(chan struct{})
+	if obey {
+		go func() {
+			var b [1]byte
+			_, _ = conn.Read(b[:])
+			close(gone)
+		}()
+	}
+	wait := d.spend(time.Since(runEpoch).Milliseconds())
+	start := time.Now()
+	disconnected := false
+	if obey {
+		t := time.NewTimer(wait)
+		select {
+		case <-t.C:
+		case <-gone:
+			t.Stop()
+			disconnected = true
+		}
+	} else {
+		time.Sleep(wait)
+	}
+	took := time.Since(start).Milliseconds()
+	d.spent(took)
+	d.end(id, disconnected || time.Now().After(deadline))
+	if disconnected {
+		return
+	}
+	_ = json.NewEncoder(conn).Encode(downstreamResponse{TookMs: took})
+}
+
+// callRemote is the activity's half of a call to the downstream node. It sends
+// the attempt's facts, waits for the service time, and for the aware variant
+// hangs up when its context ends.
+func (d *downstreamSim) callRemote(ctx context.Context, token, variant string, info activity.Info) (int64, error) {
+	conn, err := net.Dial("tcp", DownstreamAddress)
+	if err != nil {
+		return 0, fmt.Errorf("downstream: dial %s: %w", DownstreamAddress, err)
+	}
+	defer conn.Close()
+	policy := ""
+	if info.RetryPolicy != nil {
+		p := info.RetryPolicy
+		policy = fmt.Sprintf("initial=%s/backoff=%.2f/max_interval=%s/max_attempts=%d",
+			p.InitialInterval, p.BackoffCoefficient, p.MaximumInterval, p.MaximumAttempts)
+	}
+	req := downstreamRequest{
+		Token:      token,
+		Variant:    variant,
+		Attempt:    int32(info.Attempt),
+		DeadlineMs: time.Until(info.Deadline).Milliseconds(),
+		Policy:     policy,
+	}
+	if err := json.NewEncoder(conn).Encode(&req); err != nil {
+		return 0, fmt.Errorf("downstream: send: %w", err)
+	}
+	type reply struct {
+		resp downstreamResponse
+		err  error
+	}
+	got := make(chan reply, 1)
+	go func() {
+		var resp downstreamResponse
+		err := json.NewDecoder(conn).Decode(&resp)
+		got <- reply{resp: resp, err: err}
+	}()
+	start := time.Now()
+	var r reply
+	if variant == variantAware {
+		select {
+		case r = <-got:
+		case <-ctx.Done():
+			// The caller gave up. Closing the connection is what tells the
+			// service to stop spending on an attempt nobody will accept.
+			_ = conn.Close()
+			<-got
+			return time.Since(start).Milliseconds(), nil
+		}
+	} else {
+		r = <-got
+	}
+	if r.err != nil {
+		return 0, fmt.Errorf("downstream: reply: %w", r.err)
+	}
+	return r.resp.TookMs, nil
 }
 
 // DownstreamWorkflow runs exactly one downstream activity per workflow. The retry policy is left to the

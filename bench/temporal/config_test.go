@@ -1,6 +1,8 @@
 package temporal
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/lawRathod/GoDES/seed"
@@ -20,6 +22,66 @@ func TestConfigStringIgnoresMapOrder(t *testing.T) {
 	for i := 0; i < 5; i++ {
 		if a.String() != b.String() {
 			t.Fatalf("run %d: same world, two identities:\n  %s\n  %s", i, a.String(), b.String())
+		}
+	}
+}
+
+func TestLayoutPinChangesTheTopologyOnly(t *testing.T) {
+	pins, err := PinsFromEnv(func(k string) string {
+		if k == PinsEnv {
+			return "layout=multi"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatalf("layout=multi was refused: %v", err)
+	}
+	if pins.Layout == nil || *pins.Layout != LayoutMulti {
+		t.Fatalf("layout pin = %v, want %q", pins.Layout, LayoutMulti)
+	}
+	multi := Config{Pins: pins}.WithPins()
+	if multi.Layout != LayoutMulti {
+		t.Fatalf("WithPins layout = %q, want %q", multi.Layout, LayoutMulti)
+	}
+	if want := "layout=multi pinned=layout"; !contains(multi.String(), want) {
+		t.Fatalf("identity %q does not name %q", multi.String(), want)
+	}
+	// The default stays byte-identical: no layout in the envelope and no
+	// Layout key in the world JSON a record carries.
+	single := Config{}
+	if contains(single.String(), "layout=") {
+		t.Fatalf("default identity names a layout: %s", single.String())
+	}
+	if b, err := json.Marshal(single); err != nil {
+		t.Fatalf("marshal: %v", err)
+	} else if strings.Contains(string(b), "Layout") {
+		t.Fatalf("default world JSON carries a Layout key: %s", b)
+	}
+
+	if _, err := PinsFromEnv(func(k string) string {
+		if k == PinsEnv {
+			return "layout=cluster"
+		}
+		return ""
+	}); err == nil {
+		t.Fatal("layout=cluster was accepted")
+	}
+}
+
+// TestMultiNodeNames pins the declared node set: unique, and every Temporal
+// service plus the SDK worker and downstream service has one.
+func TestMultiNodeNames(t *testing.T) {
+	names := multiNodeNames()
+	seen := map[string]bool{}
+	for _, n := range names {
+		if n == "" || seen[n] {
+			t.Fatalf("node name %q is empty or repeated in %v", n, names)
+		}
+		seen[n] = true
+	}
+	for _, want := range []string{nodeFrontend, nodeHistory, nodeMatching, nodeInternalWork, workerNode, nodeDownstream} {
+		if !seen[want] {
+			t.Fatalf("%q is not a declared multi node: %v", want, names)
 		}
 	}
 }

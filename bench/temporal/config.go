@@ -11,6 +11,14 @@ import (
 	"github.com/lawRathod/GoDES/seed"
 )
 
+// The process topologies a run can choose (Config.Layout). The empty value is
+// LayoutSingle: every world recorded before the axis existed has no layout
+// field, and its envelope must stay byte-identical.
+const (
+	LayoutSingle = "single"
+	LayoutMulti  = "multi"
+)
+
 // The run's shape. These are the instrument's bounds, not the world's: a seed draws
 // the load, never how long the observation lasts.
 const (
@@ -291,6 +299,10 @@ type Pins struct {
 	NamespaceRPS int
 	// NoWait makes the workload stop awaiting completion.
 	NoWait bool
+	// Layout fixes the process topology: `single` keeps the four Temporal
+	// services in one server on one node, `multi` gives each service, the SDK
+	// worker and the downstream service their own simulated node.
+	Layout *string `json:"Layout,omitempty"`
 }
 
 type ServerRestart struct {
@@ -321,6 +333,11 @@ func (g Gap) String() string {
 type Config struct {
 	// Workload names the behaviour each arrival runs (see the workload registry).
 	Workload string
+	// Layout names the process topology. The empty string and `single` are the
+	// historical layout: all four Temporal services in one server, labelled one
+	// node. `multi` starts one server per service, the SDK worker, and the
+	// downstream service, each labelled its own simulated node.
+	Layout string `json:"Layout,omitempty"`
 	// EveryMs is the nominal inter-arrival gap. The pacer jitters it by up to half again,
 	// so the load is a process rather than a metronome.
 	EveryMs  int64
@@ -441,6 +458,9 @@ func (c Config) storeSettleMs() int64 {
 func (c Config) WithPins() Config {
 	if c.Pins.NoRestarts {
 		c.Restarts = nil
+	}
+	if c.Pins.Layout != nil {
+		c.Layout = *c.Pins.Layout
 	}
 	if c.Pins.Workload != nil {
 		c.Workload = *c.Pins.Workload
@@ -652,6 +672,12 @@ func (c Config) String() string {
 	if c.Workload == workloadDownstream {
 		out += " " + c.Downstream.withDefaults().String()
 	}
+	if c.Layout == LayoutMulti {
+		// Only when non-default, so every envelope recorded before this axis
+		// existed stays byte-identical -- which is what keeps the single-node
+		// goldens and showcase fingerprints from moving.
+		out += " layout=multi"
+	}
 	if c.BystanderHeartbeats > 0 {
 		out += fmt.Sprintf(" bystander_hb=%d", c.BystanderHeartbeats)
 	}
@@ -663,6 +689,9 @@ func (c Config) String() string {
 	}
 
 	pinned := make([]string, 0, 4)
+	if c.Pins.Layout != nil {
+		pinned = append(pinned, "layout")
+	}
 	if c.Pins.Workload != nil {
 		pinned = append(pinned, "workload")
 	}
@@ -967,6 +996,9 @@ const defaultWorkflowTaskTimeoutMs = 10_000
 
 // Validate reports whether the world can run at all.
 func (c Config) Validate() error {
+	if c.Layout != "" && c.Layout != LayoutSingle && c.Layout != LayoutMulti {
+		return fmt.Errorf("temporal: layout=%q must be %s or %s", c.Layout, LayoutSingle, LayoutMulti)
+	}
 	if _, ok := lookupWorkload(c.Workload); !ok {
 		return fmt.Errorf("temporal: unknown workload %q (have %s)", c.Workload, strings.Join(workloadNames(), ", "))
 	}
@@ -1133,6 +1165,11 @@ func PinsFromEnv(getenv func(string) string) (Pins, error) {
 			return p, fmt.Errorf("temporal: %s: %q is not key=value", PinsEnv, part)
 		}
 		switch key {
+		case "layout":
+			if val != LayoutSingle && val != LayoutMulti {
+				return p, fmt.Errorf("temporal: %s: layout=%q must be %s or %s", PinsEnv, val, LayoutSingle, LayoutMulti)
+			}
+			p.Layout = &val
 		case "workload":
 			if _, ok := lookupWorkload(val); !ok {
 				return p, fmt.Errorf("temporal: %s: unknown workload %q (have %s)", PinsEnv, val, strings.Join(workloadNames(), ", "))
