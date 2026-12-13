@@ -317,6 +317,37 @@ func testTimeoutOf(extra []string) string {
 	return "10m0s"
 }
 
+// canonicalPath removes duplicate PATH entries. A replay started by the go
+// tool can inherit GOROOT/bin one more time than the original shell did; the
+// difference is a launch input because the test process's environment decides
+// its heap and initial-stack layout.
+func canonicalPath(v string) string {
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range filepath.SplitList(v) {
+		if p == "" || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return strings.Join(out, string(os.PathListSeparator))
+}
+
+// canonicalDuration is the one spelling of a budget the test process sees.
+// "5m" and "5m0s" select the same guard, but they are different environment
+// bytes, and the environment is part of the launch layout.
+func canonicalDuration(v string) string {
+	if v == "" {
+		return ""
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil {
+		return v
+	}
+	return d.String()
+}
+
 // normalizeTestTimeout replaces the caller's -timeout with one fixed-width
 // spelling of the same duration. The test binary parses the duration, so the
 // zeros do not change its meaning, but the argv width is then the same for a
@@ -532,9 +563,15 @@ func benchRun(args []string) error {
 	if recordPath != "" && !filepath.IsAbs(recordPath) && target.path {
 		recordPath = filepath.Join(cwd, recordPath)
 	}
-	// The test process sees a fixed-width record path even when the caller's
-	// root has a different length; the link still writes to recordPath.
-	recordEnvPath, cleanupRecord, err := canonicalRecordPath(recordPath)
+	// The test process sees one stable record path for this cell even when the
+	// caller's root and the replay's root have different lengths or the PID
+	// differs; the link still writes to recordPath.
+	recordKey := strings.Join([]string{
+		args[0], firstNonEmpty(seed, "1"), profileOr(faults, "quiet"),
+		firstNonEmpty(sched, "fifo"), pctSteps, testTimeout,
+		canonicalDuration(budget), runSelectorOf(extra), tags,
+	}, "\x00")
+	recordEnvPath, cleanupRecord, err := canonicalRecordPath(recordPath, recordKey)
 	if err != nil {
 		return err
 	}
@@ -1072,6 +1109,7 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 		"GOMEMLIMIT":             firstNonEmpty(os.Getenv("GOMEMLIMIT"), "2GiB"),
 		"GOTOOLCHAIN":            firstNonEmpty(os.Getenv("GOTOOLCHAIN"), "local"),
 		"GOWORK":                 "off",
+		"PATH":                   canonicalPath(os.Getenv("PATH")),
 		"DSTSEED":                firstNonEmpty(seed, "1"),
 		"DSTFAULTS":              profileOr(faults, "quiet"),
 		"DSTSCHED":               firstNonEmpty(sched, "fifo"),
@@ -1105,7 +1143,7 @@ func environment(root string, spec benchSpec, tags, overlay, seed, faults, sched
 		env["DSTPCTSTEPS"] = pctSteps
 	}
 	if budget != "" {
-		env["DSTBUDGET"] = budget
+		env["DSTBUDGET"] = canonicalDuration(budget)
 	}
 	if strict {
 		env["DSTSTRICT"] = "1"

@@ -120,7 +120,11 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 	if opts.record != "" && !filepath.IsAbs(opts.record) {
 		opts.record = filepath.Join(cwd, opts.record)
 	}
-	recordEnvPath, cleanupRecord, err := canonicalRecordPath(opts.record)
+	recordKey := strings.Join([]string{
+		"test", cwd, profileOr(opts.faults, "quiet"), firstNonEmpty(opts.sched, "fifo"),
+		opts.pctSteps, testTimeoutOf(opts.args), canonicalDuration(opts.budget), mergeTags(opts.tags),
+	}, "\x00")
+	recordEnvPath, cleanupRecord, err := canonicalRecordPath(opts.record, recordKey)
 	if err != nil {
 		return &exitErr{code: 2, err: err}
 	}
@@ -281,6 +285,7 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 		// -modfile cannot be used in workspace mode; the generated file is the
 		// module graph for this run.
 		"GOWORK":                 "off",
+		"PATH":                   canonicalPath(os.Getenv("PATH")),
 		"DSTFAULTS":              profileOr(o.faults, "quiet"),
 		"DSTSCHED":               firstNonEmpty(o.sched, "fifo"),
 		"GODES_RUN_DIR":          cwd,
@@ -302,7 +307,7 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 		env["DSTPCTSTEPS"] = o.pctSteps
 	}
 	if o.budget != "" {
-		env["DSTBUDGET"] = o.budget
+		env["DSTBUDGET"] = canonicalDuration(o.budget)
 	}
 	if o.record != "" {
 		record := o.record

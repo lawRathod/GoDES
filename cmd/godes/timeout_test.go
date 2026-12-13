@@ -55,7 +55,7 @@ func TestNormalizeTestTimeout(t *testing.T) {
 func TestCanonicalRecordPathPinsTheWidth(t *testing.T) {
 	dir := t.TempDir()
 	firstRoot := filepath.Join(dir, "a")
-	first, cleanupFirst, err := canonicalRecordPath(firstRoot)
+	first, cleanupFirst, err := canonicalRecordPath(firstRoot, "cell-a")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestCanonicalRecordPathPinsTheWidth(t *testing.T) {
 	}
 
 	secondRoot := filepath.Join(dir, "a-much-longer-record-root-name")
-	second, cleanupSecond, err := canonicalRecordPath(secondRoot)
+	second, cleanupSecond, err := canonicalRecordPath(secondRoot, "cell-b")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,8 +81,23 @@ func TestCanonicalRecordPathPinsTheWidth(t *testing.T) {
 	}
 }
 
+func TestCanonicalPathAndDuration(t *testing.T) {
+	if got, want := canonicalPath("/a:/b:/a::/c"), "/a:/b:/c"; got != want {
+		t.Fatalf("canonicalPath = %q, want %q", got, want)
+	}
+	if got, want := canonicalDuration("5m"), "5m0s"; got != want {
+		t.Fatalf("canonicalDuration(5m) = %q, want %q", got, want)
+	}
+	if got, want := canonicalDuration("300s"), "5m0s"; got != want {
+		t.Fatalf("canonicalDuration(300s) = %q, want %q", got, want)
+	}
+	if got, want := canonicalDuration("bogus"), "bogus"; got != want {
+		t.Fatalf("canonicalDuration(bogus) = %q, want %q", got, want)
+	}
+}
+
 func TestCanonicalRecordPathEmptyIsNoop(t *testing.T) {
-	got, cleanup, err := canonicalRecordPath("")
+	got, cleanup, err := canonicalRecordPath("", "cell")
 	if err != nil || got != "" {
 		t.Fatalf("canonicalRecordPath(\"\") = %q, %v; want empty, nil", got, err)
 	}
