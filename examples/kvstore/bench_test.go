@@ -62,13 +62,14 @@ func TestBench(t *testing.T) {
 			{Name: "queue_depth"},
 			{Name: "queue_wait_p99_ms"},
 			{Name: "expired_work", Rate: true},
+			{Name: "applied", Rate: true},
 			{Name: "p99_ms"},
 			{Name: "leader"},
 		},
 		Units: map[string]string{
 			"offered": "count", "goodput": "count", "backlog": "count",
 			"retries": "count", "queue_depth": "count", "queue_wait_p99_ms": "ms",
-			"expired_work": "count", "p99_ms": "ms", "leader": "count",
+			"expired_work": "count", "applied": "count", "p99_ms": "ms", "leader": "count",
 		},
 		Deadlines: func(s *System) map[string]int {
 			return map[string]int{
@@ -179,11 +180,12 @@ func TestBenchBurst(t *testing.T) {
 
 // TestBenchQueue is the armed zombie-queue cell: the burst fills the queue and
 // the workers keep applying requests whose client deadline has passed. The
-// fixed system drops them at dequeue, so this cell fails only the work bound.
+// fixed system drops them at dequeue; the zombie arm spends its capacity on
+// them, so goodput collapses and stays down after the burst.
 func TestBenchQueue(t *testing.T) {
 	runFixed(t, func(c *Config) {
 		c.BugQueueZombie = true
-		c.BurstRequests = 100
+		c.BurstRequests = 800
 	}, nil)
 }
 
@@ -194,7 +196,7 @@ func TestBenchQueueStorm(t *testing.T) {
 	runFixed(t, func(c *Config) {
 		c.BugQueueZombie = true
 		c.BugRetryBackoff = true
-		c.BurstRequests = 100
+		c.BurstRequests = 800
 	}, nil)
 }
 
@@ -204,6 +206,7 @@ func TestBenchQueueStorm(t *testing.T) {
 func TestBenchRace(t *testing.T) {
 	runFixedCell(t, func(c *Config) {
 		c.BugRace = true
+		c.HedgeMs = 5
 	}, nil, "pct:2", 2000000)
 }
 
@@ -265,13 +268,14 @@ func runFixedCell(t *testing.T, mutate func(*Config), nf []faults.Fault, sched s
 			{Name: "queue_depth"},
 			{Name: "queue_wait_p99_ms"},
 			{Name: "expired_work", Rate: true},
+			{Name: "applied", Rate: true},
 			{Name: "p99_ms"},
 			{Name: "leader"},
 		},
 		Units: map[string]string{
 			"offered": "count", "goodput": "count", "backlog": "count",
 			"retries": "count", "queue_depth": "count", "queue_wait_p99_ms": "ms",
-			"expired_work": "count", "p99_ms": "ms", "leader": "count",
+			"expired_work": "count", "applied": "count", "p99_ms": "ms", "leader": "count",
 		},
 		Deadlines: func(s *System) map[string]int {
 			return map[string]int{

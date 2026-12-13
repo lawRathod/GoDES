@@ -1,5 +1,5 @@
 {
-  "note": "The tour: each bug's clean control and armed cell, under fifo and pct:2, for seeds 1-3. Render with: go tool godes view out/kvstore-tour. Clean, crash-clean and clock-clean pass; each armed cell fails the check named in the example README.",
+  "note": "The tour: each bug's clean control and armed cell, under fifo and pct:2, for seeds 1-3. The clean, burst, crash-clean, clock-clean and race-clean controls pass; each armed cell fails its intended check. The race cell is scheduler-sensitive and is kept as a negative result in the README, not as a PCT-only claim.",
   "record": "out/kvstore-tour",
   "benches": ["kvstore"],
   "profiles": ["quiet"],
@@ -15,10 +15,10 @@
     {"name": "clock-clean", "pins": ["fault=clock"]},
     {"name": "clock-bug", "pins": ["fault=clock", "bug_lease_clock=true"]},
     {"name": "burst-clean", "pins": ["burst_requests=100"]},
-    {"name": "queue-bug", "pins": ["burst_requests=100", "bug_queue_zombie=true"]},
+    {"name": "queue-bug", "pins": ["burst_requests=800", "bug_queue_zombie=true"]},
     {"name": "storm-bug", "pins": ["burst_requests=100", "bug_retry_backoff=true"]},
-    {"name": "zombie-bug", "pins": ["burst_requests=100", "bug_queue_zombie=true", "bug_retry_backoff=true"]},
+    {"name": "zombie-bug", "pins": ["burst_requests=800", "bug_queue_zombie=true", "bug_retry_backoff=true"]},
     {"name": "race-clean", "pins": ["hedge_ms=5"]},
-    {"name": "race-bug", "pins": ["bug_race=true"]}
+    {"name": "race-bug", "pins": ["bug_race=true", "hedge_ms=5"]}
   ]
 }

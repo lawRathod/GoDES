@@ -119,7 +119,7 @@ func newClient(sys *System) *client {
 		sys:        sys,
 		root:       uint64(sys.seed),
 		jobs:       make(chan *request, 8192),
-		events:     make(chan outcomeEvent),
+		events:     make(chan outcomeEvent, 4096),
 		eventsDone: make(chan struct{}),
 		cancel:     make(chan struct{}),
 		acked:      map[uint64]ackedWrite{},
@@ -249,6 +249,7 @@ func (c *client) offer() {
 		done:      make(chan struct{}, 1),
 		retry:     make(chan struct{}, 1),
 	}
+
 	c.reqsMu.Lock()
 	c.reqs = append(c.reqs, r)
 	c.reqsMu.Unlock()
@@ -276,7 +277,7 @@ func (c *client) worker() {
 // drive is one request's lifetime: one attempt at a time, then the retry
 // discipline decides when the next one starts.
 func (c *client) drive(r *request) {
-	if c.cfg.HedgeMs > 0 {
+	if c.cfg.HedgeMs > 0 || c.cfg.BugRace {
 		c.driveHedged(r)
 		return
 	}
@@ -362,16 +363,24 @@ func (c *client) driveHedged(r *request) {
 			}()
 		}
 		launch()
-		select {
-		case <-r.done:
-			wg.Wait()
-			return
-		case <-c.cancel:
-			wg.Wait()
-			return
-		case <-time.After(time.Duration(c.cfg.HedgeMs) * time.Millisecond):
+		if c.cfg.HedgeMs <= 0 {
+			// The race cell wants both attempts in flight together; the handoff
+			// window is only observable when their finishes overlap.
 			if !r.terminal() {
 				launch()
+			}
+		} else {
+			select {
+			case <-r.done:
+				wg.Wait()
+				return
+			case <-c.cancel:
+				wg.Wait()
+				return
+			case <-time.After(time.Duration(c.cfg.HedgeMs) * time.Millisecond):
+				if !r.terminal() {
+					launch()
+				}
 			}
 		}
 		select {
@@ -443,12 +452,15 @@ func (c *client) attempt(r *request) bool {
 
 func (c *client) finish(r *request, ok bool) {
 	if c.cfg.BugRace {
-		// The planted bug: the outcome is written without checking whether
-		// another attempt already completed the request. A hedged pair that
-		// both succeed leaves two terminal outcomes.
+		// The planted bug: the check and the act are not one critical section.
+		// The check reads open, then Gosched yields before the write. A hedged
+		// pair whose attempts finish together can both pass the check. This is
+		// a scheduling-sensitive demo, not a PCT-only proof; see the README.
+		if r.outcome != open {
+			return
+		}
 		c.events <- outcomeEvent{id: r.id, ok: ok, at: time.Now()}
 		runtime.Gosched()
-		// No re-check and no lock: the second finisher can be here too.
 		r.outcome = succeeded
 		if !ok {
 			r.outcome = failed

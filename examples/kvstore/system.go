@@ -137,9 +137,12 @@ type System struct {
 	lastOK         int64
 	lastFailed     int64
 	lastRetries    int64
+	lastP99        int64
 	lastExpired    int64
+	lastApplied    int64
 	expiredWork    atomic.Int64
 	expiredDropped atomic.Int64
+	applied        atomic.Int64
 
 	verify verifyResult
 	vfs    string
@@ -304,6 +307,10 @@ func (s *System) stopLeadership() {
 // even when the system is broken: the checks are the verdict, not a drive error.
 func (s *System) Drive() error {
 	s.client.begin = time.Now()
+	stopSampler := make(chan struct{})
+	samplerDone := make(chan struct{})
+	s.sampleOnce() // the t=0 row, so every lane covers the whole run
+	go s.sampleLoop(stopSampler, samplerDone)
 	// Wait for the first leader before offering load. The election is part of
 	// the world, not a fault; a client that starts into an empty term only
 	// measures its own retry loop.
@@ -332,10 +339,6 @@ func (s *System) Drive() error {
 		wg.Wait()
 		close(done)
 	}()
-
-	stopSampler := make(chan struct{})
-	samplerDone := make(chan struct{})
-	go s.sampleLoop(stopSampler, samplerDone)
 
 	select {
 	case <-done:
@@ -380,6 +383,7 @@ func (s *System) sampleOnce() {
 	failed := s.client.failed.Load()
 	retries := s.client.retries.Load()
 	expired := s.expiredWork.Load()
+	applied := s.applied.Load()
 	depth, waitP99 := 0, time.Duration(0)
 	if srv := s.cluster.leaderServer(); srv != nil {
 		depth, waitP99 = srv.queueSnapshot()
@@ -392,13 +396,18 @@ func (s *System) sampleOnce() {
 		"queue_depth":       float64(depth),
 		"queue_wait_p99_ms": float64(waitP99.Milliseconds()),
 		"expired_work":      float64(expired - s.lastExpired),
+		"applied":           float64(applied - s.lastApplied),
 		"leader":            float64(s.cluster.leaderCount()),
 	}
 	if p, has := s.client.takeLatencies(); has {
+		s.lastP99 = p
 		vals["p99_ms"] = float64(p)
+	} else {
+		vals["p99_ms"] = float64(s.lastP99)
 	}
 	s.lastOffered, s.lastOK, s.lastFailed, s.lastRetries = offered, ok, failed, retries
 	s.lastExpired = expired
+	s.lastApplied = applied
 	s.samples = append(s.samples, runner.Sample{AtMs: time.Since(s.start).Milliseconds(), Values: vals})
 }
 
@@ -486,6 +495,7 @@ func (s *System) closeSnapshot() {
 		verify:         s.verify,
 		expiredWork:    s.expiredWork.Load(),
 		expiredDropped: s.expiredDropped.Load(),
+		applied:        s.applied.Load(),
 		vfs:            vfs,
 		nodes:          nodes,
 		samples:        samples,
@@ -516,6 +526,7 @@ type snapshot struct {
 	verify         verifyResult
 	expiredWork    int64
 	expiredDropped int64
+	applied        int64
 	vfs            string
 	nodes          []nodeView
 	samples        []runner.Sample
@@ -587,6 +598,7 @@ func (s *System) Details() any {
 		"restarts":        snap.restarts,
 		"expired_work":    snap.expiredWork,
 		"expired_dropped": snap.expiredDropped,
+		"applied":         snap.applied,
 		"queue_capacity":  snap.cfg.ApplyQueue,
 		"apply_workers":   snap.cfg.ApplyWorkers,
 		"leadership":      intervals,
@@ -603,10 +615,10 @@ func (s *System) Envelope() string {
 	if snap == nil {
 		return "unclosed"
 	}
-	out := fmt.Sprintf("%s offered=%d ok=%d failed=%d attempts=%d retries=%d acked=%d verified=%d missing=%d crashes=%d restarts=%d expired_work=%d expired_dropped=%d",
+	out := fmt.Sprintf("%s offered=%d ok=%d failed=%d attempts=%d retries=%d acked=%d verified=%d missing=%d crashes=%d restarts=%d expired_work=%d expired_dropped=%d applied=%d",
 		snap.cfg.String(), snap.client.Offered, snap.client.OK, snap.client.Failed,
 		snap.client.Attempts, snap.client.Retries, snap.verify.Acked, snap.verify.Verified,
-		len(snap.verify.Missing), snap.crashes, snap.restarts, snap.expiredWork, snap.expiredDropped)
+		len(snap.verify.Missing), snap.crashes, snap.restarts, snap.expiredWork, snap.expiredDropped, snap.applied)
 	ls := append([]leadership(nil), snap.leadership...)
 	sort.Slice(ls, func(i, j int) bool {
 		if ls[i].StartNs != ls[j].StartNs {

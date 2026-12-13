@@ -51,7 +51,7 @@
     "etcd/2/partition/control-again": "65710205e8015fb7",
     "etcd/2/quiet/quiet": "629db468ebae7a2e",
     "etcd/2/quiet/quiet-again": "e29acb0c42bad90b",
-    "kvstore/1/quiet/quiet": "e4f0ac27319e7299",
-    "kvstore/2/quiet/quiet": "09f3d98e8f4da18f"
+    "kvstore/1/quiet/quiet": "1ed5a91e2948161e",
+    "kvstore/2/quiet/quiet": "6f6550a298d68915"
   }
 }

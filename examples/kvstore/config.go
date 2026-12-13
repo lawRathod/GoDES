@@ -116,11 +116,11 @@ type Config struct {
 // the election jitter, the client backoff jitter and the scheduler stream.
 func SampleConfig(runSeed int64) Config {
 	c := Config{
-		HorizonMs:           9000,
+		HorizonMs:           30000,
 		RatePerSec:          20,
-		OfferUntilMs:        6000,
-		BurstAtMs:           1500,
-		BurstForMs:          500,
+		OfferUntilMs:        20000,
+		BurstAtMs:           8000,
+		BurstForMs:          2000,
 		BurstRequests:       0,
 		ServiceMs:           10,
 		ApplyQueue:          16,
@@ -161,8 +161,19 @@ func (c *Config) applyBugDefaults() {
 	if c.BugRetryBackoff && c.StormWrites == 0 && c.StormPerBurst == 0 {
 		c.StormPerBurst = 60
 	}
-	if c.BugRace && c.HedgeMs == 0 {
-		c.HedgeMs = 5
+	// The race cell uses two simultaneous attempts (HedgeMs == 0 means launch
+	// both at once when the bug is armed); a clean run with the same workload
+	// is TestBenchRaceClean.
+	// The zombie queue needs enough client pressure to keep the queue fed:
+	// more workers and a short retry delay are the workload that exposes it,
+	// not a second bug switch. A cell may override either knob.
+	if c.BugQueueZombie {
+		if c.MaxInFlightAttempts == 32 {
+			c.MaxInFlightAttempts = 256
+		}
+		if c.RetryBaseMs == 500 {
+			c.RetryBaseMs = 10
+		}
 	}
 }
 

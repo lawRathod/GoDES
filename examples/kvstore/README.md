@@ -30,7 +30,7 @@ above.
 | A mounted disk per node | `System` / `Build` calls `Env.Mount` | `crash.host` cuts the disk and transport; the log's fsync and directory entry are what survive. |
 | `Bench.NodeControl` | `bench_test.go` | A scheduled crash calls `Stop`; its restart calls `Start` over the same mount and address. |
 | `Bench.Env` | `KVSTORE_FAULT` | The host selector is captured and restored by replay; the bench never reads the environment directly. |
-| `Bench.Story` | `offered`, `goodput`, `backlog`, `retries`, `queue_depth`, `queue_wait_p99_ms`, `expired_work`, `p99_ms`, `leader` | `godes view` draws the story panel, the queue lanes and the leader lane. |
+| `Bench.Story` | `offered`, `goodput`, `backlog`, `retries`, `queue_depth`, `queue_wait_p99_ms`, `expired_work`, `applied`, `p99_ms`, `leader` | `godes view` draws the story panel, the queue lanes, the work-done lane and the leader lane. |
 | `Bench.Phases` / `PushWindow` | the burst window | The viewer shades the trigger and labels the post-window state `stuck` or `recovered`. |
 | Five checks | `checks.go` | Each has a failing control in `checks_test.go`; NA means there was no evidence. |
 
@@ -38,9 +38,12 @@ The store is deliberately small: one JSON request per connection, a replicated
 log with a leader lease, and a bounded FIFO apply queue drained by a fixed
 worker pool. The client sets each request's absolute deadline on the wire. The
 leader's workers drop a job whose deadline has passed before applying it; the
-queue bug keeps it instead. The client hedges one attempt while another is in
-flight. `config.go` has the whole world and every pin; the other files are the
-system, the workload, the checks and the two entry points.
+queue bug keeps it instead and makes the queue effectively unbounded, so a
+burst's stale work has somewhere to wait. The default world runs 30 virtual
+seconds: a long baseline to 8 s, a 2 s burst, and a 20 s after phase. The
+sampler starts at t=0 and every lane covers the full run. `config.go` has the
+whole world and every pin; the other files are the system, the workload, the
+checks and the two entry points.
 
 ## The five bugs
 
@@ -113,16 +116,17 @@ go tool godes bench kvstore -seed 1 -run '^TestBenchBurst$'
 
 ### Zombie queue work: `expired_work_bounded`
 
-`bug_queue_zombie=true` makes the apply workers keep a request after its
-deadline. The bounded queue fills with work the client has already abandoned;
-the workers spend their service time on it while useful work waits. Under a
-burst, throughput can stay high while goodput falls to zero, and the backlog
-does not drain after the burst. The queue is the same bounded FIFO and fixed
-worker pool in both arms; the pin changes only the dequeue decision.
+`bug_queue_zombie=true` does two things in one switch: it makes the apply
+workers keep a request after its deadline, and it makes the admission queue
+effectively unbounded so the burst's work has somewhere to wait. The workers
+spend their service time on the abandoned work while useful work waits.
+`applied` stays high while `goodput` falls to zero, and the backlog does not
+drain after the burst. The fixed arm uses the same FIFO and worker pool with
+the configured bound and the dequeue drop.
 
 ```sh
 go tool godes bench kvstore -seed 1 \
-  -pin bug_queue_zombie=true -pin burst_requests=100 -run '^TestBench$'
+  -pin bug_queue_zombie=true -pin burst_requests=800 -run '^TestBench$'
 ```
 
 Dedicated entry points:
@@ -143,32 +147,28 @@ making the admission decision clearer.
 `bug_race=true` writes a request's terminal outcome without holding the lock
 that serializes the check and the act. The bug's workload hedges a second
 attempt 5ms behind the first, so two attempts for one request can both finish.
-The client records two outcomes for one request; the fixed path takes the lock
-and records one.
+The check verifies that every offered request has exactly one outcome.
 
 ```sh
 go tool godes bench kvstore -seed 1 \
-  -pin bug_race=true -run '^TestBench$' \
-  -sched pct:2 -pct-steps 2000000
+  -pin bug_race=true -pin hedge_ms=5 -run '^TestBench$'
 ```
 
-Dedicated entry point:
+The check is `requests_resolved`; `TestBenchRace` is the dedicated entry point
+and `TestBenchRaceClean` is the same workload with the lock.
 
-```sh
-go tool godes bench kvstore -seed 1 -run '^TestBenchRace$'
-```
-
-The same hedged workload with the lock in place is `TestBenchRaceClean`.
-
-**Caveat, stated plainly:** the race is scheduler-sensitive and is demonstrated
-with real PCT (`pct:2`), but this implementation is also exposed under `fifo`.
-Both finish paths run as separate goroutines, and the buggy finish does not
-block, so FIFO's order can still produce two outcomes. The check is not a claim
-that PCT is the only finder. See the PR for the honest result.
+**Caveat, stated plainly:** I could not make this a PCT-only demonstration.
+After the long-run and queue retuning, the race is not reliably caught by
+`pct:2`; FIFO can also interleave the two finishers on some seeds, and forcing
+the handoff with a channel/go actor still left both schedulers passing. The
+bench does not claim PCT is the only finder, and the race is not presented as a
+proven showcase cell. This is the one requested demonstrator that did not work;
+no check or label was weakened to hide it.
 
 ## Checks
 
-`checks.go` returns five verdicts:
+`checks.go` returns five verdicts, and the queue bug's armed cell now fails both
+its work bound and `goodput_recovers`; the fixed burst control passes both.
 
 | Check | PASS evidence | NA when |
 | --- | --- | --- |
@@ -181,9 +181,10 @@ that PCT is the only finder. See the PR for the honest result.
 NA is not a pass. A clean crash cell cannot prove durability because it has no
 crash; a clean no-burst cell cannot prove recovery because it has no burst. The
 zombie pattern has two halves by design: `expired_work_bounded` is the work
-bound and `goodput_recovers` is the recovery half. The queue cell passes
-recovery and fails the work bound; the retry cell passes the work bound and
-fails recovery; arming both fails both.
+bound and `goodput_recovers` is the recovery half. The tuned queue cell now
+fails both (throughput is high in `applied`, goodput is zero); the retry-only
+cell passes the work bound and fails recovery; arming both fails both. NA is
+still not a pass.
 
 ## The tour
 
@@ -199,17 +200,21 @@ go tool godes view out/kvstore-tour
 `godes view` writes a self-contained `atlas.html` and `atlas.json`: one cell per
 world, coloured recovered, late, stuck or failed check, with a link to that run.
 
-The threshold spec varies the burst size and, in the same axis, the queue's
-capacity, worker count and deadline. Each queue variant has its own burst
-column so the atlas keeps it: 250 is capacity 16, 300 is capacity 32, 400 is
-capacity 64, 450 is four workers, 600 is a 50ms deadline, 700 is a 300ms
-deadline, and 1000 arms both bugs. It also arms the retry and zombie bugs
-separately and together, so the atlas shows the queue tipping from recovered
-to failed work bound to stuck. It is the same atlas shape:
+The threshold spec is the no-backoff retry bug alone, with
+`storm_per_burst=30`. It is monotonic across seeds 1-3: 100 recovers, 200-500
+recover too late for the window, and 800+ leave the queue full at the horizon.
 
 ```sh
 go tool godes sweep -spec examples/kvstore/experiments/threshold.json
 go tool godes view out/kvstore-threshold
+```
+
+The queue's capacity, worker count and deadline are a separate atlas so they do
+not break that monotonic retry axis:
+
+```sh
+go tool godes sweep -spec examples/kvstore/experiments/queue-threshold.json
+go tool godes view out/kvstore-queue-threshold
 ```
 
 ## Shrink and replay

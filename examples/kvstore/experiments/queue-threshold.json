@@ -1,0 +1,19 @@
+{
+  "note": "The queue's own knobs, separate from the retry threshold so that one stays monotonic. Each column is a queue scenario: capacity 4, 16 and 64; two and four workers; 50ms and 200ms client deadlines. The queue bug is armed in every cell; the queue fill and goodput collapse are the same story the run view shows. Render with: go tool godes view out/kvstore-queue-threshold.",
+  "record": "out/kvstore-queue-threshold",
+  "benches": ["kvstore"],
+  "profiles": ["quiet"],
+  "policies": ["fifo"],
+  "seeds": "1-3",
+  "run": "^TestBench$",
+  "budget": "60s",
+  "shapes": [
+    {"name": "queue-4", "pins": ["burst_requests=400", "bug_queue_zombie=true", "apply_queue=4"]},
+    {"name": "queue-16", "pins": ["burst_requests=450", "bug_queue_zombie=true", "apply_queue=16"]},
+    {"name": "queue-64", "pins": ["burst_requests=500", "bug_queue_zombie=true", "apply_queue=64"]},
+    {"name": "workers-2", "pins": ["burst_requests=550", "bug_queue_zombie=true", "apply_queue=64", "apply_workers=2"]},
+    {"name": "workers-4", "pins": ["burst_requests=600", "bug_queue_zombie=true", "apply_queue=64", "apply_workers=4"]},
+    {"name": "deadline-50", "pins": ["burst_requests=650", "bug_queue_zombie=true", "apply_queue=64", "attempt_timeout_ms=50"]},
+    {"name": "deadline-200", "pins": ["burst_requests=700", "bug_queue_zombie=true", "apply_queue=64", "attempt_timeout_ms=200"]}
+  ]
+}

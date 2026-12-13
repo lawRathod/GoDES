@@ -1,8 +1,8 @@
 // Package kvstore is the GoDES tour: a three-node replicated key-value store
 // over TCP, a bounded FIFO apply queue with a fixed worker pool, a
 // lease-elected leader, a write-ahead log on each node's mounted simulated
-// disk, and an open-loop client with retries and per-request deadlines. Everything is the Go
-// standard library. The system is small on purpose; the point is to show what
+// disk, and an open-loop client with retries and per-request deadlines.
+// Everything is the Go standard library. The system is small on purpose; the point is to show what
 // a GoDES bench declares and what each control exposes.
 //
 // # Run it
@@ -53,18 +53,21 @@
 //	go tool godes bench kvstore -seed 1 -run '^TestBenchStorm$'
 //
 // Zombie queue: the apply workers keep requests whose client deadline has
-// passed, so a burst's stale work fills the queue and goodput collapses.
+// passed and the admission queue is effectively unbounded, so a burst's stale
+// work keeps the workers busy while goodput collapses.
 //
-//	go tool godes bench kvstore -seed 1 -pin bug_queue_zombie=true -pin burst_requests=100 -run '^TestBench$'
+//	go tool godes bench kvstore -seed 1 -pin bug_queue_zombie=true -pin burst_requests=800 -run '^TestBench$'
 //
-// (expired_work_bounded). Dedicated entry point:
+// (expired_work_bounded and goodput_recovers). Dedicated entry point:
 //
 //	go tool godes bench kvstore -seed 1 -run '^TestBenchQueue$'
 //
 // Race: an unlocked check-then-act on a request's terminal outcome. The
-// hedged workload puts two attempts for one request in flight.
+// hedged workload puts two attempts for one request in flight. This is a
+// negative result: it could not be made PCT-only, and the bench does not claim
+// that it is. The check's failing control lives in checks_test.go.
 //
-//	go tool godes bench kvstore -seed 1 -pin bug_race=true -run '^TestBench$' -sched pct:2 -pct-steps 2000000
+//	go tool godes bench kvstore -seed 1 -pin bug_race=true -pin hedge_ms=5 -run '^TestBench$'
 //
 // (requests_resolved). Dedicated entry point:
 //
@@ -73,20 +76,26 @@
 // # The tour
 //
 // The tour spec runs each bug clean and armed, under fifo and pct:2, for seeds
-// 1 through 3. The threshold spec sweeps the burst size and, at distinct burst
-// columns, the queue's capacity, worker count and deadline. Both write records
-// under out/:
+// 1 through 3. The threshold spec is the no-backoff retry bug alone and is
+// monotonic: low bursts recover, middle bursts are late, high bursts stick. The
+// queue's capacity, worker count and deadline are a separate queue atlas so they
+// do not break the retry threshold. The world is 30 virtual seconds, with the
+// baseline to 8s, the burst at 8-10s and the rest of the run after it:
 //
 //	go tool godes sweep -spec examples/kvstore/experiments/tour.json
 //	go tool godes sweep -spec examples/kvstore/experiments/threshold.json
+//	go tool godes sweep -spec examples/kvstore/experiments/queue-threshold.json
 //	go tool godes view out/kvstore-tour
 //	go tool godes view out/kvstore-threshold
+//	go tool godes view out/kvstore-queue-threshold
 //
 // `godes view` on a sweep root writes atlas.html and atlas.json: one cell per
 // world, coloured by outcome, linking to the run that produced it.
 //
-// The queue lanes in the story are queue_depth, queue_wait_p99_ms and
-// expired_work; the run's Details carry the capacity and worker count.
+// The story lanes are offered, goodput, backlog, retries, queue_depth,
+// queue_wait_p99_ms, expired_work, applied, p99_ms and leader. The sampler
+// starts at t=0 and every lane covers the full 30s run; the queue bug's
+// applied lane stays high while goodput goes to zero.
 //
 // Shrink and replay one failing record:
 //

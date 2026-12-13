@@ -315,6 +315,24 @@ func classifyAtlasOutcome(rec atlasRecord) (outcome, detail, check string) {
 	if _, ok := fails["no_wedge"]; ok {
 		return "stuck", "the run stopped making progress", "no_wedge"
 	}
+	if _, ok := fails["goodput_recovers"]; ok {
+		// The tutorial uses goodput_recovers as its recovery rule. A failed
+		// recovery with an empty queue still returned late; a full queue at the
+		// horizon is the stuck branch.
+		full := false
+		if rec.Regime != nil {
+			for _, m := range rec.Regime.Metrics {
+				if m.Name == "queue_depth" && m.End > m.Baseline+1 {
+					full = true
+					break
+				}
+			}
+		}
+		if full {
+			return "stuck", "queue still full at the horizon", "goodput_recovers"
+		}
+		return "late", "returned; the recovery window failed", "goodput_recovers"
+	}
 	if _, ok := fails["state_outlasts_the_trigger"]; ok {
 		// The check is the bench's recovery rule: it can fail either because
 		// the state never came back (stuck) or because it came back too close

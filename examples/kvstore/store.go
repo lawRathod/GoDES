@@ -247,6 +247,17 @@ type server struct {
 	conns  map[net.Conn]struct{}
 }
 
+// queueCapacity is the planted queue bug's other shape: the fixed queue is
+// bounded by apply_queue, while the zombie arm admits almost everything so a
+// burst's stale work has somewhere to wait. The checked queue then keeps that
+// work and spends the worker pool on it instead of dropping it at dequeue.
+func queueCapacity(c Config) int {
+	if c.BugQueueZombie {
+		return 1 << 20
+	}
+	return c.ApplyQueue
+}
+
 func newServer(n *node) (*server, error) {
 	l, err := openLog(n.dir, n.cluster.cfg.BugDirFsync)
 	if err != nil {
@@ -282,7 +293,7 @@ func newServer(n *node) (*server, error) {
 		applied:      map[string]string{},
 		results:      map[uint64]string{},
 		match:        map[string]uint64{},
-		applyQ:       make(chan applyJob, n.cluster.cfg.ApplyQueue),
+		applyQ:       make(chan applyJob, queueCapacity(n.cluster.cfg)),
 		stop:         make(chan struct{}),
 		conns:        map[net.Conn]struct{}{},
 	}, nil
@@ -641,6 +652,9 @@ func (s *server) applyOne(job applyJob) {
 	if expired {
 		s.n.cluster.sys.expiredWork.Add(1)
 	}
+	// The applied counter is server work done, including work the client has
+	// already abandoned. It is the throughput lane next to goodput.
+	s.n.cluster.sys.applied.Add(1)
 	reply := func(resp rpcResponse) {
 		select {
 		case job.reply <- resp:

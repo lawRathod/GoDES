@@ -847,10 +847,10 @@ func TestSweepReusedRootReplays(t *testing.T) {
 	spec := map[string]any{
 		"note":         "root-reuse regression",
 		"record":       recordRoot,
-		"benches":      []string{filepath.Join(root, "examples/workerpool")},
+		"benches":      []string{filepath.Join(root, "examples/kvstore")},
 		"profiles":     []string{"quiet"},
 		"seeds":        "1-3",
-		"run":          "^TestBench$",
+		"run":          "^TestBenchClean$",
 		"budget":       "2m",
 		"cell_timeout": "5m",
 	}
