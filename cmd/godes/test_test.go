@@ -174,6 +174,49 @@ func TestGodesTestSampleModule(t *testing.T) {
 		t.Fatalf("plain go test failed without the seam message:\n%s", out)
 	}
 
+	t.Log("two noisy parent shells give one launch digest and trace")
+	long := "/usr/local/bin:/usr/bin:/bin:/a/very/long/path/one:/another/very/long/path/two"
+	shells := [][]string{
+		{"TERM=xterm-junk", "SSH_AUTH_SOCK=/tmp/ssh-a", "LANG=junk", "PATH=" + long},
+		{"TERM=dumb", "SSH_AUTH_SOCK=/tmp/ssh-b", "LANG=C.UTF-8", "NO_COLOR=1", "PATH=" + long + ":/one/more"},
+	}
+	var shellTrace, shellLaunch string
+	for i, extra := range shells {
+		recordRoot := t.TempDir()
+		out, code := runCmdEnvOverride(t, dir, extra, "go", "tool", "godes", "test", ".",
+			"-seed", "1", "-run", "^TestTwoNodeTCP$", "-record", recordRoot)
+		if code != 0 {
+			t.Fatalf("shell %d: godes test exit %d\\n%s", i, code, out)
+		}
+		record := findRecord(t, recordRoot)
+		b, err := os.ReadFile(record)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var r struct {
+			Inputs struct {
+				Launch struct{ Digest string } `json:"launch"`
+				Trace  struct{ Hash string }   `json:"trace"`
+			} `json:"inputs"`
+		}
+		if err := json.Unmarshal(b, &r); err != nil {
+			t.Fatalf("shell %d: decode %s: %v", i, record, err)
+		}
+		if r.Inputs.Launch.Digest == "" || r.Inputs.Trace.Hash == "" {
+			t.Fatalf("shell %d: record lacks launch/trace: %+v", i, r.Inputs)
+		}
+		if i == 0 {
+			shellLaunch, shellTrace = r.Inputs.Launch.Digest, r.Inputs.Trace.Hash
+			continue
+		}
+		if r.Inputs.Launch.Digest != shellLaunch {
+			t.Fatalf("shell launch digests differ: %s vs %s", shellLaunch, r.Inputs.Launch.Digest)
+		}
+		if r.Inputs.Trace.Hash != shellTrace {
+			t.Fatalf("shell traces differ: %s vs %s", shellTrace, r.Inputs.Trace.Hash)
+		}
+	}
+
 	t.Log("a failing seed replays from its record")
 	out, code = runGodes(".", "-run", "^TestPlantedFailure$", "-v")
 	if code == 0 {
@@ -616,9 +659,28 @@ func runCmd(t *testing.T, dir, name string, args ...string) (string, int) {
 // perturbed replay gets its test-only knob without the baseline run seeing it.
 func runCmdEnv(t *testing.T, dir string, extra []string, name string, args ...string) (string, int) {
 	t.Helper()
+	return runCmdEnvOverride(t, dir, extra, name, args...)
+}
+
+// runCmdEnvOverride is runCmdEnv with the named extra entries replacing any
+// inherited name, so a test can give the parent shell a different PATH.
+func runCmdEnvOverride(t *testing.T, dir string, extra []string, name string, args ...string) (string, int) {
+	t.Helper()
+	base := sanitizedEnv()
+	for _, kv := range extra {
+		key, _, _ := strings.Cut(kv, "=")
+		kept := base[:0]
+		for _, have := range base {
+			haveKey, _, _ := strings.Cut(have, "=")
+			if haveKey != key {
+				kept = append(kept, have)
+			}
+		}
+		base = kept
+	}
 	cmd := exec.Command(name, args...)
 	cmd.Dir = dir
-	cmd.Env = append(sanitizedEnv(), extra...)
+	cmd.Env = append(base, extra...)
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		return string(out), 0
@@ -734,4 +796,45 @@ func findRecord(t *testing.T, root string) string {
 		t.Fatalf("no record.json under %s", root)
 	}
 	return found
+}
+
+// TestDstfaultUnarmedTraceContract is the tag-set contract: the same no-fault
+// cell built with dstseam and with dstseam,dstfault must have one trace. The
+// control adds one goroutine and must move the trace, so the equality check
+// cannot pass by ignoring scheduling.
+func TestDstfaultUnarmedTraceContract(t *testing.T) {
+	requireOverlay(t)
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := writeSampleModule(t, root)
+	overlay, err := overlayFor(root, "dstseam")
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := []string{
+		"DSTSEED=1", "GODES_ROOT=" + root, "GODES_RUN_GODES_ROOT=" + root,
+		"GODES_RUN_DIRTY=0", "GOMAXPROCS=1", "GODEBUG=asyncpreemptoff=1",
+		"GOTOOLCHAIN=local", "GOWORK=off",
+	}
+	run := func(tags, test string) traceLine {
+		t.Helper()
+		out, code := runCmdEnv(t, dir, env, "go", "test",
+			"-tags", tags, "-overlay", overlay, "-mod=mod", "-count=1", ".",
+			"-run", "^"+test+"$", "-v")
+		if code != 0 {
+			t.Fatalf("%s/%s: exit %d\n%s", tags, test, code, out)
+		}
+		return oneTrace(t, out, tags+"/"+test)
+	}
+	quiet := run("dstseam", "TestDstfaultUnarmed")
+	faults := run("dstseam,dstfault", "TestDstfaultUnarmed")
+	if quiet != faults {
+		t.Fatalf("dstfault changed an unarmed trace: %v vs %v", quiet, faults)
+	}
+	control := run("dstseam,dstfault", "TestDstfaultControl")
+	if control == quiet {
+		t.Fatalf("the extra-goroutine control did not move the trace: %v", control)
+	}
 }

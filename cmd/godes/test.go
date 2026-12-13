@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"sort"
 	"strings"
 	"sync"
 	"syscall"
@@ -177,15 +178,46 @@ func runGodesTest(args []string, stdout, stderr io.Writer) error {
 		"-count=1",
 	}
 	cmdArgs = append(cmdArgs, opts.args...)
+
+	// Options.Env is code, not shell state. Run the selected test once with a
+	// probe file and no world, then launch the real run from a closed
+	// environment containing exactly the names it reported. The probe uses
+	// the same build, overlay and selector, so its binary is the one the real
+	// run reuses from the Go cache.
+	probe, err := os.CreateTemp("", "godes-env-probe-")
+	if err != nil {
+		return fmt.Errorf("godes test: env probe: %w", err)
+	}
+	probePath := probe.Name()
+	_ = probe.Close()
+	defer os.Remove(probePath)
+	probeCmd := exec.Command("go", cmdArgs...)
+	probeCmd.Dir = cwd
+	probeCmd.Env = testEnv(opts, cwd, root, tags, overlay, nil, probePath)
+	var probeOut bytes.Buffer
+	probeCmd.Stdout = &probeOut
+	probeCmd.Stderr = &probeOut
+	probeErr := probeCmd.Run()
+	declared, readErr := readEnvProbe(probePath)
+	if readErr != nil {
+		return fmt.Errorf("godes test: env probe: %w", readErr)
+	}
+	if probeErr != nil && len(declared) == 0 {
+		return fmt.Errorf("godes test: env probe failed before reporting Options.Env (exit: %v):\n%s", probeErr, tailLines(probeOut.String(), 12))
+	}
+
 	cmd := exec.Command("go", cmdArgs...)
 	cmd.Dir = cwd
-	cmd.Env = testEnv(opts, cwd, root, tags, overlay)
+	cmd.Env = testEnv(opts, cwd, root, tags, overlay, declared, "")
 	cmd.Stdin = os.Stdin
 	var out bytes.Buffer
 	cmd.Stdout = io.MultiWriter(stdout, &out)
 	cmd.Stderr = io.MultiWriter(stderr, &out)
 
 	fmt.Fprintf(stdout, "# godes test: tags=%s profile=%s\n", tags, profileOr(opts.faults, "quiet"))
+	if len(declared) > 0 {
+		fmt.Fprintf(stdout, "# godes test: env probe: %d declared name(s)\n", len(declared))
+	}
 	fmt.Fprintf(stdout, "# modfile: %s (removed after the run)\n", mf.path)
 	fmt.Fprintf(stdout, "# cd %s && go %s\n", cwd, strings.Join(cmdArgs, " "))
 
@@ -277,7 +309,7 @@ func parseTestArgs(args []string) (testOptions, error) {
 // (which would otherwise override every declared seed). The GODES_RUN_* names
 // are the replay description a record writes: where the command ran, which
 // checkout supplied the overlay, and whether its tree was dirty.
-func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
+func testEnv(o testOptions, cwd, root, tags, overlay string, declared []string, probe string) []string {
 	env := map[string]string{
 		"GOMAXPROCS":  "1",
 		"GODEBUG":     appendDebug(os.Getenv("GODEBUG"), "asyncpreemptoff=1"),
@@ -285,7 +317,7 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 		// -modfile cannot be used in workspace mode; the generated file is the
 		// module graph for this run.
 		"GOWORK":                 "off",
-		"PATH":                   canonicalPath(os.Getenv("PATH")),
+		"PATH":                   runPath,
 		"DSTFAULTS":              profileOr(o.faults, "quiet"),
 		"DSTSCHED":               firstNonEmpty(o.sched, "fifo"),
 		"GODES_RUN_DIR":          cwd,
@@ -316,27 +348,54 @@ func testEnv(o testOptions, cwd, root, tags, overlay string) []string {
 		}
 		env["DST_RECORD"] = record
 	}
-	out := make([]string, 0, len(os.Environ())+len(env))
-	for _, kv := range os.Environ() {
+	if probe != "" {
+		env["GODES_ENV_PROBE"] = probe
+	}
+	out := mergeEnv(launchEnv(declared), env)
+	// These names are selectors, not ambient world state. godes.Run re-execs
+	// a seed with its own DSTSEED; the parent must not adopt the shell's.
+	drop := map[string]bool{"GODES_SEED_CHILD": true}
+	if o.seed == "" {
+		drop["DSTSEED"] = true
+	}
+	if o.pctSteps == "" {
+		drop["DSTPCTSTEPS"] = true
+	}
+	if o.record == "" {
+		drop["DST_RECORD"] = true
+	}
+	filtered := out[:0]
+	for _, kv := range out {
 		name, _, _ := strings.Cut(kv, "=")
-		if name == "GODES_SEED_CHILD" {
-			continue
+		if !drop[name] {
+			filtered = append(filtered, kv)
 		}
-		if name == "DSTSEED" && o.seed == "" {
-			continue
-		}
-		if name == "DSTPCTSTEPS" && o.pctSteps == "" {
-			continue
-		}
-		if _, set := env[name]; set {
-			continue
-		}
-		out = append(out, kv)
 	}
-	for k, v := range env {
-		out = append(out, k+"="+v)
+	return filtered
+}
+
+// readEnvProbe returns the distinct Options.Env names the probe test binary
+// wrote, in a stable order. A missing file is an empty declaration.
+func readEnvProbe(path string) ([]string, error) {
+	b, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
 	}
-	return out
+	if err != nil {
+		return nil, err
+	}
+	seen := map[string]bool{}
+	var names []string
+	for _, line := range strings.Split(string(b), "\n") {
+		name := strings.TrimSpace(line)
+		if name == "" || seen[name] {
+			continue
+		}
+		seen[name] = true
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 // boolToken is a boolean's environment form: "1" or "0".

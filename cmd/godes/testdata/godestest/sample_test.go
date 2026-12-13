@@ -213,3 +213,32 @@ func TestPerturbedGoroutine(t *testing.T) {
 		})
 	})
 }
+
+// TestDstfaultUnarmed is a no-fault cell for the tag-set contract. The same
+// body must trace identically when built with dstseam and with
+// dstseam,dstfault.
+func TestDstfaultUnarmed(t *testing.T) {
+	godes.Run(t, godes.Options{Seeds: []int64{1}}, func(w *godes.World) {
+		w.Node("tag", godes.NodeOptions{}, func() {
+			done := make(chan struct{})
+			go func() { close(done) }()
+			<-done
+		})
+	})
+}
+
+// TestDstfaultControl is the failing control for the contract: one extra
+// goroutine must move the trace, so an equality check that ignores a real
+// scheduling change cannot pass.
+func TestDstfaultControl(t *testing.T) {
+	godes.Run(t, godes.Options{Seeds: []int64{1}}, func(w *godes.World) {
+		w.Node("tag", godes.NodeOptions{}, func() {
+			done := make(chan struct{})
+			go func() { close(done) }()
+			<-done
+			extra := make(chan struct{})
+			go func() { close(extra) }()
+			<-extra
+		})
+	})
+}

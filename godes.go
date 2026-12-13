@@ -155,6 +155,28 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 	if fn == nil {
 		t.Fatalf("godes: Run needs a world function")
 	}
+	// godes test runs this binary once with GODES_ENV_PROBE before the real
+	// launch, only to learn the names in Options.Env. Those names are code,
+	// not shell state; the probe writes them and returns before any world.
+	if probe := os.Getenv("GODES_ENV_PROBE"); probe != "" {
+		f, err := os.OpenFile(probe, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+		if err != nil {
+			t.Fatalf("godes: env probe %s: %v", probe, err)
+		}
+		for _, name := range opts.Env {
+			if name == "" {
+				continue
+			}
+			if _, err := fmt.Fprintln(f, name); err != nil {
+				_ = f.Close()
+				t.Fatalf("godes: env probe %s: %v", probe, err)
+			}
+		}
+		if err := f.Close(); err != nil {
+			t.Fatalf("godes: env probe %s: %v", probe, err)
+		}
+		return
+	}
 	if present, active := rtseam.SeamState(); !present {
 		t.Fatalf("godes: this build carries no runtime seam, so the world would be the real one: " +
 			"run the test with `go tool godes test`, which adds -tags dstseam,dstfault and the generated overlay " +
