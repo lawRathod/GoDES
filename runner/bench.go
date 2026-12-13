@@ -1104,6 +1104,7 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 					if v := doseVerdict(sched, b.RequiresNet, driveMarkMs); v != nil {
 						verdicts = append(verdicts, *v)
 					}
+					verdicts = append(verdicts, *pctChangePointVerdict())
 					if b.Details != nil {
 						details = b.Details(sys)
 					}
@@ -1469,6 +1470,40 @@ func fingerprintOf(r Record) string {
 		fmt.Fprintf(h, "envelope %s\n", r.Envelope)
 	}
 	return hex.EncodeToString(h.Sum(nil))[:16]
+}
+
+// pctChangePointVerdict is the PCT reachability check. A pct run draws d-1
+// change points from [1,k]; a point beyond the run's actual scheduling
+// decisions never fires, so the run did not exercise the policy it named.
+// The sched block already records both values; this verdict makes the miss
+// loud instead of leaving a silent FIFO-shaped result.
+func pctChangePointVerdict() *Verdict {
+	return pctChangePointVerdictOf(schedBlock())
+}
+
+func pctChangePointVerdictOf(st *Sched) *Verdict {
+	if st == nil || st.Policy != "pct" {
+		return &Verdict{Name: "pct_change_points_reached", State: Na,
+			Detail: "the scheduler is not pct, so there is no change point to reach"}
+	}
+	if len(st.ChangePoints) == 0 {
+		return &Verdict{Name: "pct_change_points_reached", State: Pass,
+			Detail: fmt.Sprintf("pct d=%d has no change points (step_count=%d)", st.Depth, st.StepCount)}
+	}
+	var beyond []string
+	for _, cp := range st.ChangePoints {
+		if uint64(cp) > st.StepCount {
+			beyond = append(beyond, strconv.FormatUint(uint64(cp), 10))
+		}
+	}
+	if len(beyond) > 0 {
+		return &Verdict{Name: "pct_change_points_reached", State: Fail,
+			Detail: fmt.Sprintf("pct d=%d steps=%d change point(s) %s beyond step_count=%d; lower -pct-steps or lengthen the run",
+				st.Depth, st.Steps, strings.Join(beyond, ","), st.StepCount)}
+	}
+	return &Verdict{Name: "pct_change_points_reached", State: Pass,
+		Detail: fmt.Sprintf("pct d=%d steps=%d change point(s)=%v within step_count=%d",
+			st.Depth, st.Steps, st.ChangePoints, st.StepCount)}
 }
 
 func doseVerdict(sched *faults.Schedule, netPlane bool, driveMarkMs int64) *Verdict {
