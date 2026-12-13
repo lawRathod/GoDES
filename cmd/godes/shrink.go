@@ -385,7 +385,12 @@ func shrinkEnv(rec replayRecord) []string {
 	env := replayEnv(rec)
 	out := env[:0]
 	for _, kv := range env {
-		if strings.HasPrefix(kv, "DSTFAULTS_RESOLVED=") {
+		// A candidate deliberately changes the resolved schedule, so it cannot
+		// carry the source record's launch or binary guard: that guard exists to
+		// refuse a *replay* of the same world, not to pin a shrink candidate.
+		if strings.HasPrefix(kv, "DSTFAULTS_RESOLVED=") ||
+			strings.HasPrefix(kv, "GODES_REPLAY_BINARY=") ||
+			strings.HasPrefix(kv, "GODES_REPLAY_LAUNCH=") {
 			continue
 		}
 		out = append(out, kv)

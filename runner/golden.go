@@ -38,6 +38,8 @@ var volatileRecordFields = []VolatileField{
 	{Path: "inputs.package_dir", Why: "absolute host path of the package the test process ran in"},
 	{Path: "inputs.test_timeout", Why: "go test's wall-clock guard; replay restores it, but a run that finished before it has the same behaviour for every value, so it is not a world selector"},
 	{Path: "inputs.trace", Why: "schedule-trace digest; park sites are caller PCs, so it moves with the binary's layout and is replay's evidence, not a behaviour golden"},
+	{Path: "inputs.launch", Why: "canonical command vector; the checkout root is normalised, but the host PATH and cwd are part of the launch, not the run's world"},
+	{Path: "inputs.binary", Why: "content hash of the test binary; a rebuild changes it even when the run's checks do not"},
 }
 
 // hostOnlyRecordFields are observations that describe the machine, not the

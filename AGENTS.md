@@ -148,11 +148,21 @@ backwards: fix a violation rather than listing it.
   A phase portrait appears when the record has series named `offered` and `goodput`; it clips to the
   before/after branch range by default and marks the burst excursion off-chart, with a Full scale
   toggle.
+- Every new record carries `inputs.launch.digest` (a canonical hash of the test binary's argv, cwd
+  and launch environment, with the checkout root replaced by `<ROOT>`) and `inputs.binary.sha256`
+  (the test binary's content hash). `godes replay` rebuilds the same command and refuses a different
+  launch or binary before the bubble. Builds use `-trimpath -buildvcs=false` so a checkout at the
+  same commit has the same binary at any path. The digest includes only launch-shaping names
+  (toolchain, PATH, cwd, argv and the runner's selectors); a bench's declared world names are typed
+  `inputs.env` values and are compared there. A record with neither field predates the guard and
+  still replays.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the
   first divergent event's index, kind, goroutine and site, including one past the 262,144-event
-  prefix when it falls in the retained tail.
+  prefix when it falls in the retained tail. The event's `site` is diagnostic: a park's site is a
+  caller PC and is not in the trace hash, so replay reports the first difference in the hashed
+  fields (kind, actor, goroutine), not a layout-only PC move.
 - `go tool godes shrink <record.json> [-o DIR] [-max-runs N] [-v]` shrinks a failing armed record's
   fault schedule only. Every candidate reruns the record's own command in a fresh process with the
   same seed, pins, environment and scheduler and a changed resolved schedule (`DSTFAULTS_RESOLVED`),

@@ -378,7 +378,7 @@ func replayEnv(rec replayRecord) []string {
 		"DSTWINDOW", "DSTPIN", "DSTPINFILE", "DSTSTRICT", "DSTFAULTS_RESOLVED", "DST_RECORD",
 		"DST_RECORD_TAGS", "DST_RECORD_OVERLAY", "GODES_SEED_CHILD", "GODES_RUN_TARGET",
 		"GODES_RUN_DIR", "GODES_RUN_TEST_FN", "GODES_RUN_GODES_ROOT", "GODES_RUN_DIRTY",
-		"GODES_EXPERIMENT",
+		"GODES_EXPERIMENT", "GODES_REPLAY_BINARY", "GODES_REPLAY_LAUNCH",
 	} {
 		drop[name] = true
 	}
@@ -409,6 +409,12 @@ func replayEnv(rec replayRecord) []string {
 	)
 	if in.Strict {
 		out = append(out, "DSTSTRICT=1")
+	}
+	if in.Binary.SHA256 != "" {
+		out = append(out, "GODES_REPLAY_BINARY="+in.Binary.SHA256)
+	}
+	if in.Launch.Digest != "" {
+		out = append(out, "GODES_REPLAY_LAUNCH="+in.Launch.Digest)
 	}
 	if len(in.Pins) > 0 {
 		out = append(out, "DSTPIN="+strings.Join(in.Pins, ","))
@@ -542,6 +548,25 @@ func compareReplayInputs(want, got *runner.Inputs) []string {
 	add("pins", want.Pins, got.Pins)
 	add("sched", want.Sched, got.Sched)
 	add("nodes", want.Nodes, got.Nodes)
+	// These are typed launch inputs. A row written before one existed has no
+	// expected value and keeps replaying; a new row compares it.
+	if want.BudgetMs != 0 {
+		add("budget_ms", want.BudgetMs, got.BudgetMs)
+	}
+	if want.TestFn != "" {
+		add("test_fn", want.TestFn, got.TestFn)
+	}
+	if want.TestTimeout != "" {
+		add("test_timeout", want.TestTimeout, got.TestTimeout)
+	}
+	// A record written before these fields existed has no expected launch or
+	// binary. It still replays; a new record compares both.
+	if want.Launch.Digest != "" {
+		add("launch", want.Launch, got.Launch)
+	}
+	if want.Binary.SHA256 != "" {
+		add("binary", want.Binary, got.Binary)
+	}
 	return diffs
 }
 
@@ -750,7 +775,11 @@ func firstTraceDivergence(wantDir, gotDir string, want, got runner.TraceRecord) 
 }
 
 func sameTraceEvent(a, b traceEvent) bool {
-	return a.Kind == b.Kind && a.Actor == b.Actor && a.Goid == b.Goid && a.Parent == b.Parent
+	// Parent is a diagnostic label, not part of the trace hash: a park's
+	// parent is the caller PC and a spawn's is the parent goroutine. A
+	// build-layout change moves the PC without changing what ran, so it must
+	// not become the first reported divergence.
+	return a.Kind == b.Kind && a.Actor == b.Actor && a.Goid == b.Goid
 }
 
 func traceKindName(k uint8) string {

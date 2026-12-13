@@ -350,6 +350,13 @@ type Inputs struct {
 	// binary. It reaches the bubble in argv, so both its value and its argv
 	// width are part of the launch layout replay must reproduce.
 	TestTimeout string `json:"test_timeout,omitempty"`
+	// Launch is the canonical command vector (argv, cwd, environment) that
+	// started the test binary, with the checkout root replaced by <ROOT>.
+	// Replay refuses a different one before the bubble.
+	Launch LaunchInput `json:"launch,omitempty"`
+	// Binary is the content hash of the test binary that wrote this row.
+	// Replay rebuilds the same command and refuses a different binary.
+	Binary BinaryInput `json:"binary,omitempty"`
 	// Strict is the raw-syscall verdict's mode, which can change the checks.
 	Strict bool `json:"strict,omitempty"`
 	// Env is the host environment that selected or shaped the run: every name
@@ -572,6 +579,8 @@ func inputsOf[S any](b Bench[S], seed int64, arm, profile string, sched *faults.
 		Strict:      env.strict,
 		Env:         env.env,
 		Nodes:       nodes,
+		Launch:      launchInput(),
+		Binary:      binaryInput(),
 	}
 	if cwd, err := os.Getwd(); err == nil {
 		in.PackageDir = cwd
