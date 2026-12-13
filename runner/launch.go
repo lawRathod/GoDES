@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -25,6 +26,10 @@ type LaunchInput struct {
 type BinaryInput struct {
 	SHA256 string `json:"sha256"`
 }
+
+// BinaryUnreadable is the sentinel a record carries when the test binary could
+// not be hashed. It is never a valid content hash, and replay refuses it.
+const BinaryUnreadable = "unreadable"
 
 // launchInput canonicalises the child's launch vector. The record already
 // stores the typed selectors and the declared environment; this digest is the
@@ -171,6 +176,22 @@ func cosmeticTestFlag(arg string) bool {
 		strings.HasPrefix(arg, "--test.coverprofile=")
 }
 
+// currentBuildTags is the actual -tags setting the linker recorded. It is the
+// value a record and a replay compare; a selected-tag environment variable is
+// only a fallback for a stock build that has none.
+func currentBuildTags() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return ""
+	}
+	for _, s := range info.Settings {
+		if s.Key == "-tags" {
+			return s.Value
+		}
+	}
+	return ""
+}
+
 var (
 	binaryOnce   sync.Once
 	binaryDigest string
@@ -182,18 +203,18 @@ func binaryInput() BinaryInput {
 	binaryOnce.Do(func() {
 		exe, err := os.Executable()
 		if err != nil {
-			binaryDigest = "unreadable"
+			binaryDigest = BinaryUnreadable
 			return
 		}
 		f, err := os.Open(exe)
 		if err != nil {
-			binaryDigest = "unreadable"
+			binaryDigest = BinaryUnreadable
 			return
 		}
 		defer f.Close()
 		h := sha256.New()
 		if _, err := io.Copy(h, f); err != nil {
-			binaryDigest = "unreadable"
+			binaryDigest = BinaryUnreadable
 			return
 		}
 		binaryDigest = hex.EncodeToString(h.Sum(nil))
@@ -207,6 +228,11 @@ func binaryInput() BinaryInput {
 func checkReplayGuard(t interface{ Fatalf(string, ...any) }, host *hostEnv) {
 	if host == nil {
 		return
+	}
+	if want := host.get("GODES_REPLAY_TAGS"); want != "" {
+		if got := currentBuildTags(); got != want {
+			t.Fatalf("runner: the rerun was built with tags %q, but the record was built with tags %q", got, want)
+		}
 	}
 	if want := host.get("GODES_REPLAY_BINARY"); want != "" {
 		if got := binaryInput().SHA256; got != want {

@@ -155,7 +155,13 @@ backwards: fix a violation rather than listing it.
   same commit has the same binary at any path. The digest includes only launch-shaping names
   (toolchain, PATH, cwd, argv and the runner's selectors); a bench's declared world names are typed
   `inputs.env` values and are compared there. A record with neither field predates the guard and
-  still replays.
+  still replays. A record whose binary hash is `unreadable` is refused, never treated as equal to
+  another unreadable row.
+- A record's `tags` come from the test binary's actual `-tags` build setting, and replay passes them
+  to the child as `GODES_REPLAY_TAGS`: a rerun built with a different set is refused by name before
+  the binary hash. `cmd/godes`'s `tagsForProfile` is the one rule for choosing quiet or fault tags;
+  `temporal-faults` is the explicit registration for a quiet cell that declares node faults, and the
+  ordinary `temporal` registration keeps the tags its showcase records were made with.
 - `go tool godes replay <record.json>` reruns the row through `godes bench` or `godes test` as its
   `inputs.kind` says and compares the fingerprint and trace digest. A different toolchain, overlay
   digest, x/sys version, commit or dirty tree is refused before anything runs; a mismatch names the

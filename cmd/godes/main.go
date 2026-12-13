@@ -528,10 +528,7 @@ func benchRun(args []string) error {
 	if err != nil {
 		return err
 	}
-	tags := spec.QuietTags
-	if !isQuiet(faults) {
-		tags = spec.FaultTags
-	}
+	tags := tagsForProfile(spec, faults)
 	goBin := "go"
 	overlay, err := overlayFor(root, tags)
 	if err != nil {
@@ -1300,6 +1297,18 @@ func mergeEnv(base []string, extra map[string]string) []string {
 }
 
 func withEnv(base []string, extra map[string]string) []string { return mergeEnv(base, extra) }
+
+// tagsForProfile is the one place a bench's build tags are chosen from its
+// registration and the cell's profile. A bench that needs the fault seam even
+// for a quiet cell has its own registration with dstfault in QuietTags; the
+// ordinary temporal registration deliberately keeps the tag set its showcase
+// records were made with.
+func tagsForProfile(spec benchSpec, profile string) string {
+	if isQuiet(profile) {
+		return spec.QuietTags
+	}
+	return spec.FaultTags
+}
 
 func isQuiet(profile string) bool {
 	switch profile {

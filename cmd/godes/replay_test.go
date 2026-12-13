@@ -312,3 +312,26 @@ func TestCompareReplayInputsNamesLaunchAndBinary(t *testing.T) {
 		t.Fatalf("old record gained differences: %v", diffs)
 	}
 }
+
+func TestReplayRefusesUnreadableBinary(t *testing.T) {
+	root, err := benchRoot("")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := replayRecord{
+		Toolchain: currentToolchain(),
+		Tags:      "integration,dstseam",
+		XSys:      runner.XSysVersion(root),
+		Commit:    runner.HeadCommit(root),
+		Inputs: &runner.Inputs{
+			Binary: runner.BinaryInput{SHA256: runner.BinaryUnreadable},
+		},
+	}
+	if overlay, err := overlayFor(root, rec.Tags); err == nil {
+		rec.Overlay = runner.OverlayDigest(overlay)
+	}
+	err = checkReplayIdentity(rec, root)
+	if err == nil || !strings.Contains(err.Error(), "could not hash its test binary") {
+		t.Fatalf("unreadable binary = %v, want the replay refusal", err)
+	}
+}

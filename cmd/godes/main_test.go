@@ -440,3 +440,17 @@ func TestEnvironmentResolvesPinFile(t *testing.T) {
 		t.Fatalf("DSTPINFILE not resolved to %s in %v", path, env)
 	}
 }
+
+func TestTagsForProfileIsOneRule(t *testing.T) {
+	temporal := benchSpec{QuietTags: "integration,dstseam", FaultTags: "integration,dstseam,dstfault"}
+	if got := tagsForProfile(temporal, "quiet"); got != temporal.QuietTags {
+		t.Fatalf("quiet tags = %q, want %q", got, temporal.QuietTags)
+	}
+	if got := tagsForProfile(temporal, "adversarial"); got != temporal.FaultTags {
+		t.Fatalf("fault tags = %q, want %q", got, temporal.FaultTags)
+	}
+	faults := benchSpec{QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault"}
+	if got := tagsForProfile(faults, "quiet"); got != faults.QuietTags {
+		t.Fatalf("faults-registration quiet tags = %q, want %q", got, faults.QuietTags)
+	}
+}
