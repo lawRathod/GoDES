@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"github.com/lawRathod/GoDES/net/seam"
 	"os"
@@ -14,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -773,11 +775,27 @@ func pathToken(s string) string {
 	return out
 }
 
-// newRunDir creates and returns <root>/<bench>/<exp>/<stamp>-s<seed> for a run that starts at `at`.
+// mkdirRecordDir is the mkdir syscall newRunDir uses. A test replaces it to
+// record the fixed call sequence; production uses the direct syscall so no
+// PathError is allocated for an existing parent.
+var mkdirRecordDir = syscall.Mkdir
+
+// newRunDir creates and returns <root>/<bench>/<exp>/<stamp>-s<seed> for a run
+// that starts at `at`. It walks the same three components with the same direct
+// mkdir calls every time, so an existing <bench>/<exp> and a missing one do
+// not change the pre-bubble filesystem work or allocate a PathError. The run
+// directory itself is always new; a same-second collision takes the next
+// suffix.
 func newRunDir(root, bench, exp string, seed int64, at time.Time) (string, error) {
-	base := filepath.Join(root, pathToken(bench), pathToken(exp))
-	if err := os.MkdirAll(base, 0o755); err != nil {
-		return "", fmt.Errorf("runner: creating %s: %w", base, err)
+	if err := os.MkdirAll(root, 0o755); err != nil {
+		return "", fmt.Errorf("runner: creating %s: %w", root, err)
+	}
+	benchDir := filepath.Join(root, pathToken(bench))
+	base := filepath.Join(benchDir, pathToken(exp))
+	for _, dir := range []string{benchDir, base} {
+		if err := mkdirRecordDir(dir, 0o755); err != nil && !errors.Is(err, syscall.EEXIST) {
+			return "", fmt.Errorf("runner: creating %s: %w", dir, err)
+		}
 	}
 	id := fmt.Sprintf("%s-s%d", runStamp(at), seed)
 	for n := 1; ; n++ {
@@ -786,10 +804,10 @@ func newRunDir(root, bench, exp string, seed int64, at time.Time) (string, error
 			name = fmt.Sprintf("%s-%d", id, n)
 		}
 		dir := filepath.Join(base, name)
-		switch err := os.Mkdir(dir, 0o755); {
+		switch err := mkdirRecordDir(dir, 0o755); {
 		case err == nil:
 			return dir, nil
-		case os.IsExist(err):
+		case errors.Is(err, syscall.EEXIST):
 			// Taken by a run in the same second; try the next suffix.
 		default:
 			return "", fmt.Errorf("runner: creating %s: %w", dir, err)
