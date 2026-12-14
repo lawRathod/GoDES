@@ -304,6 +304,13 @@ backwards: fix a violation rather than listing it.
   then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
   `"charged_to_clock": true`, a field omitted when the mode is off.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
+- A `delay` draws its extra latency from `Fault.Jitter`. `Dist` selects the draw: `uniform` (the
+  zero value, spread evenly over [0, Jitter]) or `exp` (an exponential with mean Jitter, rounded to
+  whole milliseconds and capped at 20× the mean, `faults.ExpJitterCap`). A `Dist` is valid only on
+  a Delay with Jitter > 0. The record's resolved schedule states it, replay rebuilds it, and shrink
+  may lower Jitter but never changes Dist. The base policy's `SimpleNetworkConfig.LatencyDist` is
+  `normal` (the zero value, Box-Muller with LatencyJitter as the standard deviation) or `exp` under
+  the same cap and rounding, drawn from its existing substream.
 - `record.json`'s `wedge` block is present only when a run stopped making progress: `reason` is
   `deadlock` (synctest found every goroutine in the bubble durably blocked with no timer while the
   body was still running) or `budget` (the wall budget expired while the bubble was still live). Each

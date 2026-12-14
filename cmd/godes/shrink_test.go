@@ -299,3 +299,33 @@ func findArmedRecord(t *testing.T, root string) string {
 	}
 	return found[0]
 }
+
+// acceptAllEval reports the target failure for every candidate, so the dose
+// search walks each value down to the floor the schedule's own validation
+// allows.
+type acceptAllEval struct{}
+
+func (acceptAllEval) Eval([]runner.FaultInput) (shrinkEvidence, error) {
+	return shrinkEvidence{Outcome: "ran", Checks: []runner.CheckRecord{{Name: "planted", State: runner.Fail.String()}}}, nil
+}
+
+// TestShrinkLowersExpJitterWithoutChangingDist pins the interaction between the
+// dose search and the draw shape: Jitter may fall, but Dist survives, and the
+// floor is 1ms because an exp draw with no mean is not a schedule.
+func TestShrinkLowersExpJitterWithoutChangingDist(t *testing.T) {
+	in := &runner.Inputs{Seed: 7, Faults: []runner.FaultInput{{
+		Site: "machine.write", Kind: "delay", Rate: 1000, Jitter: "40ms", Dist: "exp",
+	}}}
+	red := newReducer(acceptAllEval{}, in, failureSignature{Outcome: "ran", Checks: []string{"planted"}}, 100, false, io.Discard)
+	red.shrink()
+	if len(red.best) != 1 {
+		t.Fatalf("shrunk schedule has %d faults, want 1: %+v", len(red.best), red.best)
+	}
+	f := red.best[0]
+	if f.Dist != "exp" {
+		t.Fatalf("shrunk dist = %q, want exp: the search changed the draw shape", f.Dist)
+	}
+	if f.Jitter != "1ms" {
+		t.Fatalf("shrunk jitter = %q, want the 1ms floor exp needs", f.Jitter)
+	}
+}

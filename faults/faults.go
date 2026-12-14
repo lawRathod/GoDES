@@ -187,6 +187,42 @@ func itoa(v int64) string {
 // the harness schedule already samples on.
 const Quantum = 100 * time.Millisecond
 
+// Dist names the shape of a Delay's drawn jitter.
+type Dist string
+
+const (
+	// DistUniform spreads the extra delay evenly over [0, Jitter]. It is the
+	// zero value, so every declaration written before Dist existed keeps the
+	// shape it had.
+	DistUniform Dist = ""
+	// DistExp draws the extra delay from an exponential distribution with mean
+	// Jitter, in whole milliseconds, capped at ExpJitterCap times the mean.
+	DistExp Dist = "exp"
+)
+
+// ExpJitterCap bounds one exponential Jitter draw at this multiple of its mean, so a
+// single unlucky draw cannot park a message for minutes behind a 5 ms jitter.
+const ExpJitterCap = 20
+
+// uniformName is the explicit spelling of DistUniform, accepted where a
+// declaration is parsed so "uniform" and the absent field mean the same draw.
+const uniformName = "uniform"
+
+// knownDist reports whether d names a draw shape. The empty value and the
+// explicit "uniform" are the same shape.
+func knownDist(d Dist) bool {
+	return d == DistUniform || d == uniformName || d == DistExp
+}
+
+// String names the distribution, so a validation message and the profile dump
+// say "uniform" instead of an empty field.
+func (d Dist) String() string {
+	if d == DistUniform {
+		return uniformName
+	}
+	return string(d)
+}
+
 // Fault is one declared fault: a primitive at a site, over a window, drawn from a seed.
 type Fault struct {
 	// Site is where the fault is injected. Required, and not restricted to the universal
@@ -223,7 +259,14 @@ type Fault struct {
 	// Bandwidth fault and must be positive.
 	Bandwidth uint64
 	Offset    time.Duration
-	Jitter    time.Duration
+	// Jitter is the spread a Delay draws per event: the upper bound of a
+	// uniform draw, or the mean of an exponential one (see Dist). It is zero
+	// for every other kind.
+	Jitter time.Duration
+	// Dist selects the shape of the drawn Jitter: DistUniform (the zero value)
+	// spreads evenly over [0, Jitter], DistExp draws an exponential with mean
+	// Jitter. It is valid only on a Delay with Jitter > 0.
+	Dist Dist
 
 	Repeat uint64
 
@@ -237,8 +280,9 @@ type Mag struct {
 	Scale uint64
 	// Offset is elapsed time, forward only.
 	Offset time.Duration
-	// Jitter is elapsed time, forward only: the extra delay DRAWN for this event, already resolved (a value in
-	// [0, the declared Jitter]). A site adds it to its delay; a site that cannot jitter reads nothing here.
+	// Jitter is elapsed time, forward only: the extra delay DRAWN for this event, already resolved
+	// (a value in [0, the declared Jitter], or up to ExpJitterCap times it when the declaration
+	// asked for DistExp). A site adds it to its delay; a site that cannot jitter reads nothing here.
 	Jitter time.Duration
 }
 
@@ -321,6 +365,7 @@ var (
 	ErrBadScale    = errors.New("faults: Scale is meaningful only for magnitude kinds, and >= 1000 for the clock")
 	ErrBadOffset   = errors.New("faults: Offset is Skew only, and forward (>= 0)")
 	ErrBadJitter   = errors.New("faults: Jitter is Delay only, and forward (>= 0)")
+	ErrBadDist     = errors.New("faults: Dist must be uniform or exp, only on a Delay with Jitter > 0")
 	ErrBadDraw     = errors.New("faults: unknown Draw mode")
 	// ErrUnknownNode is a fault that names a node the run did not declare. The
 	// schedule's caller supplies the declared names, so the refusal happens when
@@ -362,9 +407,9 @@ func checkKindSite(f Fault) error {
 		if f.End == 0 {
 			return fmt.Errorf("%w: %s needs an End to restart or resume at", ErrBadNodeFault, f.Kind)
 		}
-		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 {
-			return fmt.Errorf("%w: %s must take its whole window (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter/Repeat): got rate=%d count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d",
-				ErrBadNodeFault, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat)
+		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Dist != DistUniform || f.Draw != DrawEvent || f.Repeat != 0 {
+			return fmt.Errorf("%w: %s must take its whole window (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter/Dist/Repeat): got rate=%d count=%d scale=%d offset=%v jitter=%v dist=%s draw=%v repeat=%d",
+				ErrBadNodeFault, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Dist, f.Draw, f.Repeat)
 		}
 	}
 	switch f.Kind {
@@ -382,9 +427,9 @@ func checkKindSite(f Fault) error {
 		if f.Rate != 1000 {
 			return fmt.Errorf("%w: got Rate=%d", ErrBadReset, f.Rate)
 		}
-		if f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 || f.Anchor != "" {
-			return fmt.Errorf("%w: got count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d anchor=%q",
-				ErrBadReset, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat, f.Anchor)
+		if f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Dist != DistUniform || f.Draw != DrawEvent || f.Repeat != 0 || f.Anchor != "" {
+			return fmt.Errorf("%w: got count=%d scale=%d offset=%v jitter=%v dist=%s draw=%v repeat=%d anchor=%q",
+				ErrBadReset, f.Count, f.Scale, f.Offset, f.Jitter, f.Dist, f.Draw, f.Repeat, f.Anchor)
 		}
 	case Bandwidth:
 		if f.Site != SiteWrite {
@@ -393,9 +438,9 @@ func checkKindSite(f Fault) error {
 		if f.Bandwidth == 0 {
 			return fmt.Errorf("%w: %s at %s declares no rate", ErrBadBandwidth, f.Kind, f.Site)
 		}
-		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Draw != DrawEvent || f.Repeat != 0 {
-			return fmt.Errorf("%w: %s must pace every message (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter); got rate=%d count=%d scale=%d offset=%v jitter=%v draw=%v repeat=%d",
-				ErrBadBandwidth, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Draw, f.Repeat)
+		if f.Rate != 1000 || f.Count != 0 || f.Scale != 0 || f.Offset != 0 || f.Jitter != 0 || f.Dist != DistUniform || f.Draw != DrawEvent || f.Repeat != 0 {
+			return fmt.Errorf("%w: %s must pace every message (Rate 1000, Count 0, DrawEvent, no Scale/Offset/Jitter/Dist); got rate=%d count=%d scale=%d offset=%v jitter=%v dist=%s draw=%v repeat=%d",
+				ErrBadBandwidth, f.Kind, f.Rate, f.Count, f.Scale, f.Offset, f.Jitter, f.Dist, f.Draw, f.Repeat)
 		}
 	}
 	if f.Site == SiteConn && f.Kind != Reset {
@@ -460,12 +505,21 @@ func (f Fault) Validate() error {
 	} else if f.Offset != 0 {
 		return fmt.Errorf("%w: %s has Offset=%v", ErrBadOffset, f.Kind, f.Offset)
 	}
+	if !knownDist(f.Dist) {
+		return fmt.Errorf("%w: got %q, and only %q or %q are draws", ErrBadDist, string(f.Dist), uniformName, DistExp)
+	}
+	if f.Dist != DistUniform && f.Kind != Delay {
+		return fmt.Errorf("%w: %s has Dist=%s, but only a Delay draws a jitter", ErrBadDist, f.Kind, f.Dist)
+	}
 	if f.Jitter < 0 {
 		return fmt.Errorf("%w: %s Jitter=%v", ErrBadJitter, f.Kind, f.Jitter)
 	}
 	if f.Jitter != 0 && f.Kind != Delay {
 		return fmt.Errorf("%w: %s has Jitter=%v, but only a Delay spreads a latency",
 			ErrBadJitter, f.Kind, f.Jitter)
+	}
+	if f.Dist != DistUniform && f.Jitter <= 0 {
+		return fmt.Errorf("%w: %s has Dist=%s but no Jitter mean to draw from", ErrBadDist, f.Kind, f.Dist)
 	}
 	if f.Draw != DrawEvent && f.Draw != DrawQuantum {
 		return fmt.Errorf("%w: got %s", ErrBadDraw, f.Draw)
@@ -542,6 +596,9 @@ func Describe(fs []Fault) []string {
 		if f.Jitter != 0 {
 			fmt.Fprintf(&d, " jitter=%dms", f.Jitter/time.Millisecond)
 		}
+		if f.Dist != DistUniform {
+			fmt.Fprintf(&d, " dist=%s", f.Dist)
+		}
 		if f.Count != 0 {
 			fmt.Fprintf(&d, " count=%d", f.Count)
 		}
@@ -577,8 +634,10 @@ func Selftest() error {
 		{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 500, Rate: 1000},
 		{Site: SiteWrite, Kind: Drop, Node: "n1", Peer: "n2", Rate: 1000},
 		{Site: SiteWrite, Kind: Drop, Peer: "n2", Rate: 1000},
-		{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5 * time.Millisecond},  // absolute added latency
-		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond}, // a spread, drawn per event
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 5 * time.Millisecond},                     // absolute added latency
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond},                    // a spread, drawn per event
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond, Dist: DistExp},     // an exponential spread
+		{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond, Dist: uniformName}, // the explicit uniform spelling
 		{Site: SiteWrite, Kind: Drop, Rate: 50},
 		{Site: SiteWrite, Kind: Drop, Rate: 1000, Draw: DrawQuantum},
 		{Site: SiteWrite, Kind: Drop, Start: 100 * time.Millisecond, End: 200 * time.Millisecond, Anchor: "first-write", Key: "peer"},
@@ -625,6 +684,10 @@ func Selftest() error {
 		{Fault{Site: SiteClock, Kind: Skew, Offset: -time.Millisecond, Rate: 1000}, ErrBadOffset},
 		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Jitter: 5 * time.Millisecond}, ErrBadJitter}, // only a Delay spreads
 		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: -time.Millisecond}, ErrBadJitter},   // forward only
+		// The draw shape: only a Delay's jitter has one, and exp needs a mean.
+		{Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Dist: DistExp}, ErrBadDist},
+		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Dist: DistExp}, ErrBadDist},
+		{Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 5 * time.Millisecond, Dist: Dist("pareto")}, ErrBadDist},
 		{Fault{Site: SiteWrite, Kind: Drop, Draw: DrawMode(7)}, ErrBadDraw},
 		{Fault{Site: SiteTimer, Kind: Delay, Peer: "n2", Scale: 500, Rate: 1000}, ErrBadPeer}, // a timer has no destination
 		{Fault{Site: SiteClock, Kind: Delay, Node: "n1", Scale: 2000, Rate: 500}, ErrBadClockTarget},
