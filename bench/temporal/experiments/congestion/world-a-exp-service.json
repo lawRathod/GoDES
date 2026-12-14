@@ -1,0 +1,40 @@
+{
+  "note": "The world-A finding cell: the thesis world A with exponential service times as well as exponential arrivals (poisson). The no-trigger control congests too: with mean service 8 s and StartToClose 20.8 s, P(service > 20.8 s) = exp(-2.6) ~= 7.4%, so server StartToClose timeouts and zombie retries start a loop with no trigger at all. This is a finding, not the thesis claim; the thesis cell is world-a.json (fixed service). Armed is the zombie activity with the 15 s slowdown at 30 s; aware stops at its deadline in the same world and trigger; control is the zombie world with no trigger. One seed is one 690 s virtual cell plus a 20 s drain. Reproduce with: go tool godes sweep -spec bench/temporal/experiments/congestion/world-a-exp-service.json",
+  "record": "out/thesis/temporal-congestion-world-a-exp-service",
+  "benches": [
+    "temporal"
+  ],
+  "profiles": [
+    "quiet"
+  ],
+  "seeds": "1",
+  "run": "^TestBenchZombie$",
+  "budget": "30m",
+  "cell_timeout": "45m",
+  "env": {
+    "TEMPORAL_RUN_MS": "690000",
+    "TEMPORAL_DRAIN_MS": "20000",
+    "TEMPORAL_SAMPLE_MS": "1000",
+    "TEMPORAL_BUDGET_MS": "1800000"
+  },
+  "shapes": [
+    {
+      "name": "armed",
+      "env": {
+        "TEMPORAL_PINS": "workload=downstream,every_ms=714,arrivals=poisson,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=zombie,ds_service=exp"
+      }
+    },
+    {
+      "name": "aware",
+      "env": {
+        "TEMPORAL_PINS": "workload=downstream,every_ms=714,arrivals=poisson,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_slow_at_ms=30000,ds_slow_ms=15000,ds_variant=aware,ds_service=exp"
+      }
+    },
+    {
+      "name": "control",
+      "env": {
+        "TEMPORAL_PINS": "workload=downstream,every_ms=714,arrivals=poisson,act_conc=16,stc_ms=20800,ds_c=14,ds_l0_ms=8000,ds_variant=zombie,ds_service=exp"
+      }
+    }
+  ]
+}
