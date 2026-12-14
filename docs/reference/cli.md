@@ -135,9 +135,9 @@ timers, fsyncs, fault/crash/pause shading, the record series and the story panel
 appears when the record has `offered` and `goodput`.
 
 `godes replay` takes exactly one `record.json`, reruns its command once in a fresh process, and
-compares the fingerprint and trace digest. It refuses, by name and before the bubble, a different
-toolchain, overlay, x/sys version, commit, dirty tree, binary hash, launch digest or build tag. A
-record with no `inputs` block is refused as "predates replay".
+compares the fingerprint and trace digest. It refuses a different toolchain, overlay, x/sys version,
+commit or dirty tree before the bubble, and a different binary hash, launch digest or build tag by
+name from the rerun's record. A record with no `inputs` block is refused as "predates replay".
 
 `godes shrink` takes one failing armed record:
 

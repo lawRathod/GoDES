@@ -137,7 +137,9 @@ against seed, each cell coloured by outcome.
 
 `godes replay record.json` reruns the recorded command and verifies the fingerprint and trace
 digest. It makes one attempt in a fresh process. A different toolchain, overlay, x/sys version,
-commit, dirty tree, binary hash, launch digest or build tag is refused by name before the run.
+commit, dirty tree, binary hash, launch digest or build tag is refused by name; the toolchain,
+overlay, x/sys, commit and dirty tree are checked before the bubble, the rest from the rerun's own
+record.
 
 `godes shrink record.json` reduces a failing armed record's fault schedule: drop faults, clear
 targets, lower rates and magnitudes, move windows earlier and narrow them. A candidate is accepted

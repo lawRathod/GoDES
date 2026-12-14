@@ -103,7 +103,7 @@ SEAMTRACE events=136324 hash=12616438304511692648</code></pre>
 
     Replay rebuilds the recorded command, restores the recorded environment and runs it once in a
     fresh process. It compares the fingerprint and the trace digest. A different toolchain, overlay,
-    x/sys version, commit, dirty tree, binary or launch is refused by name before the run.
+    x/sys version, commit, dirty tree, binary, launch or build tag is refused by name.
 
 === "Shrink"
 

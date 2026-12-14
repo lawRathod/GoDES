@@ -112,7 +112,8 @@ A record fixes:
 
 Replay rebuilds the command from the record, restores that environment and runs it once in a fresh
 process. It compares the fingerprint and the trace digest. A different value in any of the first
-three groups is refused by name before the run.
+three groups is refused by name: the toolchain, overlay, x/sys, commit and dirty tree before the
+bubble, and the tags, binary and launch from the rerun's own record.
 
 ## What is not abstracted
 

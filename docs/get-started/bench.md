@@ -154,7 +154,7 @@ godes.go:249: rerun this seed:
 Replay rebuilds the recorded command, restores the recorded environment and runs it once in a fresh
 process. It compares the fingerprint and the trace digest, and names the first divergent event if
 they differ. It refuses a different toolchain, overlay, x/sys version, commit, dirty tree, binary
-hash, launch digest or build tags by name before the run.
+hash, launch digest or build tag by name.
 
 Use `-record` to keep every seed's record and its `timeline.ndjson`:
 
