@@ -785,22 +785,25 @@
   // the details drawer. A record without offered/goodput (kvstore, a bare
   // godes test) keeps the full timeline open instead.
   const defaultStorySpecs = [
-    {label: "offered", rate: true, match: s => s.name === "offered"},
-    {label: "goodput", rate: true, match: s => s.name === "goodput"},
-    {label: "backlog", rate: false, match: s => s.name === "backlog"},
-    {label: "retries", rate: true, match: s => s.name === "retries"},
-    {label: "p99", rate: false, match: s => s.name === "p99_client_ms" || /(^|_)p99(_|$)/.test(s.name)},
+    {name: "offered", label: "offered", rate: true, match: s => s.name === "offered"},
+    {name: "goodput", label: "goodput", rate: true, match: s => s.name === "goodput"},
+    {name: "backlog", label: "backlog", rate: false, match: s => s.name === "backlog"},
+    {name: "retries", label: "retries", rate: true, match: s => s.name === "retries"},
+    {name: "p99", label: "p99", rate: false, match: s => s.name === "p99_client_ms" || /(^|_)p99(_|$)/.test(s.name)},
   ];
   const storyLabel = (name) => String(name || "").replace(/_ms$/, "").replace(/_/g, " ").replace(/\s+/g, " ").trim();
   const storySpecs = (rec.story && rec.story.length ? rec.story : []).map(l => ({
-    label: storyLabel(l.name), rate: !!l.rate, match: s => s.name === l.name,
+    name: l.name, label: storyLabel(l.name), rate: !!l.rate, match: s => s.name === l.name,
   }));
   const usingDefaultStory = !storySpecs.length;
   if (usingDefaultStory) storySpecs.push(...defaultStorySpecs);
   const storyRows = storySpecs.map(spec => {
     const a = (rec.series || []).find(spec.match);
     const c = ctl && ctl.record ? (ctl.record.series || []).find(spec.match) : null;
-    return {label: spec.label, rate: spec.rate, armed: a, control: c};
+    const storyRates = doc.story_rates || {};
+    const ctlStoryRates = (ctl && ctl.story_rates) || {};
+    return {label: spec.label, rate: spec.rate, armed: a, control: c,
+      armedRates: storyRates[spec.name] || null, ctlRates: ctlStoryRates[spec.name] || null};
   }).filter(r => r.armed || r.control);
   const hasStory = !!(storyRows.length && (usingDefaultStory
     ? storyRows.some(r => r.armed && r.armed.name === "offered") &&
@@ -819,12 +822,30 @@
   const drawStory = () => {
     if (!hasStory) return;
     $("story").textContent = "";
-    const SW = 1380, labelW = 168, padR = 108, rowH = 46, gap = 8, top = 26;
+    const SW = 1380, labelW = 168, padR = 108, rowH = 46, gap = 8;
+    const sx0 = labelW, sx1 = SW - padR;
+    const sx = (ms) => sx0 + clamp(ms, 0, span) / span * (sx1 - sx0);
+    // Region labels sit on the same line unless they would collide. A long
+    // axis puts a short trigger near its "after" label; stack rather than
+    // overprint them.
+    const labelWid = (t) => String(t).length * 5.9 + 2;
+    const labels = [{text: "before", x: sx0 + 4, color: "#245fd6", weight: 650}];
+    if (burstStart !== null) {
+      labels.push({text: windowLabel, x: sx(burstStart) + 5, color: "#a3293b", weight: 700});
+      labels.push({text: afterLabel, x: sx(burstEnd) + 4, color: "#b45309", weight: 650});
+    }
+    const lineEnd = {};
+    for (const l of labels) {
+      let line = 1;
+      while (line < 3 && lineEnd[line] !== undefined && l.x < lineEnd[line] + 6) line++;
+      l.line = line;
+      lineEnd[line] = Math.max(lineEnd[line] || 0, l.x + labelWid(l.text));
+    }
+    const maxLine = labels.reduce((a, l) => Math.max(a, l.line), 1);
+    const top = 26 + (maxLine - 1) * 12;
     let y = top;
     for (const r of storyRows) { r.y = y; y += rowH + gap; }
     const SH = y + 10;
-    const sx0 = labelW, sx1 = SW - padR;
-    const sx = (ms) => sx0 + clamp(ms, 0, span) / span * (sx1 - sx0);
     const s = svgEl("svg", {viewBox: `0 0 ${SW} ${SH}`, role: "img", "aria-label": "Story: " + storyRows.map(r => r.label).join(", ")});
     $("story").appendChild(s);
     svgEl("rect", {x: 0, y: 0, width: SW, height: SH, fill: "#fff"}, s);
@@ -836,21 +857,23 @@
     }
     if (burstStart !== null) {
       svgEl("rect", {x: sx(burstStart), y: 18, width: Math.max(1, sx(burstEnd) - sx(burstStart)), height: SH - 26, fill: "#d1495b", opacity: 0.08}, s);
-      txt(s, sx(burstStart) + 5, 14, windowLabel, {fill: "#a3293b", "font-size": 10.5, "font-weight": 700});
     }
-    const regionLabel = (x, text, color) => txt(s, clamp(x, sx0 + 4, sx1 - 4), 14, text, {fill: color, "font-size": 10.5, "font-weight": 650, "text-anchor": x > sx1 - 100 ? "end" : "start"});
-    regionLabel(4, "before", "#245fd6");
-    if (burstStart !== null) regionLabel(sx(burstEnd) + 4, afterLabel, "#b45309");
+    for (const l of labels) {
+      txt(s, clamp(l.x, sx0 + 4, sx1 - 4), 14 + (l.line - 1) * 12, l.text, {fill: l.color, "font-size": 10.5, "font-weight": l.weight, "text-anchor": l.x > sx1 - 100 ? "end" : "start"});
+    }
     const defs = svgEl("defs", null, s);
     const inBurst = (p) => burstStart !== null && p.t >= burstStart && p.t <= burstEnd;
     for (let i = 0; i < storyRows.length; i++) {
       const r = storyRows[i];
       const unitOf = (s) => (!s || !s.unit) ? "value" : r.rate && /^count$/i.test(s.unit) ? "count/s" : s.unit;
-      const rateOf = (s) => r.rate && (!s || !s.unit || /^count$/i.test(s.unit)) ? 1000 / ((tl.meta && tl.meta.grid_ms) || 100) : 1;
+      const bucketOf = (s) => (doc.rate_buckets && s && doc.rate_buckets[s.name]) || ((tl.meta && tl.meta.grid_ms) || 100);
+      const rateOf = (s) => r.rate && (!s || !s.unit || /^count$/i.test(s.unit)) ? 1000 / bucketOf(s) : 1;
       const rawArmed = r.armed ? (r.armed.points || []).map(p => ({t: p.at_ms, v: p.v * rateOf(r.armed)})) : [];
       const rawCtl = r.control ? (r.control.points || []).map(p => ({t: p.at_ms, v: p.v * rateOf(r.control)})) : [];
-      const armedPts = r.rate ? smoothRate(r.armed && r.armed.points, rateOf(r.armed), 5000) : rawArmed;
-      const ctlPts = r.rate ? smoothRate(r.control && r.control.points, rateOf(r.control), 5000) : rawCtl;
+      const smooth = (pts, rates, rate) => (rates && rates.length ? rates.map(p => ({t: p.at_ms, v: p.v}))
+        : smoothRate(pts, rate, 5000));
+      const armedPts = r.rate ? smooth(r.armed && r.armed.points, r.armedRates, rateOf(r.armed)) : rawArmed;
+      const ctlPts = r.rate ? smooth(r.control && r.control.points, r.ctlRates, rateOf(r.control)) : rawCtl;
       const allPts = armedPts.concat(ctlPts);
       const branchPts = allPts.filter(p => !inBurst(p));
       const scalePts = !storyFull && r.rate && branchPts.length ? branchPts : allPts;
@@ -887,7 +910,7 @@
       if (!storyFull && r.rate && peak.v > max) {
         const px = sx(peak.t), py = r.y + 4;
         svgEl("path", {d: `M${px},${py - 4} L${px + 4},${py} L${px},${py + 4} L${px - 4},${py} Z`, fill: "#d1495b"}, s);
-        txt(s, sx1 + 5, r.y + 33, windowLabel + " peak " + fmt(peak.v) + "/s", {fill: "#a3293b", "font-size": 10, "font-weight": 700, "text-anchor": "start"});
+        txt(s, SW - 4, r.y + 33, windowLabel + " peak " + fmt(peak.v) + "/s", {fill: "#a3293b", "font-size": 10, "font-weight": 700, "text-anchor": "end"});
       }
     }
     const lg = $("story-legend");
@@ -1036,49 +1059,12 @@
   let phaseFull = false;
   const drawPhase = () => {
     if (!sOffer || !sGood || (sOffer.points || []).length < 1 || (sGood.points || []).length < 1) return;
-    const interp = (pts, t) => {
-      if (!pts.length) return null;
-      if (t <= pts[0].at_ms) return pts[0].v;
-      for (let i = 1; i < pts.length; i++) {
-        if (pts[i].at_ms >= t) {
-          const a = pts[i - 1], b = pts[i];
-          return b.at_ms === a.at_ms ? b.v : lerp(a.v, b.v, (t - a.at_ms) / (b.at_ms - a.at_ms));
-        }
-      }
-      return pts[pts.length - 1].v;
-    };
-    const offered = (sOffer.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-    const goodput = (sGood.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-    const gridMs = (tl.meta && tl.meta.grid_ms) || 100;
-    const phaseRate = (unit) => (!unit || /^count$/i.test(unit)) ? 1000 / gridMs : 1;
-    const rateO = phaseRate(sOffer.unit), rateG = phaseRate(sGood.unit);
-    const rawPairs = offered.map(p => ({t: p.at_ms, x: p.v * rateO, y: interp(goodput, p.at_ms) * rateG})).filter(p => p.y !== null && p.t < portraitEnd);
-    // One mean per chosen window, then one point per window. The windows stay
-    // disjoint so a burst never leaks into the "before" stretch, and the
-    // trigger's own window is exactly the red point.
-    const smoothPairs = (list, win) => {
-      const bins = new Map();
-      for (const p of list) {
-        const b = Math.floor(p.t / win);
-        const a = bins.get(b) || {t: b * win + win / 2, x: 0, y: 0, n: 0};
-        a.x += p.x; a.y += p.y; a.n++;
-        bins.set(b, a);
-      }
-      return [...bins.values()].sort((a, b) => a.t - b.t).map(a => ({t: a.t, x: a.x / a.n, y: a.y / a.n}));
-    };
-    const pairs = smoothPairs(rawPairs, phaseWindowMs);
+    // The pairs are computed in Go from each series' own bucket width: one
+    // mean per chosen window, with the trigger's window exactly the red point.
+    const portrait = doc.portrait;
+    const pairs = ((portrait && portrait.armed) || []).map(p => ({t: p.t, x: p.x, y: p.y}));
+    const ctlPairs = ((portrait && portrait.control) || []).map(p => ({t: p.t, x: p.x, y: p.y}));
     if (pairs.length < 1) return;
-    let ctlPairs = [];
-    if (ctl && ctl.record) {
-      const co = (ctl.record.series || []).find(s => s.name === "offered");
-      const cg = (ctl.record.series || []).find(s => s.name === "goodput");
-      if (co && cg) {
-        const coPts = (co.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-        const cgPts = (cg.points || []).slice().sort((a, b) => a.at_ms - b.at_ms);
-        const crO = phaseRate(co.unit), crG = phaseRate(cg.unit);
-        ctlPairs = smoothPairs(coPts.map(p => ({t: p.at_ms, x: p.v * crO, y: interp(cgPts, p.at_ms) * crG})).filter(p => p.y !== null && p.t < portraitEnd), phaseWindowMs);
-      }
-    }
     $("phase-card").hidden = false;
     const t1 = pairs[pairs.length - 1].t || pairs[0].t + 1;
     const inBurst = (p) => burstStart !== null && p.t >= burstStart && p.t <= burstEnd;
@@ -1119,9 +1105,10 @@
     svgEl("line", {x1: ml, x2: ml, y1: mt, y2: PH - mb, stroke: "#8b98a8", "stroke-width": 1.2}, s);
     svgEl("line", {x1: ml, x2: PW - mr, y1: py(0), y2: py(0), stroke: "#b8c2cf", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
     svgEl("line", {x1: px(0), x2: px(0), y1: mt, y2: PH - mb, stroke: "#b8c2cf", "stroke-width": 1, "stroke-dasharray": "2 3"}, s);
-    const axisUnit = (unit, rate) => unit ? (rate !== 1 ? unit + "/s" : unit) : (rate !== 1 ? "per s" : "");
-    txt(s, (ml + PW - mr) / 2, PH - 12, "offered load" + (axisUnit(sOffer.unit, rateO) ? " (" + axisUnit(sOffer.unit, rateO) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
-    const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (axisUnit(sGood.unit, rateG) ? " (" + axisUnit(sGood.unit, rateG) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    const axisUnit = (unit, perSecond) => unit ? (perSecond ? unit + "/s" : unit) : (perSecond ? "per s" : "");
+    const isRateUnit = (s) => !s || !s.unit || /^count$/i.test(s.unit);
+    txt(s, (ml + PW - mr) / 2, PH - 12, "offered load" + (axisUnit(sOffer.unit, isRateUnit(sOffer)) ? " (" + axisUnit(sOffer.unit, isRateUnit(sOffer)) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
+    const yl = txt(s, 16, (mt + PH - mb) / 2, "goodput" + (axisUnit(sGood.unit, isRateUnit(sGood)) ? " (" + axisUnit(sGood.unit, isRateUnit(sGood)) + ")" : ""), {fill: "#314255", "font-size": 12, "font-weight": 650, "text-anchor": "middle"});
     yl.setAttribute("transform", `rotate(-90 16 ${(mt + PH - mb) / 2})`);
     const body = svgEl("g", {"clip-path": "url(#phase-clip)"}, s);
     // Armed path: one colour per phase, so before, trigger and after read as
@@ -1194,7 +1181,7 @@
         ? "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion is the red off-chart marker. Use Full scale to include it."
         : "Branch scale: the axes show the before/after range; the " + windowLabel + " excursion stays inside it in red.";
     copy.append(p1, key, p2, zoom);
-    const preRaw = rawPairs.filter(p => burstStart === null || p.t < burstStart);
+    const preRaw = pairs.filter(p => burstStart === null || p.t < burstStart);
     const preRate = preRaw.length ? preRaw.reduce((a, p) => a + p.x, 0) / preRaw.length : 0;
     const eventsPerWindow = preRate * phaseWindowMs / 1000;
     const windowWhy = eventsPerWindow > 0 ? " (" + fmt(eventsPerWindow) + " offered events per pre-trigger window)" : "";

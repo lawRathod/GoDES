@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/lawRathod/GoDES/runner"
@@ -154,11 +155,22 @@ type viewDoc struct {
 	PhaseWindowMs int64         `json:"phase_window_ms"`
 	Timeline      *viewTimeline `json:"timeline"`
 	Control       *viewControl  `json:"control,omitempty"`
+	// RateBuckets is each series' own bucket width, read from its timestamps.
+	// The story and portrait use it instead of assuming the timeline grid.
+	RateBuckets map[string]int64 `json:"rate_buckets,omitempty"`
+	// StoryRates is each series' story-panel points: one per five seconds, in
+	// per-second units for count series.
+	StoryRates map[string][]viewRatePoint `json:"story_rates,omitempty"`
+	// Portrait is the phase portrait's data, if the run has offered and
+	// goodput series.
+	Portrait *viewPortrait `json:"portrait,omitempty"`
 }
 
 type viewControl struct {
-	Record   viewRecord    `json:"record"`
-	Timeline *viewTimeline `json:"timeline"`
+	Record      viewRecord                 `json:"record"`
+	Timeline    *viewTimeline              `json:"timeline"`
+	RateBuckets map[string]int64           `json:"rate_buckets,omitempty"`
+	StoryRates  map[string][]viewRatePoint `json:"story_rates,omitempty"`
 }
 
 func viewCommand(args []string) error { return runView(args, os.Stdout, os.Stderr) }
@@ -197,14 +209,19 @@ func runView(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	doc := viewDoc{Record: rec, Timeline: tl, PhaseWindowMs: choosePhaseWindow(rec, tl)}
+	doc := viewDoc{Record: rec, Timeline: tl, PhaseWindowMs: choosePhaseWindow(rec)}
+	doc.RateBuckets, doc.StoryRates = viewSeriesRates(rec, tl)
+	var crec *viewRecord
 	if *controlPath != "" {
-		crec, ctl, _, err := loadViewRecord(*controlPath)
+		c, ctl, _, err := loadViewRecord(*controlPath)
 		if err != nil {
 			return fmt.Errorf("view: control: %w", err)
 		}
-		doc.Control = &viewControl{Record: crec, Timeline: ctl}
+		crec = &c
+		doc.Control = &viewControl{Record: c, Timeline: ctl}
+		doc.Control.RateBuckets, doc.Control.StoryRates = viewSeriesRates(c, ctl)
 	}
+	doc.Portrait = viewPortraitFor(rec, crec, doc.PhaseWindowMs, viewPortraitEnd(rec, viewSpan(rec, tl)))
 	data, err := json.Marshal(doc)
 	if err != nil {
 		return fmt.Errorf("view: encoding the run: %w", err)
@@ -273,7 +290,7 @@ func phaseWindowPhase(rec viewRecord) *runner.Phase {
 // series. It uses the armed run only; the page applies the same window to the
 // control so the two paths stay comparable. With no offered data, one second
 // keeps the old behaviour.
-func choosePhaseWindow(rec viewRecord, tl *viewTimeline) int64 {
+func choosePhaseWindow(rec viewRecord) int64 {
 	var offered *runner.Series
 	for i := range rec.Series {
 		if rec.Series[i].Name == "offered" {
@@ -284,40 +301,51 @@ func choosePhaseWindow(rec viewRecord, tl *viewTimeline) int64 {
 	if offered == nil || len(offered.Points) == 0 {
 		return phaseWindowLadderMs[0]
 	}
-	grid := int64(100)
-	if tl != nil && tl.Meta != nil && tl.Meta.GridMs > 0 {
-		grid = tl.Meta.GridMs
-	}
-	// A count series samples a bucket, so 1000/grid buckets make one second;
-	// a series already in per-second units needs no conversion.
-	factor := 1000 / float64(grid)
-	if unit := strings.TrimSpace(offered.Unit); unit != "" && !strings.EqualFold(unit, "count") {
-		factor = 1
-	}
 	preEnd := int64(math.MaxInt64)
 	if p := phaseWindowPhase(rec); p != nil && p.StartMs > 0 {
 		preEnd = p.StartMs
 	}
-	sum, n := 0.0, 0
-	for _, p := range offered.Points {
-		if p.AtMs < preEnd {
-			sum += p.V
+	count := isCountSeries(*offered)
+	bucket := seriesBucketMs(*offered)
+	pts := append([]runner.Point(nil), offered.Points...)
+	sort.Slice(pts, func(i, j int) bool { return pts[i].AtMs < pts[j].AtMs })
+	measure := func(upto int64) (sumV, sumDt float64, n int) {
+		prev := int64(-1)
+		for _, p := range pts {
+			if p.AtMs >= upto {
+				break
+			}
+			dt := bucket
+			if prev >= 0 {
+				if d := p.AtMs - prev; d > 0 {
+					dt = d
+				}
+			}
+			prev = p.AtMs
+			sumV += p.V
+			sumDt += float64(dt)
 			n++
 		}
+		return sumV, sumDt, n
 	}
+	sumV, sumDt, n := measure(preEnd)
 	if n == 0 {
 		// The trigger starts at zero, so there is no pre-trigger stretch to
 		// measure. The whole run is the next best estimate.
-		sum, n = 0, 0
-		for _, p := range offered.Points {
-			sum += p.V
-			n++
-		}
+		sumV, sumDt, n = measure(math.MaxInt64)
 	}
-	if n == 0 || sum <= 0 {
+	if n == 0 || sumV <= 0 {
 		return phaseWindowLadderMs[0]
 	}
-	meanPerSec := sum / float64(n) * factor
+	meanPerSec := 0.0
+	if count {
+		if sumDt <= 0 {
+			return phaseWindowLadderMs[0]
+		}
+		meanPerSec = sumV / (sumDt / 1000)
+	} else {
+		meanPerSec = sumV / float64(n)
+	}
 	for _, win := range phaseWindowLadderMs {
 		if meanPerSec*float64(win)/1000 >= phaseWindowEventTarget {
 			return win

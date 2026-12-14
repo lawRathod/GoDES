@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"math"
 	"os"
 	"path/filepath"
 	"strings"
@@ -132,6 +133,123 @@ func TestViewControlIsEmbeddedUnderTheArmedRun(t *testing.T) {
 	data := embeddedViewData(t, page)
 	if data.Control == nil || data.Control.Record.Arm != "control" || data.Control.Record.Series[0].Name != "goodput" {
 		t.Fatalf("control = %+v, want the control arm and its goodput series", data.Control)
+	}
+}
+
+// rateSeries is a count series sampled every stepMs: each point holds the
+// events in its own bucket, so ratePerSec * stepMs / 1000 of them.
+func rateSeries(name string, ratePerSec float64, endMs, stepMs int64) runner.Series {
+	s := runner.Series{Name: name, Unit: "count"}
+	for at := int64(0); at <= endMs; at += stepMs {
+		s.Points = append(s.Points, runner.Point{AtMs: at, V: ratePerSec * float64(stepMs) / 1000})
+	}
+	return s
+}
+
+func rateAt(points []viewRatePoint, atMs int64) (float64, bool) {
+	for _, p := range points {
+		if p.AtMs == atMs {
+			return p.V, true
+		}
+	}
+	return 0, false
+}
+
+// The view must read each series' bucket width from its own timestamps. A 1 s
+// series holding 1.5 events per point is 1.5/s; reading it as a 100 ms bucket
+// would render 15/s. The 100 ms case is the same series at the grid cadence and
+// must keep the value it had before the series' cadence existed.
+func TestViewRatesUseTheSeriesBucket(t *testing.T) {
+	const (
+		span    int64 = 60000
+		trigger       = int64(45000)
+	)
+	for _, tc := range []struct {
+		name       string
+		stepMs     int64
+		wantBucket int64
+	}{
+		{name: "1 s samples", stepMs: 1000, wantBucket: 1000},
+		{name: "100 ms samples unchanged", stepMs: 100, wantBucket: 100},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			viewTestRun(t, dir, runner.Record{
+				Bench: "demo", Seed: 1, Arm: "armed", Outcome: "ran", HorizonMs: span,
+				Phases: []runner.Phase{
+					{Name: "offering", StartMs: 0, EndMs: span},
+					{Name: "slowdown", StartMs: 30000, EndMs: trigger},
+				},
+				Series: []runner.Series{
+					rateSeries("offered", 1.5, span, tc.stepMs),
+					rateSeries("goodput", 1.2, span, tc.stepMs),
+				},
+			})
+			if err := os.WriteFile(filepath.Join(dir, runner.TimelineFileName), []byte(viewTestTimeline), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			out := filepath.Join(dir, "view.html")
+			if err := runView([]string{dir, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+				t.Fatal(err)
+			}
+			page, err := os.ReadFile(out)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data := embeddedViewData(t, page)
+			if got := data.RateBuckets["offered"]; got != tc.wantBucket {
+				t.Fatalf("rate bucket for offered = %d ms, want %d from its timestamps", got, tc.wantBucket)
+			}
+			if data.PhaseWindowMs != 10000 {
+				t.Fatalf("phase_window_ms = %d, want 10000 for 1.5/s (15 events per 10 s)", data.PhaseWindowMs)
+			}
+			v, ok := rateAt(data.StoryRates["offered"], 0)
+			if !ok {
+				t.Fatalf("story rate for offered has no first-window point: %+v", data.StoryRates["offered"][:min(3, len(data.StoryRates["offered"]))])
+			}
+			if math.Abs(v-1.5) > 1e-6 {
+				t.Fatalf("story offered rate = %v/s, want 1.5/s", v)
+			}
+			if data.Portrait == nil || len(data.Portrait.Armed) == 0 {
+				t.Fatal("portrait has no armed points")
+			}
+			p := data.Portrait.Armed[0]
+			if math.Abs(p.X-1.5) > 1e-6 || math.Abs(p.Y-1.2) > 1e-6 {
+				t.Fatalf("portrait first point = (%.6g offered, %.6g goodput), want (1.5, 1.2)", p.X, p.Y)
+			}
+		})
+	}
+}
+
+func TestViewPortraitCarriesTheControl(t *testing.T) {
+	dir := t.TempDir()
+	controlDir := t.TempDir()
+	rec := func(arm string) runner.Record {
+		return runner.Record{
+			Bench: "demo", Seed: 1, Arm: arm, Outcome: "ran", HorizonMs: 60000,
+			Phases: []runner.Phase{{Name: "offering", StartMs: 0, EndMs: 60000}, {Name: "slowdown", StartMs: 30000, EndMs: 45000}},
+			Series: []runner.Series{
+				rateSeries("offered", 1.5, 60000, 1000),
+				rateSeries("goodput", 1.2, 60000, 1000),
+			},
+		}
+	}
+	viewTestRun(t, dir, rec("armed"))
+	control := viewTestRun(t, controlDir, rec("control"))
+	out := filepath.Join(dir, "view.html")
+	if err := runView([]string{dir, "-control", control, "-o", out}, &bytes.Buffer{}, &bytes.Buffer{}); err != nil {
+		t.Fatal(err)
+	}
+	page, err := os.ReadFile(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data := embeddedViewData(t, page)
+	if data.Portrait == nil || len(data.Portrait.Armed) == 0 || len(data.Portrait.Control) == 0 {
+		t.Fatalf("portrait = %+v, want both the armed and control paths", data.Portrait)
+	}
+	if data.Control == nil || len(data.Control.StoryRates["offered"]) == 0 {
+		t.Fatalf("control story rates = %+v, want the control's own offered rates", data.Control)
 	}
 }
 
