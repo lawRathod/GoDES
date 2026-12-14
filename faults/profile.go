@@ -15,25 +15,29 @@ const (
 	ProfileDegraded = "degraded"
 	// ProfileAdversarial adds compounding shapes: a partition that heals, synchronised retries,
 	// and a window of dropped scheduling decisions.
-	ProfileAdversarial      = "adversarial"
-	ProfileSlowDisk         = "slowdisk"
-	ProfileStalledDisk      = "stalleddisk"
-	ProfileLostFsync        = "lostfsync"
-	ProfileTornWrite        = "tornwrite"
-	ProfileENOSPC           = "enospc"
-	ProfileRepeater         = "repeater"
-	ProfileSlowLink         = "slowlink"
-	ProfileTurbulent        = "turbulent"
-	ProfileLoadedHost       = "loadedhost"
-	ProfilePartition        = "partition"
-	ProfileLatePartition    = "latepartition"
-	ProfileLateLoss         = "lateloss"
-	ProfileHostStress       = "hoststress"
-	ProfileEarlyLoss        = "earlyloss"
-	ProfileHerd             = "herd"
-	ProfileFlakyDisk        = "flakydisk"
-	ProfilePeerDown         = "peerdown"
-	ProfileHiccup           = "hiccup"
+	ProfileAdversarial   = "adversarial"
+	ProfileSlowDisk      = "slowdisk"
+	ProfileStalledDisk   = "stalleddisk"
+	ProfileLostFsync     = "lostfsync"
+	ProfileTornWrite     = "tornwrite"
+	ProfileENOSPC        = "enospc"
+	ProfileRepeater      = "repeater"
+	ProfileSlowLink      = "slowlink"
+	ProfileTurbulent     = "turbulent"
+	ProfileLoadedHost    = "loadedhost"
+	ProfilePartition     = "partition"
+	ProfileLatePartition = "latepartition"
+	ProfileLateLoss      = "lateloss"
+	ProfileHostStress    = "hoststress"
+	ProfileEarlyLoss     = "earlyloss"
+	ProfileHerd          = "herd"
+	ProfileFlakyDisk     = "flakydisk"
+	ProfilePeerDown      = "peerdown"
+	ProfileHiccup        = "hiccup"
+	// ProfileExpLatency is a small base delay plus an exponential tail on
+	// every link write, for the whole run: the seed decides each message's
+	// extra delay, so the same seed replays the same latency timeline.
+	ProfileExpLatency       = "explatency"
 	ProfileReplayedTransfer = "replayed-transfer"
 	ProfileSlowTransfer     = "slow-transfer"
 )
@@ -217,6 +221,13 @@ func Profile(name string) ([]Fault, bool) {
 		return []Fault{
 			{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 40 * time.Millisecond, Start: 1000 * time.Millisecond, End: 4000 * time.Millisecond},
 		}, true
+	case ProfileExpLatency:
+		// A small base plus an exponential mean of 10 ms, open-ended: most
+		// writes add a few milliseconds and the tail is capped at 200 ms. It is
+		// the transport counterpart of the hiccup profile's uniform spread.
+		return []Fault{
+			{Site: SiteWrite, Kind: Delay, Rate: 1000, Offset: 2 * time.Millisecond, Jitter: 10 * time.Millisecond, Dist: DistExp},
+		}, true
 	default:
 		return nil, false
 	}
@@ -226,7 +237,7 @@ func Profile(name string) ([]Fault, bool) {
 func Profiles() []string {
 	return []string{ProfileQuiet, ProfileDegraded, ProfileAdversarial, ProfileSlowDisk, ProfileStalledDisk, ProfileLostFsync, ProfileTornWrite, ProfileENOSPC, ProfileRepeater, ProfileLatePartition, ProfileLateLoss, ProfileSlowLink,
 		ProfileTurbulent, ProfileLoadedHost, ProfilePartition, ProfileHostStress, ProfileEarlyLoss,
-		ProfileHerd, ProfileFlakyDisk, ProfilePeerDown, ProfileHiccup, ProfileReplayedTransfer, ProfileSlowTransfer}
+		ProfileHerd, ProfileFlakyDisk, ProfilePeerDown, ProfileHiccup, ProfileExpLatency, ProfileReplayedTransfer, ProfileSlowTransfer}
 }
 
 // ProfileFromEnv reads DSTFAULTS: a comma-separated list of profile names.
