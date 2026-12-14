@@ -1,6 +1,9 @@
 package faults
 
-import "time"
+import (
+	"math"
+	"time"
+)
 
 // Sampler is one site's view of a schedule: the only thing a fault site ever talks to.
 type Sampler struct {
@@ -275,16 +278,38 @@ func (s Sampler) magnitude(now time.Duration, key, from, to string) (Mag, bool) 
 	return out, true
 }
 
-// spread draws this window's jittered extra delay for one event, in [0, Jitter]. The draw is
-// keyed on whole milliseconds, the unit the fault vocabulary declared it in, so the values a seed
-// produces do not change with the clock's representation. The caller holds mu.
+// spread draws this window's jittered extra delay for one event, in [0, Jitter] for a uniform
+// draw and in [0, ExpJitterCap*Jitter] for an exponential one. The draw is keyed on whole
+// milliseconds, the unit the fault vocabulary declared it in, so the values a seed produces do
+// not change with the clock's representation. The caller holds mu.
 func (s Sampler) spread(w *window, key string) time.Duration {
 	j := w.fault.Jitter / time.Millisecond
 	if j <= 0 {
 		return 0
 	}
 	ord := s.sched.nextOrdinal(w.fault.Site, w.fault.Kind, key)
-	return time.Duration(coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord)%uint64(j+1)) * time.Millisecond
+	c := coin(s.sched.seed, w.fault.Site, w.fault.Kind, key, ord)
+	if w.fault.Dist == DistExp {
+		return expJitter(int64(j), c)
+	}
+	return time.Duration(c%uint64(j+1)) * time.Millisecond
+}
+
+// expJitter turns one coin into an exponential draw with mean meanMs milliseconds, rounded to
+// whole milliseconds and capped at ExpJitterCap means. The coin's 64 bits are mapped to
+// u in (0,1], so the logarithm is finite and the inverse CDF is -mean*ln(u); u == 1 is a
+// zero draw, and u's largest values are the rare long tail the cap bounds.
+func expJitter(meanMs int64, c uint64) time.Duration {
+	const twoTo64 = float64(1 << 64)
+	u := (float64(c) + 1) / twoTo64
+	ms := math.Round(-float64(meanMs) * math.Log(u))
+	if ms < 0 {
+		ms = 0 // u == 1 is a zero draw; a negative latency is not a draw
+	}
+	if capMs := float64(ExpJitterCap) * float64(meanMs); ms > capMs {
+		ms = capMs
+	}
+	return time.Duration(ms) * time.Millisecond
 }
 
 // exhausted reports whether a window's count bound is spent. Zero means unbounded. The caller

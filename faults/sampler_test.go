@@ -2,7 +2,10 @@ package faults
 
 import (
 	"fmt"
+	"os"
+	"os/exec"
 	"slices"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -556,6 +559,137 @@ func TestConcurrentSamplers(t *testing.T) {
 	for w := 0; w < workers; w++ {
 		if !s.Marked(fmt.Sprintf("seen-%d", w)) {
 			t.Fatalf("mark seen-%d was lost", w)
+		}
+	}
+}
+
+// jitterDraws samples n extra delays, in whole milliseconds, from one armed
+// Delay window on one key.
+func jitterDraws(t *testing.T, seed uint64, f Fault, n int) []int64 {
+	t.Helper()
+	w := mustSched(t, seed, f).At(SiteWrite)
+	out := make([]int64, n)
+	for i := range out {
+		m, ok := w.Magnitude(0, "peer-1")
+		if !ok {
+			t.Fatalf("draw %d: no magnitude", i)
+		}
+		out[i] = m.Jitter.Milliseconds()
+	}
+	return out
+}
+
+// jitterSample is the shape evidence one draw sequence carries.
+type jitterSample struct {
+	mean       float64 // sample mean, milliseconds
+	atMostMean float64 // share of draws at or below the declared mean
+	p95        int64   // nearest-rank 95th percentile, milliseconds
+	max        int64   // largest draw, milliseconds
+}
+
+func sampleJitter(draws []int64, mean int64) jitterSample {
+	sorted := slices.Clone(draws)
+	slices.Sort(sorted)
+	var sum int64
+	atMost := 0
+	for _, d := range sorted {
+		sum += d
+		if d <= mean {
+			atMost++
+		}
+	}
+	return jitterSample{
+		mean:       float64(sum) / float64(len(sorted)),
+		atMostMean: float64(atMost) / float64(len(sorted)),
+		// Nearest rank: the ceil(0.95*n)-th smallest value.
+		p95: sorted[(len(sorted)*95+99)/100-1],
+		max: sorted[len(sorted)-1],
+	}
+}
+
+// expLike reports whether a sample has the exponential shape a Dist=exp
+// declaration promises, with expected values from the distribution rather than
+// from the implementation: mean Jitter; P(X <= mean) = 1-e^-1 = 0.632; the 95th
+// percentile at -ln(0.05) = 2.996 means; nothing beyond ExpJitterCap means.
+// The bands cover sampling error at 20,000 draws and are far too narrow for the
+// default uniform draw, which the control below relies on.
+func expLike(s jitterSample, mean int64) bool {
+	m := float64(mean)
+	return s.mean >= 0.975*m && s.mean <= 1.025*m &&
+		s.atMostMean >= 0.61 && s.atMostMean <= 0.655 &&
+		s.p95 >= 55 && s.p95 <= 65 &&
+		s.max >= 0 && s.max <= int64(ExpJitterCap)*mean
+}
+
+// TestExpJitterHasTheExponentialShape pins the drawn distribution and its
+// failing control: the same assertions on the default uniform draw must fail,
+// or they do not say which distribution was drawn.
+func TestExpJitterHasTheExponentialShape(t *testing.T) {
+	const (
+		seed  = 11
+		mean  = 20
+		draws = 20000
+	)
+	exp := sampleJitter(jitterDraws(t, seed, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000,
+		Jitter: mean * time.Millisecond, Dist: DistExp}, draws), mean)
+	if !expLike(exp, mean) {
+		t.Fatalf("exp jitter sample %+v is not exponential with mean %dms "+
+			"(want mean 19.5..20.5, P(<=mean) 0.61..0.655, p95 55..65ms, max <= %dms)",
+			exp, mean, ExpJitterCap*mean)
+	}
+	t.Logf("exp jitter: mean=%.2fms P(<=mean)=%.3f p95=%dms max=%dms over %d draws",
+		exp.mean, exp.atMostMean, exp.p95, exp.max, draws)
+	uniform := sampleJitter(jitterDraws(t, seed, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000,
+		Jitter: mean * time.Millisecond}, draws), mean)
+	if expLike(uniform, mean) {
+		t.Fatalf("uniform jitter passed the exponential assertions (%+v): the control does not discriminate", uniform)
+	}
+	t.Logf("uniform jitter: mean=%.2fms P(<=mean)=%.3f p95=%dms max=%dms over %d draws",
+		uniform.mean, uniform.atMostMean, uniform.p95, uniform.max, draws)
+}
+
+const expDrawsChildEnv = "GODES_EXP_JITTER_CHILD"
+
+// TestExpJitterSameSeedAcrossProcesses re-executes the test binary: the draws
+// are a pure function of the seed, not of process state.
+func TestExpJitterSameSeedAcrossProcesses(t *testing.T) {
+	draws := func() string {
+		w := mustSched(t, 11, Fault{Site: SiteWrite, Kind: Delay, Rate: 1000,
+			Jitter: 20 * time.Millisecond, Dist: DistExp}).At(SiteWrite)
+		var b strings.Builder
+		for i := 0; i < 256; i++ {
+			m, ok := w.Magnitude(0, "peer-1")
+			if !ok {
+				t.Fatalf("draw %d: no magnitude", i)
+			}
+			fmt.Fprintf(&b, "%d,", m.Jitter.Milliseconds())
+		}
+		return b.String()
+	}
+	if os.Getenv(expDrawsChildEnv) == "1" {
+		fmt.Println("EXPDRAWS=" + draws())
+		return
+	}
+	want := draws()
+	exe, err := os.Executable()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		cmd := exec.Command(exe, "-test.run=^TestExpJitterSameSeedAcrossProcesses$", "-test.count=1")
+		cmd.Env = append(os.Environ(), expDrawsChildEnv+"=1")
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("child %d: %v\n%s", i, err, out)
+		}
+		got := ""
+		for _, line := range strings.Split(string(out), "\n") {
+			if s, ok := strings.CutPrefix(line, "EXPDRAWS="); ok {
+				got = s
+			}
+		}
+		if got != want {
+			t.Fatalf("child %d drew %q, parent drew %q", i, got, want)
 		}
 	}
 }

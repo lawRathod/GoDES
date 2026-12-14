@@ -2,6 +2,7 @@ package faults
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 )
@@ -109,5 +110,33 @@ func TestLastWindowWins(t *testing.T) {
 	f, ok := s.At(SiteWrite).Hit(0, "a")
 	if !ok || f.Kind != Fail {
 		t.Fatalf("want the last declared (fail), got %v ok=%v", f.Kind, ok)
+	}
+}
+
+// TestDistValidation pins the shape rule: a draw shape belongs to a Delay with
+// a mean, and the error names the field so a declaration can be fixed.
+func TestDistValidation(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		f    Fault
+	}{
+		{"dist on a non-delay", Fault{Site: SiteWrite, Kind: Drop, Rate: 1000, Dist: DistExp}},
+		{"exp with no mean", Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Dist: DistExp}},
+		{"unknown dist", Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 5 * time.Millisecond, Dist: Dist("pareto")}},
+	} {
+		err := c.f.Validate()
+		if !errors.Is(err, ErrBadDist) {
+			t.Errorf("%s: err = %v, want ErrBadDist", c.name, err)
+			continue
+		}
+		if !strings.Contains(err.Error(), "Dist") {
+			t.Errorf("%s: %q does not name Dist", c.name, err)
+		}
+	}
+	if err := (Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 5 * time.Millisecond, Dist: DistExp}).Validate(); err != nil {
+		t.Errorf("exp with a mean was refused: %v", err)
+	}
+	if err := (Fault{Site: SiteWrite, Kind: Delay, Rate: 1000, Jitter: 5 * time.Millisecond, Dist: "uniform"}).Validate(); err != nil {
+		t.Errorf("the explicit uniform spelling was refused: %v", err)
 	}
 }

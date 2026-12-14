@@ -430,6 +430,7 @@ type FaultInput struct {
 	Bandwidth uint64 `json:"bandwidth,omitempty"`
 	Offset    string `json:"offset,omitempty"`
 	Jitter    string `json:"jitter,omitempty"`
+	Dist      string `json:"dist,omitempty"`
 	Repeat    uint64 `json:"repeat,omitempty"`
 	Draw      string `json:"draw,omitempty"`
 }
@@ -454,7 +455,7 @@ func FaultInputOf(f faults.Fault) FaultInput {
 		Site: string(f.Site), Kind: string(f.Kind), Key: f.Key, Node: f.Node, Peer: f.Peer,
 		Start: durString(f.Start), End: durString(f.End), Anchor: f.Anchor,
 		Rate: f.Rate, Count: f.Count, Scale: f.Scale, Bandwidth: f.Bandwidth,
-		Offset: durString(f.Offset), Jitter: durString(f.Jitter), Repeat: f.Repeat,
+		Offset: durString(f.Offset), Jitter: durString(f.Jitter), Dist: distString(f.Dist), Repeat: f.Repeat,
 		Draw: f.Draw.String(),
 	}
 	if f.Draw == faults.DrawEvent {
@@ -486,6 +487,16 @@ func (f FaultInput) Fault() (faults.Fault, error) {
 		Start: start, End: end, Anchor: f.Anchor, Rate: f.Rate, Count: f.Count, Scale: f.Scale,
 		Bandwidth: f.Bandwidth, Offset: offset, Jitter: jitter, Repeat: f.Repeat,
 	}
+	switch f.Dist {
+	case "", "uniform":
+		// The zero value and the explicit spelling draw the same shape; the
+		// declaration is kept as written so a rerun renders the same row.
+		out.Dist = faults.Dist(f.Dist)
+	case "exp":
+		out.Dist = faults.DistExp
+	default:
+		return out, fmt.Errorf("fault %s at %s: dist %q is not uniform or exp", f.Kind, f.Site, f.Dist)
+	}
 	switch f.Draw {
 	case "", "DrawEvent":
 		out.Draw = faults.DrawEvent
@@ -503,6 +514,15 @@ func durString(d time.Duration) string {
 		return ""
 	}
 	return d.String()
+}
+
+// distString renders a fault's draw shape, and the uniform zero value as absent, so
+// a record written before Dist existed is byte-identical to one written after it.
+func distString(d faults.Dist) string {
+	if d == faults.DistUniform {
+		return ""
+	}
+	return string(d)
 }
 
 // parseDur reads a duration the record rendered.
