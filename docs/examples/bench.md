@@ -1,140 +1,190 @@
 ---
-description: "The workerpool example bench: run it, read record.json, replay a seed, arm the degraded fault profile and read faults declared/reached/fired, and sweep seeds."
+description: "The kvstore example: run the 3-node replicated store, read its record and timeline, view a run, arm a planted bug, sweep an atlas, shrink and replay a failure. The detailed tour, commands and checks live in examples/kvstore/README.md."
 ---
 
-# Example bench: workerpool
+# Example: the kvstore tour
 
-`examples/workerpool` is the smallest complete bench. It hosts a bounded worker pool: a queue of
-fixed capacity, a number of workers, a per-job retry budget, and a workload where every few jobs
-fail their first attempt. There are no sockets and no external modules, so the whole run takes a
-second once built.
+`examples/kvstore` is the showcase. It is a three-node replicated key-value store over TCP, with a
+lease-elected leader, a write-ahead log on each node's mounted simulated disk, and an open-loop
+client with retries. It uses only the Go standard library and runs in under a second once built.
 
-This page runs it, reads the record, arms a fault, and sweeps seeds. To write a bench like it for
-your own code, see [Run your Go service](../get-started/bench.md). Setup is on
-[Install and check](../get-started/install.md).
+The example is a template: copy the shape, replace the system, keep the checks. The full tour,
+including every bug's mechanism, command and check, is
+[`examples/kvstore/README.md`](https://github.com/lawRathod/GoDES/blob/main/examples/kvstore/README.md).
+This page is the short path through it.
 
 ## Run it
 
 ```sh
-go tool godes bench ./examples/workerpool -seed 1 -record out
+go tool godes bench kvstore -seed 1
 ```
 
 ```text
-BENCH workerpool@seed1 arm=quiet profile=quiet checks=pass:4 fail:0 na:1 workers=1 jobs=32 queue=1 service_ms=1 retries=0 fail_every=3 arrival=every=2ms
-BENCH workerpool@seed1 arm=quiet-again profile=quiet checks=pass:4 fail:0 na:1 workers=1 jobs=32 queue=1 service_ms=1 retries=0 fail_every=3 arrival=every=2ms
+BENCH kvstore@seed1 arm=quiet profile=quiet checks=pass:2 fail:0 na:5 nodes=3 rate=20/s offer=20000ms horizon=30000ms burst=0@8000ms/2000ms service=10ms queue=16/1w slo=100ms ttl=2000ms retry=500ms bugs=off fault=none
+CHECK kvstore@seed1 acked_writes_survive NA this arm had no crash or restart, so there is no durability boundary to judge
 ```
 
-Seed 1 drew one worker, a queue of 1, no retries, and a job every 2 ms; every third job fails once
-and, with no retries, ends failed. The four checks are `every_job_settled`,
-`single_terminal_outcome`, `attempts_within_budget` and `queue_drained`. The `NA` is the
-runner's own `fault_delivered_the_dose`, which has nothing to judge until a fault is armed.
+The clean world has three named nodes, 20 arrivals/s for 20 s, a 30 s horizon and a 10 ms service
+time. The arm passes `single_leader` and `requests_resolved`; the durability, expiry, recovery, dose
+and pct checks recuse with `NA`.
+
+The same system also has a plain `godes.Run` entry point:
+
+```sh
+go tool godes test ./examples/kvstore -run '^TestGodes$' -seed 1
+```
+
+and an ordinary unit test that runs the checks' failing controls with no overlay:
+
+```sh
+go test ./examples/kvstore
+```
+
+## The five bugs
+
+Every bug is off by default, so an unpinned run is the control. Each pin is the whole switch; the
+scenario makes it observable, and its named check fails. The clean control for each cell passes.
+The queue bug has two intended failures: its work bound and its recovery check.
+
+| Pin | What it breaks | Check |
+|---|---|---|
+| `bug_dir_fsync=true` | skips the directory fsync on a fresh log, so `crash.host` can leave the data with no durable name | `acked_writes_survive` |
+| `bug_lease_clock=true` | stores the lease deadline in wall-clock milliseconds; a clock step lets two leadership intervals overlap | `single_leader` |
+| `bug_retry_backoff=true` | retries with no delay, so the apply queue stays full after the burst ends | `goodput_recovers` |
+| `bug_queue_zombie=true` | workers keep expired work and the admission queue becomes unbounded | `expired_work_bounded`, `goodput_recovers` |
+| `bug_race=true` | writes a terminal outcome without the lock that serialises check-and-act | `requests_resolved` |
+
+Arm one from the command line:
+
+```sh
+go tool godes bench kvstore -seed 1 \
+  -pin bug_retry_backoff=true -pin burst_requests=100 -run '^TestBench$'
+```
+
+This cell has no fault schedule (the bug and burst are pins), so it is a quiet arm: the failing
+check also fails the Go test and the command exits 1. That is the finding.
+
+Dedicated entry points exist for each cell (`^TestBenchCrash$`, `^TestBenchClock$`,
+`^TestBenchQueue$`, `^TestBenchStorm$`, `^TestBenchQueueStorm$`, `^TestBenchRace$`). The exact
+commands and the measured behaviour of each cell are in
+[the example README](https://github.com/lawRathod/GoDES/blob/main/examples/kvstore/README.md#the-five-bugs).
 
 ## Read the record
 
-`-record out` wrote two records under `out/workerpool/quiet/`, one per arm. The one ending `-s1` is
-`quiet`:
+```sh
+go tool godes bench kvstore -seed 1 -record out/kvstore
+f=$(find out/kvstore -name record.json | head -1)
+jq -r '"verdicts: \([.checks[] | "\(.state) \(.name)"] | join(", "))",
+       "series: \(.series | map(.name) | join(" "))",
+       "nodes: \(.nodes | map(.name) | join(" "))",
+       "trace: \(.inputs.trace.events) events"' "$f"
+```
+
+```text
+verdicts: NA acked_writes_survive, PASS single_leader, PASS requests_resolved, NA expired_work_bounded, NA goodput_recovers, NA fault_delivered_the_dose, NA pct_change_points_reached
+series: applied backlog expired_work goodput leader offered p99_ms queue_depth queue_wait_p99_ms retries
+nodes: n1 n2 n3
+trace: 136324 events
+```
+
+The row also says what the seed drew (`world`), the scheduler and process count (`sched`), the
+per-node identity (`nodes`), the simulated disk's account (`vfs`), the CPU ledger (`cpu`), and the
+`inputs` block replay reads: target, working directory, pins, environment, scheduler, fault
+schedule, node declarations, build identity and trace digest.
+
+Beside `record.json`:
+
+- `timeline.ndjson` has a meta line and one sample per node per 100 ms of virtual time. A sample
+  carries `cpu_busy_ms`, transport `messages`/`bytes`/`drops` (and `links` detail), `dials`,
+  `resets`, `fsyncs`, `runnable`, `blocked` by wait reason, and `timers_fired`. Event lines carry
+  fault windows, crashes, restarts, pauses and phase boundaries.
+- `trace.events` keeps the schedule trace that replay compares.
+
+`go tool godes record check out/kvstore` validates the rows: checks, fingerprint, series or a stated
+`"samples": "n/a: <reason>"`, and a unit per series measure.
+
+## View it
 
 ```sh
-f=$(find out -path '*-s1/record.json')
-jq -r 'keys|join(" ")' $f
+go tool godes view "$f"
 ```
 
-```text
-arm at bench checks commit deadlines describe details envelope exp faults fingerprint outcome overlay profile regime schema_version seed series tags toolchain wall_ms world
-```
+`view` writes a self-contained `view.html` beside the record. The page draws:
+
+- per-node swimlanes from `timeline.ndjson`, with fault, crash, pause and phase shading;
+- a Details lane per node that stacks `blocked` by wait reason and draws the `runnable` maximum and
+  timers fired;
+- every record series with its unit, and a quiet control faintly underneath when `-control` names
+  one;
+- a compact story panel (offered, goodput, backlog, retries, p99, and the bench's own lanes), with
+  rate lanes as 5 s means;
+- a phase portrait when the record has `offered` and `goodput`, clipped to the before/after branch
+  range by default.
+
+The story panel labels the post-window state `stuck` when goodput is zero and `degraded` otherwise,
+using the declared phase name.
+
+## Sweep an atlas
+
+A sweep spec is seeds × fault profiles × pin sets × scheduler policies. Every cell is one process
+and one record; a cell is skipped only when every expected arm is present and passes
+`record check`.
 
 ```sh
-jq -r '"world: \(.world|to_entries|map("\(.key)=\(.value)")|join(" "))",
-"checks: \([.checks[].state]|join(","))",
-"faults: \(.faults.declared)/\(.faults.reached)/\(.faults.fired)",
-"details: offered=\(.details.offered) succeeded=\(.details.succeeded) failed=\(.details.failed) virtual_ms=\(.details.virtual_ms)"' $f
-jq -c '.series[]|{name,unit,points:(.points|length),last:.points[-1]}' $f
+go tool godes sweep -spec examples/kvstore/experiments/race-seeds.json
+go tool godes view out/kvstore-race-seeds
 ```
 
-```text
-world: Workers=1 Jobs=32 QueueCap=1 ServiceMs=1 Retries=0 FailEvery=3 ArrivalEveryMs=2
-checks: PASS,PASS,PASS,PASS,NA
-faults: 0/0/0
-details: offered=32 succeeded=21 failed=11 virtual_ms=66
-{"name":"queue_depth","unit":"count","points":64,"last":{"at_ms":64,"v":0}}
-```
+`view` on a sweep root writes `atlas.html` and `atlas.json`: one axis (the strongest varying
+trigger-like world key or pin, or `-axis`) against seed, each cell coloured recovered, late, stuck
+or failed check, and each linking to that run's page.
 
-`world` is what the seed drew, taken from the seed alone. `details` is the bench's own measurement.
-`series` holds the plot-shaped numbers; here one series, queue depth in `count`, sampled at
-the points where the run already changes it. The fingerprint (`b7ce3709ecb926df`) digests the check
-verdicts and the envelope. The envelope lists each job's attempts and outcome, and leaves out
-the clock and completion order, which the pool does not promise.
+The race cell is the seed-exploration demo, not a PCT demo. The `race-seeds` spec runs FIFO over
+seeds 1–10 with the race pin on and off; seed 5 doubles an outcome and every other race seed and
+every control passes. `pct:2` with a 2,000,000-step budget did not find it in 100 seeds: its one
+change point was 937,922 while the run made 89,136 scheduling decisions, so the point fell beyond
+the run. That is a tuning note about PCT's guarantee, not a claim that PCT finds races.
 
-## Replay
+The other kvstore specs are `tour.json` (each bug's clean and armed cell under `fifo` and `pct:2`),
+`threshold.json` (the retry bug's burst-size threshold) and `queue-threshold.json` (queue capacity,
+workers and client deadline). They all write under `out/`; see
+[the example README](https://github.com/lawRathod/GoDES/blob/main/examples/kvstore/README.md#the-tour).
 
-The same command into a second root gives the same fingerprint:
+## Shrink and replay a failure
 
-```text
-quiet	1	b7ce3709ecb926df	5
-quiet	1	b7ce3709ecb926df	4
-```
-
-The last column is `wall_ms`, which is real time and not part of the identity.
-
-## Arm a fault
+Use a failing record, not the clean control. The clock cell has the smallest schedule (one node
+clock step):
 
 ```sh
-go tool godes bench ./examples/workerpool -seed 1 -faults degraded -record out/f
+go tool godes bench kvstore -seed 1 -run '^TestBenchClock$' -record out/kvstore/clock
+rec=$(find out/kvstore/clock -name record.json | head -1)
+go tool godes shrink "$rec"
+go tool godes replay "$(dirname "$rec")/shrunk/record.json"
 ```
 
-```text
-FAULTSTATS profile=declared armed=2 reached=1 fired=67
-BENCH workerpool@seed1 arm=armed profile=degraded checks=pass:5 ... net=absent faults=2/1/67 transport=0/0/0 machine=2/1/67 no_plane=2 [transport.write/drop transport.write/delay]
-BENCH workerpool@seed1 arm=control profile=degraded checks=pass:4 fail:0 na:1 ...
-BENCH workerpool@seed1 arm=control-again profile=degraded checks=pass:4 fail:0 na:1 ...
-```
+`shrink` keeps the record's command, seed, pins, environment and scheduler, and changes only the
+resolved fault schedule. It drops faults, clears targets, lowers rates, counts, scales, offsets,
+jitter and bandwidth, moves windows earlier and narrows them to the millisecond. A candidate is
+accepted only when a full rerun has the same outcome and the same `FAIL` check names. The search
+order is fixed, so two shrinks of one record agree. A schedule cannot shrink to zero faults: an
+empty schedule is the quiet control, a different cell.
 
-(Trimmed: the world description is repeated on every line.) A faulted cell runs three arms: `armed`
-with the faults, `control` with the same seed and none, and `control-again` to check the control
-replays.
+The accepted record, `shrink.json` and its timeline land in `<record dir>/shrunk` (or `-o`), and
+`godes replay` reruns the smaller schedule.
 
-`faults=2/1/67` is declared, reached, fired. The `degraded` profile declares four faults, but this
-bench has no network, so the two `transport.write` faults have no plane and are listed in
-`no_plane=2` instead of being dropped silently. Of the two machine faults, one reached its site and
-fired 67 times: it scales timer deadlines to 80%, so the pool's sleeps end early. The other, a clock
-leap in `[2000,4000) ms`, never opens because the run ends first.
+## Determinism
+
+`make check-kvstore` runs the clean and armed cells in three processes for each of seeds 1, 2 and 3,
+plus the clean world under the `explatency` profile. It compares the canonical record digest, the
+trace and the timeline. The armed cells are finding cells, so a check failure is expected; the
+comparison is what must pass.
 
 ```sh
-jq -r '[.arm,.details.virtual_ms,.fingerprint]|@tsv' $(find out/f -name record.json) | sort
+make check-kvstore
 ```
 
-```text
-armed	52	67ce32c996b87c67
-control	65	b7ce3709ecb926df
-control-again	66	b7ce3709ecb926df
-```
+## Next
 
-The armed run finishes in 52 virtual ms instead of 65, and its fingerprint differs from the control's
-because the dose check changed from `NA` to `PASS`. All five checks still pass, so a fired fault is
-not automatically a failure. The control and control-again fingerprints agree even though
-`virtual_ms` differs by one poll tick (65 and 66); that is why duration is a detail and not part of
-the envelope.
-
-## Sweep seeds
-
-```sh
-for s in 1 2 3; do go tool godes bench ./examples/workerpool -seed $s 2>&1 | grep 'BENCH workerpool@.*arm=quiet '; done
-```
-
-```text
-BENCH workerpool@seed1 arm=quiet profile=quiet checks=pass:4 fail:0 na:1 workers=1 jobs=32 queue=1 service_ms=1 retries=0 fail_every=3 arrival=every=2ms
-BENCH workerpool@seed2 arm=quiet profile=quiet checks=pass:4 fail:0 na:1 workers=2 jobs=16 queue=8 service_ms=3 retries=1 fail_every=3 arrival=every=2ms
-BENCH workerpool@seed3 arm=quiet profile=quiet checks=pass:4 fail:0 na:1 workers=4 jobs=16 queue=1 service_ms=6 retries=1 fail_every=4 arrival=every=1ms
-```
-
-(The grep keeps the `BENCH` line of each quiet arm and drops the log prefix.) Each seed draws a
-different world: workers, jobs, queue capacity, service time, retry budget and arrival spacing all
-move. The same seed always draws the same world. Pin one knob and keep the rest of the draw with
-`-pin`; `-pins` lists what a bench lets you pin.
-
-## Where to go next
-
-- [Run your Go service](../get-started/bench.md): put a bench like this in your own module.
-- [How GoDES works](../learn/how-it-works.md): what the arms, planes and fingerprint mean.
-- [CLI and environment](../reference/cli.md): every flag and variable used above.
-- [Limits](../learn/limits.md): what a run does not claim.
+- [The example README](https://github.com/lawRathod/GoDES/blob/main/examples/kvstore/README.md): the whole tour.
+- [Run your Go service](../get-started/bench.md): the test API on your own module.
+- [Writing good benches](../learn/writing-benches.md): the bench contract.

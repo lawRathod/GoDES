@@ -1,153 +1,158 @@
 ---
-description: "The etcd example bench: a real embedded etcd member under a space quota. Command, measured time and memory, how to read the record, and one verified variation."
+description: "The etcd bench: a real embedded etcd member on a simulated disk and network. The quota cell, the metastable showcase pair and its measured result, the burst threshold, crash proofs, and the unverified member/ fsync observation."
 ---
 
 # Example: the etcd bench
 
 The etcd bench hosts an embedded etcd **v3.7.2** member — its own raft, its own bbolt **v1.5.0**
-store in a real temporary directory — and a real `clientv3` whose transport crosses the GoDES
-network seam. The member and client run in one process inside a `synctest` bubble, so the clock and
-network are virtual while the bbolt file, WAL and fsyncs are real.
+store, and a real `clientv3` — in one process inside a `synctest` bubble. The network is the GoDES
+simulated transport. Each member's data directory is a **simulated disk** mounted for its node: the
+WAL, bbolt, `fsync` and the durability boundary are modelled, not a real filesystem.
 
-**What you will learn from this page**
-
-- how a real system and its client are hosted in one bench;
-- how a cell is pinned with `-pin`, and what each pin changes;
-- how to read the checks and the record a run writes;
-- how to compare a run with a variation of the same cell.
+That distinction matters for every result on this page. A crash rolls the mount back to its durable
+image; a lost fsync or a torn write changes what survives. The host filesystem is not involved.
 
 ## Before you run
 
-Go **1.27.3** and the generated runtime overlay are required; a stock clone has neither. Run `go tool godes overlay gen` once and check it with `go tool godes overlay verify`; the full setup is in [Install and check](../get-started/install.md).
+Go **1.27.4** or **1.27.3** and the generated runtime overlay are required; a stock clone has
+neither. Run `go tool godes overlay gen` once and check it with `go tool godes overlay verify`; the
+full setup is in [Install and check](../get-started/install.md).
 
-On this host (16 vCPUs, 9.7 GiB RAM) the cold first run took **2:55.26**, almost all of it compiling
-etcd. With the build cache warm the same command took **5.86 s**, and the test itself **1.93 s**.
-Peak RSS was **399,676 KB**. Reserve 1 GB, and run one etcd cell at a time so the memory and timing
-numbers mean something.
+The etcd bench is its own module. The cold first build takes about 3 minutes, almost all of it
+compiling etcd; warm cells run in seconds to a few minutes depending on the horizon. Reserve 1 GB
+and run one heavy cell at a time.
 
-The quota cell is an experiment driver: it skips unless `GODES_EXPERIMENT=quota` is set. The command below sets it.
+Most experiment drivers skip unless `GODES_EXPERIMENT` names them. The registered `etcd` bench
+builds with `dstseam,dstfault` even for a quiet profile, because the scheduled node cells need the
+fault seam.
 
 ## Run the quota cell
 
-The cell fills a 512 KiB member with 4 KiB values until a write is refused, then walks a fixed
-episode — delete everything and compact, disarm the alarm, defrag — probing a write after each step.
-`order` decides which remedy comes first. At 512 KiB the run shows both gates: a file over quota
-while live data is under it, and an alarm that outlives a defrag.
+The cell fills a small member with 4 KiB values until a write is refused, then walks a fixed
+episode — delete everything and compact, disarm the alarm, defrag — probing a write after each
+step. `order` decides which remedy comes first.
 
 ```sh
-GODES_EXPERIMENT=quota /usr/bin/time -v go tool godes bench etcd \
+GODES_EXPERIMENT=quota go tool godes bench etcd \
   -pin order=disarm-first -pin quota_bytes=524288 -pin value_bytes=4096 \
   -record out/etcd-quota -- -run '^TestQuota$' -timeout 15m
 ```
 
-Trimmed of etcd's own log lines and the passing checks:
+If the cell's quiet arm fails a check, the command exits non-zero: that is the measurement, not a
+broken harness.
 
 ```text
-BENCH etcd@seed1 arm=quiet profile=quiet checks=pass:3 fail:1 na:1
-CHECK etcd@seed1 one_remedy_recovers_the_member FAIL 4 write after that disarm was still refused ("etcdserver: mvcc: database space exceeded") with db_size=540672 db_in_use=479232 alarms=NOSPACE
-Elapsed (wall clock) time (h:mm:ss or m:ss): 0:05.86
-Maximum resident set size (kbytes): 399676
+BENCH etcd@seed1 arm=quiet profile=quiet checks=pass:3 fail:1 na:2
+CHECK etcd@seed1 one_remedy_recovers_the_member FAIL 4 write after that disarm was still refused ("etcdserver: mvcc: database space exceeded") with db_size=536576 db_in_use=491520 alarms=NOSPACE
 ```
 
-The command exits non-zero: a `FAIL` here is the measurement, not a broken harness. `na:1` is the fault-dose check, which recuses because no fault is armed; recusal is not a pass ([Limits](../learn/limits.md)).
-
-## Read the record
-
-`-record out/etcd-quota` writes a timestamped directory below `out/etcd-quota/etcd/quota-disarm-first/`. Use `find` rather than guessing the stamp:
+Read the row with `find` rather than guessing the stamp:
 
 ```sh
 f=$(find out/etcd-quota -name record.json)
-jq -r '.checks | map("\(.state) \(.name)") | join("; ")' "$f"
+jq -r '.checks[] | "\(.state) \(.name) \(.detail)"' "$f"
 ```
 
-```text
-FAIL one_remedy_recovers_the_member; PASS both_remedies_in_either_order_recover_the_member; PASS reads_available_while_writes_are_refused; PASS refused_write_is_not_kept; NA fault_delivered_the_dose
-```
+## The metastable showcase
 
-`one_remedy_recovers_the_member` is the failure this cell was built to expose: disarm alone leaves
-the member refusing writes. `both_remedies_in_either_order_recover_the_member` passes after defrag
-and a second disarm. The read path stayed up, and the refused write was not kept.
-
-`details.steps` is the episode, one row per probe. `db_size` is the allocated bbolt file, `db_in_use` the live pages, and `layer` the bench's attribution of a refusal:
+The showcase is a three-member cluster on a 2 MiB quota, six open-loop arrivals/s of 4 KiB values,
+a 500 ms client deadline and a seeded exponential fsync mean of 20 ms. A 10 s burst of 1,500 extra
+writes starts at 60 s. The control is the same world with no burst.
 
 ```sh
-jq -r '.details.steps[] | [.step,.ok,.db_size,.db_in_use,.alarms,.layer]|@tsv' "$f"
+go tool godes sweep -spec bench/etcd/experiments/showcase/metastable-pair.json
+go tool godes view out/showcase/etcd-metastable
 ```
 
-```text
-fill	false	528384	0	NOSPACE	refused over quota
-1 after the refusal	false	528384	512000	NOSPACE	refused over quota
-2 delete everything + compact	true	540672	503808	NOSPACE	
-2 after delete+compact	false	540672	503808	NOSPACE	refused over quota
-3 disarm (file still over quota)	true	540672	479232	none	
-4 write after that disarm	false	540672	479232	NOSPACE	refused over quota
-5 defrag	true	24576	16384	NOSPACE	
-6 write after defrag	false	24576	16384	NOSPACE	refused below quota
-7 disarm again	true	24576	20480	none	
-8 write after both	true	24576	20480	none	accepted
-```
+Measured on seed 1 (2026-12-14), the pair separates exactly as the finding claims:
 
-The summary fields that are easy to miss:
+| Arm | Result |
+|---|---|
+| burst 1,500 | `state_outlasts_the_trigger` **FAIL**: 1,468 writes acknowledged late, 658 requests abandoned at the horizon, backlog 654, the alarm clear for 0 ms, 11 episodes, duty 0.551 over the last 300 s |
+| control, no burst | `state_outlasts_the_trigger` **PASS**: 1,015 arrivals, all acknowledged inside the 500 ms deadline, backlog 0 |
+
+The armed cell carries no fault schedule (the burst is a pin), so it is a quiet arm: its `FAIL`
+fails the test and the cell exits 1. It is a finding cell, and the sweep still reports
+`ok=2 failed=0` because both cells wrote valid records.
+
+The burst-size threshold is a declared sweep of 0, 250, 500, 1,000 and 1,500 extra writes over
+seeds 1–3:
 
 ```sh
-jq -c '{placed:.details.placed,payload_bytes:.details.payload_bytes,refused_present:.details.refused_present,refused_moved_raft:.details.refused_moved_raft}' "$f"
+go tool godes sweep -spec bench/etcd/experiments/showcase/metastable-threshold.json
+go tool godes view out/showcase/etcd-burst-atlas
 ```
 
-```text
-{"placed":68,"payload_bytes":279072,"refused_present":false,"refused_moved_raft":true}
-```
+The low bursts recover, the 500-write arm recovers late, and 1,000 and over leave the alarm state
+outlasting the trigger. The atlas makes the threshold visible; the spec note holds the exact
+world.
 
-`refused_moved_raft=true` means the raft index advanced across the refused put; `refused_present=false`
-means its key was not readable. Do not read the raft index alone as proof of a write. The series
-(`[name, min, max]`, sizes in bytes, flags `0/1`) reaches `db_size` 540,672 and back to 24,576, and
-`db_size` falls only at defrag.
+## Crash proofs on the simulated disk
 
-## What this run shows
+The etcd bench carries the crash models the rest of the suite relies on:
 
-- etcd compares `quota_bytes` with the allocated bbolt file (`db_size`), not live data (`db_in_use`).
-- 68 keys filled the file to 528,384 B; delete+compact left it at 540,672 B with 503,808 B live, and the next write was still refused with `NOSPACE`. Disarm freed a little more (479,232 B live) and the write after it was refused too.
-- Delete+compact frees live pages but leaves the file at 540,672 B, so the alarm stays up.
-- Disarm alone re-raises `NOSPACE` on the next write; defrag alone shrinks the file to 24,576 B but the alarm still refuses, and the working order is delete, compact, defrag, disarm.
-- A quota below the empty member's floor cannot be recovered by this sequence.
-
-## Vary it
-
-The quota world reads three pins: `quota_bytes`, `value_bytes` and `order` (`disarm-first` or `defrag-first`). `-pin` beats `-pinfile`. Other tests in `spotlight/etcd` declare their own worlds with their own knobs; this page stays on the quota cell.
-
-Lower the quota below the member's floor and the same sequence cannot recover it:
+- `TestCrashSingle` and `TestCrashCluster` exercise a lost fsync and a follower/leader crash over
+  the durable image.
+- `TestCrashFsyncWindowSingle/Leader/Follower` drop every `fsync` for 200 ms, acknowledge writes
+  inside the window, then crash with `crash.host`.
+- `TestScheduledLeaderCrashHost` and `TestScheduledLeaderPause` target the elected leader with a
+  node fault and require every acknowledged key to survive.
 
 ```sh
-GODES_EXPERIMENT=quota /usr/bin/time -v go tool godes bench etcd \
-  -pin order=disarm-first -pin quota_bytes=16384 -pin value_bytes=4096 \
-  -record out/etcd-quota-16k -- -run '^TestQuota$' -timeout 15m
+make check-crash-proofs
 ```
 
-```text
-BENCH etcd@seed1 arm=quiet profile=quiet checks=pass:1 fail:2 na:2
-CHECK etcd@seed1 one_remedy_recovers_the_member FAIL 4 write after that disarm was still refused ("etcdserver: mvcc: database space exceeded") with db_size=28672 db_in_use=24576 alarms=NOSPACE
-CHECK etcd@seed1 both_remedies_in_either_order_recover_the_member FAIL 8 write after both was refused ("etcdserver: mvcc: database space exceeded") even after both remedies
-Elapsed (wall clock) time (h:mm:ss or m:ss): 0:11.96
-Maximum resident set size (kbytes): 407028
+That target runs the crash cells in three processes for seeds 1, 2 and 3, then validates the rows.
+`make check-fsync-window` and `make check-bootstrap-crash` are the focused proofs.
+
+`crash.host` follows POSIX strictly: the disk keeps only what a completed `fsync` committed. It is
+harsher than a journaled Linux filesystem, which may persist earlier metadata with a later data
+fsync. Read a `crash.host` finding as a statement about that model, not automatically about ext4,
+XFS or btrfs.
+
+### The `member/` fsync observation
+
+etcd v3.7.2's `TouchDirAll` (`server/etcdserver/bootstrap.go`) does not fsync the data directory
+after creating `member/`. Under the `crash-bootstrap` cells (`make check-bootstrap-crash`) with the
+pre-sync off:
+
+- a **single member** loses the `member/` entry and the initial WAL file's name, refuses to start,
+  and loses every acknowledged key (0 of 6 on seeds 1–10);
+- a **three-member cluster** rejoins with the same member ID and catches up from the quorum, so
+  every acknowledged key survives.
+
+This is **unverified on a real filesystem**. ext4 `data=ordered`, XFS and btrfs may commit the
+directory entry with the first WAL fsync, and no upstream issue has been filed. It is not a
+confirmed etcd bug; treat it as a hardening question the model raises. Their checks fail by design.
+
+## Pins and worlds
+
+A pin forces one drawn knob; `-pin` beats `-pinfile`, and a later pin beats an earlier one. The
+named worlds live in `bench/etcd/pins/`:
+
+```sh
+go tool godes bench etcd -pinfile bench/etcd/pins/thesis-duty.pins -pin rate=180
 ```
 
-The fill placed no key (`details.placed` is 0), the first refusal came at `db_size=28672`, and a
-defrag bottomed out at 20,480 B — both above the 16,384 B quota. No order of disarm and defrag can
-make the file fit. The checks flip from `pass:3 fail:1` to `pass:1 fail:2`; the read check becomes
-`NA` because there was nothing to read. This is a quota to avoid, not a repair to try.
+`godes bench etcd -pins` lists the knobs the bench accepts. `DST_WORKERS`, `DST_AUTOCOMPACT` and
+the other `DST_*` world knobs are declared by the spec's `env` block and captured in the record, so
+a replay restores them.
 
-## Adapting this to your system
+Other experiment drivers in the package (`churn`, `cluster`, `disk`, `lease`, `lifecycle`,
+`metrics`, `peerdown`, `recovery`, `quota`, `metastable-bench`, `metastable-cluster`) select a cell
+with `GODES_EXPERIMENT`. They are code, not a separate CLI.
 
-- **Build** starts the member in a temporary directory and returns a handle with a client. In your bench, this is the code that starts your service and returns the handle `Drive` and `Checks` use.
-- **Drive** (`DriveQuota`) runs the fill and the remedy episode and records one row per probe. In your bench, this is the workload plus the trigger you want to observe.
-- **Checks** (`QuotaChecks`) turn those observations into `PASS`, `FAIL` or `NA`. In your bench, these are the invariants you can state over the handle after `Drive`.
-- **World/pins** (`quotaWorld`) holds the three knobs a seed draws and `-pin` overrides. In your bench, this is the struct that describes the world before anything starts.
+## What this run does not claim
 
-[Write a bench](../get-started/bench.md) builds the same four pieces in a module of your own; [the bench standard](../learn/writing-benches.md) states the contract each one must meet.
+- The disk is simulated. A byte count, fsync rate or durability result is a property of the
+  simulated disk, not a measurement of your SSD.
+- The network is simulated. A latency or refusal is the declared world.
+- The quota and metastable results are findings from one world and one seed unless the spec runs
+  more. The pair and threshold specs name their seeds; read the record for the arm you quote.
+- `NA` is not a pass. A quiet cell with no crash has no durability evidence.
 
-## Gotchas
+## Next
 
-- **A finding cell exits 1.** `go tool godes bench` returns the test's status; the `one_remedy_recovers_the_member` `FAIL` is expected.
-- **etcd logs at debug level.** This quota run wrote about 1,300 lines; redirect stdout to a file and search for `BENCH` rather than scrolling.
-- **The record directory carries a timestamp.** Use `find ... -name record.json` in scripts instead of hard-coding the path.
-
-For the vocabulary (world, arm, record, check) see [How GoDES works](../learn/how-it-works.md); the driver table and `DST_*` defaults are in [Reference](../reference/cli.md); what a run does not claim is in [Limits](../learn/limits.md).
+- [Benchmarks and experiments](../guides/benchmarks-and-experiments.md): every spec and how to run it.
+- [The Temporal bench](temporal.md): the other real-system example, including the six-node layout.
+- [Limits](../learn/limits.md): what a simulated result does not say about production.

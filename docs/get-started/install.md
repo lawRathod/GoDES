@@ -1,31 +1,36 @@
 ---
-description: "Install Go 1.27.3, clone GoDES, generate the runtime overlay, run the workerpool example bench, record it and replay the same seed. Includes timings and the exact error messages for common failures."
+description: "Install Go 1.27.4 or 1.27.3, generate the runtime overlay, run the kvstore example, record it and replay the same seed. Includes the exact error messages for common failures."
 ---
 
 # Install and check
 
-This page takes you from a clean machine to a verified install: one bench run, a recorded run,
-and the same seed replayed with an identical fingerprint. Plan for a few minutes, most of it
-the first compile. Commands and output below were run on Linux amd64 with go1.27.3.
+This page takes you from a clean machine to a verified install: the runtime overlay, one bench run, a
+record, and the same seed replayed with an identical fingerprint. Plan for a few minutes, most of it
+the first compile. The commands below were run on Linux amd64 with go1.27.4.
 
 ## Prerequisites
 
-Linux amd64, `git`, `python3`, and Go **1.27.3** exactly. The runtime overlay is generated from
-the installed `GOROOT`, and the tool refuses any other version.
+- **Linux amd64.** No other platform is supported; the overlay refuses to generate or build there.
+- **Go 1.27.4** (primary) or **Go 1.27.3** (also supported). The runtime overlay is generated from
+  the installed `GOROOT`; `mkpatch.py` and `overlay verify` accept only the versions in its
+  `SUPPORTED_GO` list.
+- `git` and `python3` (the overlay generator is a Python script).
+- The docs site additionally needs `uv` (the `make docs` targets install the Python packages).
 
 ```sh
 mkdir -p ~/sdk
-curl -fsSL https://go.dev/dl/go1.27.3.linux-amd64.tar.gz -o /tmp/go1.27.3.tar.gz
-tar -C ~/sdk -xzf /tmp/go1.27.3.tar.gz
+curl -fsSL https://go.dev/dl/go1.27.4.linux-amd64.tar.gz -o /tmp/go1.27.4.tar.gz
+tar -C ~/sdk -xzf /tmp/go1.27.4.tar.gz
 export PATH=$HOME/sdk/go/bin:$PATH
-go version        # go version go1.27.3 linux/amd64
+go version        # go version go1.27.4 linux/amd64
 git clone https://github.com/lawRathod/GoDES.git && cd GoDES
 ```
 
 ## Generate the overlay (once)
 
 The overlay replaces runtime decisions Go normally randomises: scheduling order, timers,
-`math/rand`. It is built from your `GOROOT` and is not committed.
+`math/rand`, selected syscalls and the network's dial and listen. It is built from your `GOROOT` and
+is not committed.
 
 ```sh
 go tool godes overlay gen
@@ -33,7 +38,12 @@ go tool godes overlay verify
 ```
 
 `gen` prints one `patched` or `added` line per runtime file and writes
-`runtime_overlay/patch/overlay.json`. `verify` prints `overlay: go1.27.3 matches this toolchain`.
+`runtime_overlay/patch/overlay.json`. `verify` regenerates the patch and compares it with the
+tracked one:
+
+```text
+overlay: go1.27.4 matches a fresh generation for this toolchain (runtime_overlay/patch/goroot-go1.27.4.patch, linux/amd64)
+```
 
 !!! warning "Use the Go that generated the overlay"
     An overlay generated with one Go installation does not link with another, even at the same
@@ -41,99 +51,78 @@ go tool godes overlay verify
 
 ## Run the example bench
 
-`examples/workerpool` is a bounded worker pool with a queue, a retry budget, and a job that fails
-every few attempts. It has no network and no external dependencies.
+`examples/kvstore` is a three-node replicated key-value store with a lease-elected leader, a
+write-ahead log on each node's simulated disk, and an open-loop client. It has no dependencies
+outside the Go standard library.
 
 ```sh
-go tool godes bench ./examples/workerpool -seed 1
+go tool godes bench kvstore -seed 1
 ```
 
 ```text
-# workerpool: dstseam
-# path: /home/user/workspace/repo/examples/workerpool
-# cd .../examples/workerpool && go test -tags dstseam -overlay .../overlay.json . -run ^TestBench$ -count=1 -v
-BENCH workerpool@seed1 arm=quiet profile=quiet checks=pass:4 fail:0 na:1 workers=1 jobs=32 queue=1 service_ms=1 retries=0 fail_every=3 arrival=every=2ms
-CHECK workerpool@seed1 fault_delivered_the_dose NA nothing is armed in this run, so there is no dose to judge
-BENCH workerpool@seed1 arm=quiet-again profile=quiet checks=pass:4 fail:0 na:1 workers=1 jobs=32 queue=1 service_ms=1 retries=0 fail_every=3 arrival=every=2ms
---- PASS: TestBench (0.01s)
-ok  	github.com/lawRathod/GoDES/examples/workerpool	0.013s
+# kvstore: dstseam,dstfault
+# cd .../GoDES && go test -trimpath -buildvcs=false -tags dstseam,dstfault -overlay .../overlay.json ./examples/kvstore/ -run ^TestBench$ -count=1 -v
+=== RUN   TestBench
+SEAMFEAT seed=1 reach=1 locks=1 ident=1 esc=1 trace=1 sweep=0
+SEAMTRACE events=136324 hash=12616438304511692648
+    bench_test.go:18: BENCH kvstore@seed1 arm=quiet profile=quiet checks=pass:2 fail:0 na:5 nodes=3 rate=20/s offer=20000ms horizon=30000ms burst=0@8000ms/2000ms service=10ms queue=16/1w slo=100ms ttl=2000ms retry=500ms bugs=off fault=none
+    bench_test.go:18: CHECK kvstore@seed1 acked_writes_survive NA this arm had no crash or restart, so there is no durability boundary to judge
+--- PASS: TestBench (0.24s)
+ok  	github.com/lawRathod/GoDES/examples/kvstore	0.284s
 ```
 
-(Trimmed: the `SEAM...` counter lines and the log prefix are omitted. The command line after
-`# cd` is what the tool ran, so you can reproduce it by hand.)
+(Trimmed: the `SEAM...` counter lines and the `CHECK` lines for the other four recusals are
+omitted. The command line after `# cd` is what the tool ran, so you can reproduce it by hand.)
 
-The runner executes the seed twice, `quiet` then `quiet-again`, and compares fingerprints. The four
-bench checks pass. The fifth, `fault_delivered_the_dose`, is `NA`: no fault is armed, so there is
-no dose to judge. `NA` means "no evidence", not "passed". The text after `checks=` is the world
-seed 1 drew.
-
-## What it costs
-
-Measured with a fresh clone and an empty `GOCACHE`:
-
-| Step | Wall time |
-|---|---|
-| Go download (68 MB) and unpack | 3.9 s and 5.2 s |
-| `git clone` | 0.8 s |
-| `overlay gen` | 11.5 s |
-| First bench run | 46 s to 110 s |
-| Second run | about 1 s |
-
-The first run compiles the overlaid runtime and the test binary; the spread between 46 s and 110 s
-is two different machines. The example downloads no modules. Benches for real systems cost more:
-see [etcd](../examples/etcd.md) and [Temporal](../examples/temporal.md).
+The clean arm runs one node-labelled cluster for 30 virtual seconds. Two checks pass:
+`single_leader` and `requests_resolved`. Five recuse as `NA`: there was no crash, no burst and no
+armed fault, so there is no evidence for durability, expiry, recovery or a fault dose, and the
+scheduler is not pct, so there is no change point to reach. `NA` means "no evidence", not "passed".
 
 ## Record a run and replay it
 
 ```sh
-go tool godes bench ./examples/workerpool -seed 1 -record out
-find out -name record.json | sort
+go tool godes bench kvstore -seed 1 -record out/kv
+find out/kv -name record.json
 ```
 
 ```text
-out/workerpool/quiet/20261208T022231Z-s1-2/record.json
-out/workerpool/quiet/20261208T022231Z-s1/record.json
+out/kv/kvstore/quiet/<stamp>-s1/record.json
 ```
 
-`-record` is a root: the runner adds `<bench>/<arm profile>/<stamp>-s<seed>`. The first run is
-`-s1` and `quiet-again` is `-s1-2`. Run the same command again into a second root and compare:
+The directory also holds `timeline.ndjson`, one line per node per 100 ms of virtual time, and
+`trace.events`, the retained schedule trace. Replay the record:
 
 ```sh
-go tool godes bench ./examples/workerpool -seed 1 -record out/a
-go tool godes bench ./examples/workerpool -seed 1 -record out/b
-for d in out/a out/b; do jq -r '[.arm,.seed,.fingerprint,.wall_ms]|@tsv' $(find $d -path '*-s1/record.json'); done
+rec=$(find out/kv -name record.json | head -1)
+go tool godes replay "$rec"
 ```
+
+Replay rebuilds the recorded command, restores exactly the recorded environment and runs it once in
+a fresh process. It prints the rerun's record path and then verifies the fingerprint and trace
+digest. It refuses to pretend when anything in the build identity differs:
 
 ```text
-quiet	1	b7ce3709ecb926df	5
-quiet	1	b7ce3709ecb926df	4
+replay: the record cannot be reproduced from this checkout:
+  - toolchain: record go1.27.4, current go1.27.3
 ```
 
-The fingerprint matches; `wall_ms` does not, because it is not part of the identity. The
-fingerprint digests the check verdicts and the bench's envelope, not measurements.
-[The example bench](../examples/bench.md) shows how to read the rest of the record, add a fault
-and sweep seeds.
+A record from another checkout is refused by `commit`, `dirty`, `overlay` or `xsys` in the same
+way. That is deliberate: a seed alone does not name the code that ran.
 
 ## If something goes wrong
 
-A wrong Go version is rejected by `overlay verify` (shown with a shim that reports go1.26.0):
-
-```text
-godes: overlay verify: patch was generated for go1.27.3, this toolchain is go1.26.0; run `go tool godes overlay gen`
-```
-
-Running before `overlay gen`:
-
-```text
-godes: overlay missing at /tmp/fakeroot/runtime_overlay/patch/overlay.json; run `go tool godes overlay gen` for this bench's toolchain
-```
-
-A plain `go test ./examples/workerpool` builds without the `dstseam` tag, so the bench file is
-excluded and only the check tests run. It still prints `ok`, which is not a bench run: use
-`godes bench`, which adds the tags and the overlay.
+| Message | What to do |
+|---|---|
+| `overlay verify: patch was generated for go1.27.4, this toolchain is go1.27.3; run go tool godes overlay gen` | Run `go tool godes overlay gen` with the Go you are about to use, and keep it first on `PATH`. |
+| `godes: this build carries no runtime seam, so the world would be the real one` | You ran a plain `go test`. Use `go tool godes test` (or `go tool godes bench` for a registered bench); both add the overlay and tags. |
+| `go: no such tool "godes"` | Your module has no `tool github.com/lawRathod/GoDES/cmd/godes` line. Add it with `go get -tool`; see [Run your Go service](bench.md). |
+| `bench: unknown bench "..."` | Use a registered name from `go tool godes bench list`, or pass a package directory such as `./examples/kvstore`. |
+| `xsys: ...` at build time | The module requires a `golang.org/x/sys` version other than the tracked one. `godes bench` and `godes test` name the supported version. |
 
 ## Next
 
-- [Model a service](model.md): Path 1, events and resources on the core engine.
-- [Run your Go service](bench.md): Path 2, a bench for your own code.
-- [How GoDES works](../learn/how-it-works.md): seed, world, bubble, overlay, evidence.
+- [Run your Go service](bench.md) puts an ordinary Go test on many seeds.
+- [The kvstore tour](../examples/bench.md) reads the five planted bugs and their records.
+- [Benchmarks and experiments](../guides/benchmarks-and-experiments.md) runs the etcd and Temporal
+  experiment specs.
