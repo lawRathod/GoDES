@@ -337,10 +337,11 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	var ok, failed, skipped int
 	for _, cell := range cells {
 		shapeEnv := mergeStringMaps(baseEnv, cell.Shape.Env)
-		pins, err := effectivePins(pinFiles, cell.Shape.Pins)
+		pinList, err := effectivePinList(pinFiles, cell.Shape.Pins)
 		if err != nil {
 			return err
 		}
+		pins := pinMap(pinList)
 		key := cell.Bench.Arg + "\x00" + cell.Profile + "\x00" + envKey(shapeEnv)
 		probe, okProbe := armsCache[key]
 		if !okProbe {
@@ -373,7 +374,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 		for _, row := range rows {
 			seenRows[row.Path] = true
 		}
-		exit, output, note := runSweepCell(root, recordRoot, logDir, cell, pinFiles, cell.Shape.Pins, shapeEnv, spec.Budget, timeout, spec.Run)
+		exit, output, note := runSweepCell(root, recordRoot, logDir, cell, pinList, shapeEnv, spec.Budget, timeout, spec.Run)
 		rows, err = scanSweepRows(recordRoot)
 		if err != nil {
 			return err
@@ -699,19 +700,19 @@ func envKey(env map[string]string) string {
 	return b.String()
 }
 
-// effectivePins is the pin set a row must carry for the cell to count as
-// already run. Pin files are read and overlaid by the shape's pins, in the
-// same order the runner applies them.
-func effectivePins(files []string, pins []string) (map[string]string, error) {
-	out := map[string]string{}
+// effectivePinList is the cell's world as one ordered list: pin files first,
+// then the shape's pins on top, with an overridden knob keeping its first
+// position. That is the order runner.Pins records, and the order replay passes
+// back as DSTPIN, so a cell's launch digest is a function of the resolved pins
+// and not of how the pin file was spelled.
+func effectivePinList(files []string, pins []string) ([]runner.Pin, error) {
+	var all []runner.Pin
 	for _, f := range files {
 		ps, err := readPinFile(f)
 		if err != nil {
 			return nil, err
 		}
-		for _, p := range ps {
-			out[p.Name] = p.Value
-		}
+		all = runner.OverlayPins(all, ps)
 	}
 	merged, err := overlayPinSpecs(pins)
 	if err != nil {
@@ -722,11 +723,17 @@ func effectivePins(files []string, pins []string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		for _, p := range ps {
-			out[p.Name] = p.Value
-		}
+		all = runner.OverlayPins(all, ps)
 	}
-	return out, nil
+	return all, nil
+}
+
+func pinMap(list []runner.Pin) map[string]string {
+	out := make(map[string]string, len(list))
+	for _, p := range list {
+		out[p.Name] = p.Value
+	}
+	return out
 }
 
 func readPinFile(path string) ([]runner.Pin, error) {
@@ -1149,7 +1156,7 @@ func sweepCellSummary(rows []sweepRow) string {
 	return fmt.Sprintf("rows=%d arms=%s", len(rows), strings.Join(arms, ","))
 }
 
-func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pinFiles, pins []string, env map[string]string, budget string, timeout time.Duration, runRegex string) (int, string, string) {
+func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pins []runner.Pin, env map[string]string, budget string, timeout time.Duration, runRegex string) (int, string, string) {
 	args := []string{"tool", "godes", "bench", cell.Bench.Arg,
 		"-seed", strconv.FormatInt(cell.Seed, 10),
 		"-faults", cell.Profile,
@@ -1158,11 +1165,11 @@ func runSweepCell(root, recordRoot, logDir string, cell sweepCell, pinFiles, pin
 	if cell.PCTSteps != 0 {
 		args = append(args, "-pct-steps", strconv.FormatUint(uint64(cell.PCTSteps), 10))
 	}
-	for _, f := range pinFiles {
-		args = append(args, "-pinfile", f)
-	}
+	// The child is launched with the resolved pins, never the pin file: replay
+	// reconstructs the same DSTPIN from the record, so the launch digest is a
+	// function of the world rather than of the file that spelled it.
 	for _, p := range pins {
-		args = append(args, "-pin", p)
+		args = append(args, "-pin", p.Name+"="+p.Value)
 	}
 	if budget != "" {
 		args = append(args, "-budget", budget)

@@ -93,7 +93,7 @@ func pinsFrom(spec, files string) ([]Pin, error) {
 	if err != nil {
 		return nil, err
 	}
-	return overlayPins(fromFiles, fromEnv), nil
+	return OverlayPins(fromFiles, fromEnv), nil
 }
 
 // filePins reads the pin files DSTPINFILE names, in order: a later file overrides an earlier one.
@@ -108,7 +108,7 @@ func filePins(spec string) ([]Pin, error) {
 		if err != nil {
 			return nil, err
 		}
-		out = overlayPins(out, ps)
+		out = OverlayPins(out, ps)
 	}
 	return out, nil
 }
@@ -135,9 +135,9 @@ func parsePinFile(path string) ([]Pin, error) {
 	return ps, nil
 }
 
-// overlayPins applies over on top of base: a knob named in both takes over's value and keeps base's position,
+// OverlayPins applies over on top of base: a knob named in both takes over's value and keeps base's position,
 // so a run's `pinned=` list reads in the order the world was written rather than in override order.
-func overlayPins(base, over []Pin) []Pin {
+func OverlayPins(base, over []Pin) []Pin {
 	out := make([]Pin, len(base), len(base)+len(over))
 	copy(out, base)
 	for _, p := range over {
