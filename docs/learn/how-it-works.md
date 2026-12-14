@@ -1,212 +1,162 @@
 ---
-description: "How a GoDES run works: seed, world, run and record; why runs are deterministic (bubble, overlay, seams); faults, checks and fingerprints; what is not deterministic; glossary."
+description: "How a GoDES run works: seed, world, run and record; why the interleaving replays; scheduler policies; fault targeting and profiles; checks, controls and the record; view, replay and shrink."
 ---
 
 # How GoDES works
 
-This page gives what GoDES is for, the two ways into the code, the four nouns of a run, why a run
-replays, how faults and evidence work, and a glossary. New to discrete-event simulation? Read the
-[DES primer](des-primer.md) first. Layer detail is in [Architecture](architecture.md).
+GoDES runs a Go system on a virtual clock and a simulated network, declares faults at narrow seams,
+and records what the checks concluded. The same source, overlay, cell and seed give the same checks
+and fingerprint, so a rare interleaving becomes a seed you can run again.
 
-## 1. What the tool is for
-
-GoDES is for studying a distributed system deterministically. It runs the system on a virtual clock
-and a simulated network, declares a fault at a seam, and records what the checks concluded. With
-the runtime seam present and active, the same source, overlay, cell and seed replay the same check
-verdicts and fingerprint. A rare interleaving on a real deployment becomes a seed you can run
-again. That is the instrument: a way to hold a system still and inspect it.
-
-One worked example is a metastable failure: a service survives a 15-second downstream slowdown and
-then stays degraded because retries keep every worker slot busy and the backlog grows while the
-dashboard looks normal — the state outlasts its trigger. GoDES can hold a service in that state and
-replay the episode from a seed; it is one thing the tool can study, not its definition, and
-[Limits](limits.md) says what is not claimed.
-
-## 2. Two ways to use it
-
-Both paths share `core.Simulation`: virtual clock, event heap, seeded RNG.
-
-| starting point | you write | what runs | start |
-|---|---|---|---|
-| a model of a mechanism, or a system GoDES cannot host | events and components over `core.Simulation` | your model on the virtual clock; no real service, overlay or seam | [Model a service](../get-started/model.md); run an existing bench first in [Install and check](../get-started/install.md) |
-| a real Go service you want to perturb | a `runner.Bench[S]`: `Build`, `Drive`, `Checks`, `World`, `Details`, … | the real service inside a synctest bubble, with the overlay, network seam, fault planes and record | [Write a bench](../get-started/bench.md), then [Writing good benches](writing-benches.md) |
-
-**Entry point:** a real Go service — etcd, Temporal, or your own — starts with
-`spotlight/runner`; a model of a mechanism, or the engine itself, starts with `core`. The two
-real-system examples are [etcd](../examples/etcd.md) and [Temporal](../examples/temporal.md); the
-starter bench is [Example bench](../examples/bench.md). See
-[Writing good benches](writing-benches.md) for the contract.
-
-## 3. The mental model: seed → world → run → record
-
-One seed draws one world; a faulted world runs at least twice.
+## 1. Seed, world, run, record
 
 ```mermaid
 flowchart LR
   S["seed"] --> W["world"]
-  P["profile"] --> F["fault schedule"]
+  P["fault profile<br/>and node faults"] --> F["fault schedule"]
   S --> F
-  W --> A{"arm"}
+  W --> A{"arms"}
   F --> A
   A -->|"quiet"| Q["quiet run"]
   A -->|"armed"| AR["armed run"]
   AR --> CO["control run"]
-  Q --> R["record.json per run"]
+  Q --> R["record.json<br/>timeline.ndjson"]
   AR --> R
   CO --> R
 ```
 
-*Diagram, as text:* the seed draws the world and, together with the profile, the fault schedule. The world and the schedule decide the arm. A quiet arm gives a quiet run; an armed arm gives an armed run, which is paired with a control run. Each run writes one `record.json`.
+**Seed.** `-seed N` (the CLI sets `DSTSEED`) picks the run seed. When set, it replaces the bench's
+seed list; otherwise the bench's own seeds run (seed 42 if it declares none). A seed draws the
+world, the fault schedule and the seeded scheduler.
 
-**Seed.** `-seed N` (the CLI sets `DSTSEED`) picks the run seed; when set it replaces the bench's
-`Seeds`, and the bench's own seeds run otherwise (fallback `42` if it declares none). It seeds the
-simulation RNG and the fault schedule.
+**World.** A bench's `World(seed)` function is pure; its JSON is recorded in `world`. A pin
+(`-pin name=value`) forces one scalar knob. A test's world is whatever its code builds from the
+seed; `godes test` has no pin flag, though a test may read a declared environment variable.
 
-**World.** `Bench.World(seed)` is pure; its JSON is recorded in `world`, and `DSTWORLDS=1-10` lists
-worlds without running. A pin (`-pin nodes=3` or `DSTPIN`) forces a scalar knob; `VerifyPins` fails
-if the world did not carry it, and `pinned` lists the names.
+**Run.** One arm: install the schedule, enter a `synctest` bubble, build, drive, read checks,
+stop, settle. A quiet profile writes one `quiet` row; an armed profile writes an `armed` row and a
+`control` row.
 
-**Run.** One arm: install the planes, enter a `synctest` bubble, `Build`, `Drive`, `Checks`,
-`Details`, `Stop`, settle.
+**Record.** One JSON per arm at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json` (`exp` is the
+bench's `Exp` or the profile). With a record root set, a refused, failed, wedged or budget-aborted
+run still writes a row. Beside it are `timeline.ndjson` and `trace.events`.
 
-**Record.** One JSON per arm at `<root>/<bench>/<exp>/<stamp>-s<seed>/record.json` (`exp` =
-`Bench.Exp` or profile). `-record <root>` sets `DST_RECORD`; unset writes nothing. With a record
-root set, a refused, failed, wedged or budget-aborted run still writes a row.
+## 2. Why the interleaving replays
 
-With the runtime seam present and active, the same source, overlay, cell and seed replay the same
-check verdicts and fingerprint; see
-[Architecture § What makes a run replayable](architecture.md#what-makes-a-run-replayable).
+`testing/synctest` gives the bubble virtual time and quiescence. It does not choose who runs next;
+Go randomises the remaining scheduling decisions. The runtime overlay replaces each decision with a
+pure function of the seed and the decision's address, and forces one processor and no asynchronous
+preemption. `go tool godes test` and `go tool godes bench` build with the overlay and the
+`dstseam`/`dstfault` tags.
 
-## 4. Why a run is deterministic
+The seed is the replay because a decision is addressable, not taken from a recorded stream. Replay
+does not need two million recorded choices; it reruns the same inputs and verifies the trace digest.
 
-### The bubble gives time; the overlay gives order
+**Scheduler policies.** `-sched` (or `Options.Sched`) selects:
 
-`synctest.Test` isolates the bench in a bubble. `time` starts at midnight UTC 2000-01-01 and
-advances only when every goroutine is durably blocked; a goroutine that can be unblocked from
-outside is not, so an external process or outside channel can hang until the real budget ends it.
-Inside, sleeps, timers and `time.Now` are virtual.
-
-The bubble does not choose who runs next; Go 1.25+ randomises the remaining decisions. The runtime
-overlay makes each decision a pure function of `(actor, site, ordinal)` — spawn-path hash, decision
-name, visit count. A draw is addressed rather than taken from a stream, so the seed *is* the replay.
-
-`go tool godes overlay gen` builds the overlay from the installed `GOROOT`; it is pinned to
-`go1.27.3` and fails closed (`mkpatch.py` and `overlay verify` refuse another version). `go tool
-godes bench` adds `-overlay` and the bench's tags (usually `dstseam`, plus `dstfault` for a fault
-arm), and sets `GOMAXPROCS=1` and `GODEBUG=asyncpreemptoff=1`. It patches the host runtime, not the
-target, and also pins timers, `math/rand`, UUIDs, automatic GC triggers and selected syscalls (the
-[overlay README](https://github.com/lawRathod/GoDES/blob/main/runtime_overlay/README.md) lists
-them).
-
-### The seams
-
-A seam is a narrow place where real code and the simulator meet.
-
-| seam | what crosses it | installed by |
-|---|---|---|
-| runtime overlay | goroutine order, timers, `math/rand`, UUIDs, selected syscalls, `net` dial/listen | `-overlay` plus `dstseam` |
-| `net/seam` | loopback sockets, and message delivery on the simulation clock | the runner's `seam.Install`, linknamed into the patched `net` package |
-| fault planes | machine, transport and message decisions | `machine.Install`, the `net/seam` policy, or the bench's own wrapper |
-
-`net/seam` simulates declared addresses (loopback, localhost and the wildcards by default, or
-`DeclareHost`); a dial elsewhere reaches the kernel and is recorded in `network.bypasses`, so a
-non-zero count means the run is not fully simulated. `export/seam` is the read-only bridge that
-reports whether the seam is present and active, and reads its counters.
-
-### What is not deterministic
-
-- **The teardown tail.** Goroutine exits are not traced, so the end-relative tail does not
-  reproduce; the overlay README calls this "not full schedule determinism". Checks and fingerprints
-  can still match; it is not a byte-identical trace.
-- **Wall-clock facts.** `at`, `wall_ms` and the run-directory stamp are real time; the budget is a
-  real timer outside the bubble. `horizon_ms` is the virtual length the bench asked for.
-- **Measurements.** The gate compares fingerprints (checks plus envelope), not `series` or
-  `details`; a bench that wobbles there can still pass. That determinism is the bench author's job.
-- **A second bubble or a real clock.** A second bubble can inherit the first's run queue, so
-  process-global targets run one arm per process. A `runner.Bench` always bubbles; a real-clock run
-  is not a bench. One processor and async preemption off are assumed; `go tool godes bench` sets
-  both, and a race-detector build is outside the claim because `-race` randomises the run queue.
-
-## 5. Faults: planes, profiles, doses
-
-A fault is declared: a primitive at a site, over a window, with a rate or a magnitude, drawn from
-the seed. Nine primitives exist — delay, drop, fail, duplicate, reorder, stall, skew, collapse,
-overload — but each plane implements a subset, and an adapter refuses what it cannot honour.
-
-| plane | sites | installed by | what it implements here |
-|---|---|---|---|
-| machine | `machine.clock`, `machine.timer`, `machine.sched`, `machine.io`, `machine.rand` | the patched runtime (`faults/machine`) | clock scale/skew; deadline scaling and timer drops; run-queue and semaphore drops; I/O delay/fail; random collapse |
-| transport | `transport.dial`, `transport.write`, `transport.accept` | the `net/seam` policy | delay, drop, duplicate and fail on dial; delay, drop and duplicate on write; `accept` is declared but no policy reads it; reorder, stall and overload are refused |
-| message | `message.rpc` | the bench's own RPC wrapper | duplicate and delay per RPC; the runner does not install this plane |
-
-A **profile** is a named list. `quiet` declares nothing; `degraded` declares 2% write drops, a 5 ms
-write delay, timers at 80% of their deadline, and a 1.5x clock advance in [2,4) s; `adversarial`
-adds a 2 s write partition on [1,3) s, 0.5% run-queue drops, 5% lost-wakeup drops and a full random
-collapse. A profile can name a site your bench never reaches; the fault is still recorded, but its
-coverage reports `unreached` (or `no_plane` when the build lacks that plane).
-
-The numbers are the **dose**. `DSTDOSE` multiplies `Scale` and `Offset` (not `Rate`); `1` is as
-declared. `DSTRATE` overrides `Rate`, `DSTWINDOW` the window, and `DSTANCHOR=drive` anchors
-unanchored non-machine windows, skipping machine ones. `DSTDOSE`, `DSTRATE` and `DSTWINDOW` refuse a
-non-identity value that would change nothing.
-
-**Declared / reached / fired.** `declared` is the number of declarations the runner assigns to the
-plane; `reached` says the plane saw the window (transport: once per declaration; machine: its
-activation or decision counter); `fired` is the number of decisions the fault took. An armed run
-prints `faults=D/R/F transport=D/R/F machine=D/R/F`; a transport fault that never met the seam is
-`unreached` (or `no_plane` without the transport plane). If `fired` is 0, `fault_delivered_the_dose`
-fails — the episode the run exists to measure never happened. With nothing armed the same check is
-`NA`.
-
-## 6. Evidence: checks, controls and the record
-
-**Checks.** Each check is `PASS`, `FAIL` or `NA`: evidence available and invariant held; evidence
-available and invariant broke; evidence absent, so the check recused itself. `NA` is not a pass. A
-`FAIL` in a fault-free arm fails the Go test; in an armed arm it is logged and recorded, because
-the fault may be the finding. Every run also gets `fault_delivered_the_dose`.
-
-**Controls.** When a profile arms anything, the same world runs twice: `armed` with the schedule
-and `control` without it, same episode window; the armed row carries `fingerprint_control`. Equal
-fingerprints mean the fault fired N times but the evidence is identical — the cell cannot witness
-it. With `Determinism` (and not `OneBubblePerProcess`), `control-again` (or `quiet-again`) reruns
-it; a moved fingerprint fails the gate, which is claimed only when the runtime seam is present and
-active. There is no determinism flag in the record: the `-again` arm is the evidence.
-`OneBubblePerProcess` runs only `armed`; its control is a separate `DSTFAULTS=quiet` run joined on
-`(bench, seed)`.
-
-**Fingerprint.** The first 16 hex characters of a SHA-256 over check name/state plus the envelope.
-It excludes measurements, details, seed and arm; it is a gate, not a run ID (the record carries
-those separately).
-
-**The record has two tiers.**
-
-| tier | contents | who reads it |
-|---|---|---|
-| common | identity, `world`, `checks`, `faults`, `network`, `series`, `phases`, `regime`, `deadlines`, `envelope`, `fingerprint` | any generic reader; `series` has one entry per measure, with `unit` and points carrying `at_ms` |
-| bench | `details` and sidecars written under `Env.RunDir` | that bench's own analysis |
-
-A normal row has `schema_version` 1. `series` holds the plot-shaped numbers; `details` only what the
-bench understands. A row is still written for a refused, setup-failed, run-failed, wedged or
-budget-aborted run: `outcome` (or `wedge`) names it, and `unread` says when the counters could not be
-read. See [Writing good benches § The record](writing-benches.md#the-record) for the path and field
-rules.
-
-## 7. Glossary
-
-| term | meaning |
+| Policy | Rule |
 |---|---|
-| **arm** | one execution of one world under one fault condition: `quiet`, `armed`, `control`, or a `-again` repeat. See [Writing good benches](writing-benches.md#what-a-run-line-must-say). |
-| **cell** | the unit a table row names: one bench, one world and one fault declaration, run at one or more seeds. See [Architecture](architecture.md#what-makes-a-run-replayable). |
-| **world** | the config a seed draws through `Bench.World(seed)`, plus pins. See [Write a bench](../get-started/bench.md). |
-| **seed** | one int64 that seeds the simulation RNG and the fault schedule; fallback `42`. See [Reference](../reference/cli.md). |
-| **bubble** | a `testing/synctest` bubble: isolation plus a virtual clock. See [Architecture](architecture.md#2-the-runtime-overlay). |
-| **overlay** | the generated patched `GOROOT` that pins scheduling and runtime decisions; pinned to `go1.27.3`. See [Architecture](architecture.md#2-the-runtime-overlay). |
-| **seam** | a narrow interception point for the runtime, the network or a fault plane. See [Architecture](architecture.md#3-the-seams). |
-| **plane** | a group of fault sites with one installer: machine, transport or message. See [Architecture](architecture.md#3-the-seams). |
-| **profile** | a named list of fault declarations, such as `quiet`, `degraded` or `adversarial`. See [Reference](../reference/cli.md). |
-| **dose** | the quantitative part of a fault declaration; `DSTDOSE` scales its magnitude. See [Reference](../reference/cli.md). |
-| **pin** | a forced world knob (`-pin name=value`); the record lists the forced names. See [Write a bench](../get-started/bench.md). |
-| **record** | one JSON row per arm, under `<root>/<bench>/<exp>/<stamp>-s<seed>/`. See [Writing good benches](writing-benches.md#the-record). |
-| **fingerprint** | a 16-hex digest of check verdicts plus the envelope; a determinism gate, not a run ID. See [Writing good benches](writing-benches.md#the-record). |
-| **envelope** | the bench-declared stable facts included in the fingerprint; an empty one leaves only the verdicts. See [Writing good benches](writing-benches.md#the-eight-dimensions). |
-| **NA** | a recusal: the evidence was absent. Not a pass. See [Limits](limits.md#claims). |
+| `fifo` (default) | Ready order. |
+| `seeded` | A seeded choice, stable for a seed and different from FIFO. |
+| `lifo` | Newest-ready goroutine first. |
+| `priority` | The highest-class node runs first, from `NodePriority`; an unnamed node is class 0. |
+| `randprio:K` | The older randomized-priority policy: a seeded class over K levels per goroutine plus one promotion/demotion draw with probability 1/K. |
+| `pct:d` | Real PCT (Burckhardt et al., ASPLOS 2010). Each goroutine gets a seeded initial priority; the d−1 change points are drawn from [1, k], and at each point the goroutine the single P is about to run is demoted below every initial priority. `k` comes from `-pct-steps` and is never guessed. |
+
+A pct run's `sched` block records the drawn change points and the actual step count.
+`pct_change_points_reached` fails a pct run whose change point lies beyond the run: that point never
+fired, so the run did not exercise the policy it named. The old `pct:K` spelling is now
+`randprio:K`; a record with the old meaning is refused by replay rather than silently rerun.
+
+## 3. Faults
+
+A fault is a primitive at a site, with an optional window. The schedule reports `declared`,
+`reached` and `fired`; an armed fault that fired nothing fails `fault_delivered_the_dose`.
+
+**Targeting.** A fault may name a `Node`; at a link site it may also name a `Peer`. The machine and
+disk planes judge the calling goroutine's node, the transport judges the sender's, and an
+untargeted fault acts on every node. Declare the names before the world starts (`Bench.NodeNames`,
+`godes.Options.NodeNames`); a target the run did not declare is refused at schedule construction.
+
+**Per-node clocks.** `machine.clock` with `Node` is a view on the shared bubble time. `Skew` with
+`Offset` is a forward step at the window's start; a step moves the node's wall reading, as
+`settimeofday` does, and does not move its monotonic reading. `Delay` with `Scale` is a drift window
+in permille: it moves both readings and stretches the node's timers by the rate in force at arming.
+The accumulated offset persists after the window closes.
+
+**Transport.** A directed partition is a node/peer-targeted `drop` at `transport.write`; the reverse
+direction is unaffected. A targeted `drop` at `transport.dial` drops the SYN and the dial waits out
+its context. `transport.conn` carries `reset`, which makes every established connection on the link
+return `ECONNRESET` at the window's start. `transport.write` carries `bandwidth` in bytes per second:
+writes queue FIFO behind the connection's earlier bytes in virtual time, with the base latency on
+top.
+
+**Nodes.** `crash.process` stops a node's process and keeps its unsynced page cache; peers get
+`ECONNRESET`. `crash.host` rolls the node's disk back to the durable image and leaves peers silent
+(no FIN, no RST) until their own timeouts. `pause` freezes the node's goroutines for the window with
+no restart. A crash needs `NodeControl` (`Stop`/`Start`) and a mounted disk; a pause needs neither.
+
+**Disk.** `vfs.disk` carries `drop` on `fsync` or `syncdir`, `torn` on `write` (the first half takes
+effect) and `enospc` on `write`. They act only on a mounted disk.
+
+**Profiles.** A profile is a named set of faults. `quiet` declares nothing; `degraded` adds loss,
+latency, squeezed timers and a clock leap; `adversarial` adds a partition, dropped scheduling
+decisions and collapsed jitter. The full table is in the [CLI reference](../reference/cli.md#3-fault-profiles-planes-and-sites).
+A delay's extra latency is uniform over `[0, Jitter]` by default or exponential with mean `Jitter`
+under `Dist: exp`; the exponential draw is rounded to whole milliseconds and capped at 20× the mean.
+The `explatency` profile puts a 2 ms base plus a 10 ms exponential tail on every link write for the
+whole run.
+
+## 4. Checks, controls and the record
+
+A check returns `PASS`, `FAIL` or `NA` (no evidence). `NA` is not a pass. Every check in the
+repository has a failing control in the bench's `checks_test.go`; a new check without one fails the
+suite.
+
+The record carries the checks and their details, the world, the resolved fault schedule, the
+scheduler, the node identities, the CPU ledger, the simulated disk's account, the series, the
+phases, the story selection, the build identity and the inputs replay needs.
+
+The **fingerprint** digests the check names, states and the bench's envelope. The **trace digest**
+covers the schedule events, so replay verifies the run reproduced. The `site` of a park event is a
+caller PC and is diagnostic; it is not part of the trace hash. A byte-identical `trace.events` file is
+not claimed.
+
+`timeline.ndjson` is the reader's view: a meta line, one sample per node per 100 ms of virtual time,
+and event lines for fault windows, crashes, restarts, pauses and phases. A sample carries CPU busy,
+transport messages/bytes/drops, dials, resets, fsyncs, runnable goroutines, blocked goroutines by
+wait reason and timers fired. It is filled only from hooks that already run in the bubble, so it
+adds no goroutine or timer and is outside the fingerprint.
+
+## 5. View, replay, shrink
+
+`godes view` draws a run: per-node swimlanes, CPU and transport, blocked and runnable goroutines,
+fault shading, the story panel and a phase portrait when the series have `offered` and `goodput`.
+`-control` draws another run faintly underneath. On a sweep root it writes an atlas: one axis
+against seed, each cell coloured by outcome.
+
+`godes replay record.json` reruns the recorded command and verifies the fingerprint and trace
+digest. It makes one attempt in a fresh process. A different toolchain, overlay, x/sys version,
+commit, dirty tree, binary hash, launch digest or build tag is refused by name; the toolchain,
+overlay, x/sys, commit and dirty tree are checked before the bubble, the rest from the rerun's own
+record.
+
+`godes shrink record.json` reduces a failing armed record's fault schedule: drop faults, clear
+targets, lower rates and magnitudes, move windows earlier and narrow them. A candidate is accepted
+only when a full rerun has the same outcome and the same `FAIL` names. The seed, pins, environment,
+scheduler and workload do not change. A schedule cannot shrink to zero faults: that would be the
+quiet control, a different cell.
+
+## 6. Glossary
+
+| Term | Meaning |
+|---|---|
+| **arm** | One row: `quiet`, `armed`, `control`, or their `-again` repeats. An armed run and its control are two runs, never one run with a boolean. |
+| **cell** | A bench (or test) plus a world, a fault declaration, a scheduler and a seed. |
+| **envelope** | The bench's declared, comparison-shaped summary. The fingerprint digests it. |
+| **finding cell** | A cell whose check failure is the result. A quiet arm's `FAIL` fails the test; an armed arm's `FAIL` is recorded as the finding. |
+| **NA** | The check had no evidence. It is not a pass. |
+| **pin** | A forced world knob, `name=value`. |
+| **profile** | A named set of faults. |
+| **record root** | The `-record` directory; rows land at `<root>/<bench>/<exp>/<run>/`. |
+| **wedge** | A run that stopped making progress: every goroutine durably blocked with no timer, or the wall budget expired. A live wedge fails `no_wedge`. |

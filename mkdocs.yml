@@ -60,28 +60,28 @@ plugins:
       full_output: llms-full.txt
       markdown_description: >-
         GoDES runs Go systems on a virtual clock and a simulated network so a run can be replayed
-        from its seed and compared by fingerprint. It has two paths: model a service on the core
-        engine, or run real Go code inside a testing/synctest bubble with `godes bench`. Requires
-        Linux amd64 and Go 1.27.3. A run is a simulation, not a production measurement.
+        from its seed and compared by fingerprint. Run an ordinary Go test over many seeds with
+        godes.Run and go tool godes test, or declare a runner.Bench with a world, workload, checks
+        and series. Requires Linux amd64 and Go 1.27.4 (primary) or 1.27.3. A run is a simulation,
+        not a production measurement.
       sections:
         Get started:
-          - get-started/install.md: Install, generate the overlay, run and replay the example bench
-          - get-started/model.md: Path 1, model a service on the core engine
-          - get-started/bench.md: Path 2, a bench for your own Go service in your own module
+          - get-started/install.md: Install Go 1.27.4 or 1.27.3, generate the overlay, run and replay the kvstore example
+          - get-started/bench.md: Run an ordinary Go test over many seeds with godes.Run in your own module
         Examples:
-          - examples/model.md: Retry-storm model, output and variations
-          - examples/bench.md: Worker-pool bench, record, replay, faults, seed sweep
-          - examples/etcd.md: Real etcd member under a space quota
-          - examples/temporal.md: Real Temporal server, armed run against its control
+          - examples/bench.md: The kvstore tour, its five planted bugs, records, atlases, shrink and replay
+          - examples/etcd.md: A real embedded etcd member on a simulated disk and network
+          - examples/temporal.md: Real Temporal server and SDK, zombie storm, six-node layout
+        Experiments:
+          - guides/benchmarks-and-experiments.md: Every sweep spec on main, the sweep schema, view, replay and shrink
         Learn:
-          - learn/des-primer.md: Discrete-event simulation basics mapped to the core API
-          - learn/how-it-works.md: Seed, world, run, record; determinism; faults; evidence; glossary
-          - learn/architecture.md: The four layers
-          - learn/writing-benches.md: Checklist for writing a bench
-          - learn/limits.md: What a run does not claim
+          - learn/how-it-works.md: Seed, world, run, record; determinism; scheduler policies; faults; evidence; glossary
+          - learn/architecture.md: The test API, runner, seams, overlay and CLI
+          - learn/writing-benches.md: The runner.Bench contract and the evidence checklist
+          - learn/limits.md: What a run does not claim, and the known limits
           - learn/faq.md: Common questions
         Reference:
-          - reference/cli.md: CLI, environment variables, fault profiles, record fields
+          - reference/cli.md: Every command and flag, the launch environment, fault profiles, record fields and timeline
 
 markdown_extensions:
   - admonition
@@ -104,15 +104,14 @@ nav:
   - Home: index.md
   - Get started:
       - Install and check: get-started/install.md
-      - "Path 1: Model a service": get-started/model.md
-      - "Path 2: Run your Go service": get-started/bench.md
+      - Run your Go service: get-started/bench.md
   - Examples:
-      - Example model: examples/model.md
-      - Example bench: examples/bench.md
+      - The kvstore tour: examples/bench.md
       - etcd bench: examples/etcd.md
       - Temporal bench: examples/temporal.md
+  - Experiments:
+      - Benchmarks and experiments: guides/benchmarks-and-experiments.md
   - Learn:
-      - DES primer: learn/des-primer.md
       - How GoDES works: learn/how-it-works.md
       - Architecture: learn/architecture.md
       - Writing good benches: learn/writing-benches.md

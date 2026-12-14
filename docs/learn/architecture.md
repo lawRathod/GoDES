@@ -1,108 +1,122 @@
 ---
-description: "The four GoDES layers (core, runtime overlay, seams, bench) and what makes a run replayable."
+description: "The GoDES layers: the godes test API, runner and bench harness, seed/faults/transport/VFS, the linkname seam, the generated runtime overlay and the godes CLI. What makes a run replayable."
 ---
 
 # Architecture
 
-GoDES has four layers. Each one has a single job, and the boundary between them is what makes a
-run reproducible.
+GoDES has one engine. An ordinary test or a `runner.Bench` runs the real service inside a
+`testing/synctest` bubble; a generated runtime overlay pins the interleaving; a seed draws the world
+and the fault schedule; the run writes a record.
 
 ```mermaid
 flowchart TB
-  subgraph SUT[System under test]
-    S1[Real service code]
-    S2[Goroutines, channels, timers, sockets]
+  subgraph USER[Your code]
+    T["godes.Run test"]
+    B["runner.Bench<br/>world · workload · checks"]
   end
 
-  subgraph SIM[Simulation]
-    K[core.Simulation<br/>virtual clock + heap scheduler]
-    R[core.RNG<br/>per-component substreams]
+  subgraph ENGINE[Engine]
+    R["runner<br/>lifecycle · record · timeline"]
+    S["seed<br/>substream RNG"]
+    F["faults<br/>schedule and planes"]
+    N["net/fake + net/seam<br/>simulated transport"]
+    V["vfs<br/>per-node disk"]
   end
 
-  subgraph SEAM[Seams]
-    O[runtime overlay<br/>scheduling, timers, rand, I/O]
-    N[net/seam<br/>simulated transport]
-    F[fault planes<br/>transport · machine · message]
+  subgraph SEAM[Seam]
+    I["internal/seam<br/>the only linkname layer"]
+    O["runtime overlay<br/>generated GOROOT patch"]
   end
 
-  subgraph BENCH[Bench]
-    B[runner.Bench<br/>world · workload · checks]
-    W[record.json<br/>series · checks · details]
-  end
-
-  S2 --> O
-  O --> K
-  K --> R
-  S2 --> N
-  N --> F
-  F --> B
-  B --> K
-  B --> W
+  T --> R
+  B --> R
+  R --> S
+  R --> F
+  R --> N
+  R --> V
+  I --> O
+  R --> I
+  N --> I
+  V --> I
 ```
 
-*Diagram, as text:* the system under test (real service code, goroutines, channels, timers, sockets) reaches the simulation through three seams. The runtime overlay (scheduling, timers, rand, I/O) feeds `core.Simulation`, which holds the virtual clock and the heap scheduler, and `core.RNG`, which holds the per-component substreams. Sockets go through `net/seam` (the simulated transport), then the fault planes (transport, machine, message), then the bench (`runner.Bench`: world, workload, checks). The bench drives the simulation and writes `record.json` (series, checks, details).
+## 1. The test API and the bench harness
 
-## 1. The deterministic core
+`godes.Run(t, godes.Options{...}, func(w *godes.World))` is the user-facing entry point. Each seed is
+one subtest and one fresh process. `World.Node` labels a goroutine and everything it starts;
+`Mount`, `Crash`, `Restart` and `VFSDigest` expose the per-node disk; `Schedule` is the resolved
+fault schedule. The API is in [`godes.go`](https://github.com/lawRathod/GoDES/blob/main/godes.go).
 
-`core.Simulation` owns a virtual clock and a heap of events ordered by time, with ties broken by a
-`FrontierPolicy` (`FIFOPolicy` by default: component, task, then scheduling order). Time advances
-only when the scheduler pops the next event. `core.RNG` derives each named substream from the run
-seed, so adding a draw to one substream does not shift draws in another; draws within the same
-stream do shift.
+`runner.Bench[S]` is the declaration the examples and real-system benches use: a world the seed
+draws, `Build`, `Drive`, `Checks`, time series, phases, a story selection and the record hooks. A
+test calls `runner.Run(t, bench)`; `godes.Run` builds on the same runner, so both paths share one
+engine and one record format.
 
-The API is deliberately small: `ScheduleAt`, `ScheduleIn`, `Step`, `Run`, `RunUntil`, `Now`. See
-[`core/`](https://github.com/lawRathod/GoDES/tree/main/core).
+The runner owns the arm lifecycle: install the schedule, enter the bubble, build, drive, read the
+checks, stop, settle, write the row. A quiet profile runs `quiet`; an armed profile runs `armed` and
+its `control`; a bench with `Determinism: true` repeats them as `quiet-again` or `control-again` and
+compares fingerprints.
 
-## 2. The runtime overlay
+## 2. Seed and faults
 
-`testing/synctest` gives virtual time and quiescence, but not *who runs next*. Go 1.25+ randomises the
-remaining scheduling decisions on purpose. The overlay replaces those decisions with a pure
-function of `(actor, site, ordinal)`, generated from the installed `GOROOT` by
-[`runtime_overlay/mkpatch.py`](https://github.com/lawRathod/GoDES/blob/main/runtime_overlay/mkpatch.py).
+`seed/` derives every random stream from the run seed. Each named substream advances separately, so
+adding a draw in one place does not shift another stream. The runtime overlay uses the same seed.
 
-It is toolchain-specific and fail-closed: a new Go release that moves an anchor stops the build
-instead of silently skipping a patch. Regenerate it with:
+`faults/` holds the schedule and the profile vocabulary. A fault is a primitive (`delay`, `drop`,
+`fail`, `torn`, `enospc`, `duplicate`, `reorder`, `stall`, `skew`, `collapse`, `overload`, `reset`,
+`bandwidth`, `crash.process`, `crash.host`, `pause`) at a site (`machine.clock`, `machine.timer`,
+`machine.sched`, `machine.io`, `machine.rand`, `vfs.disk`, `node`, `transport.dial`,
+`transport.write`, `transport.accept`, `transport.conn`, `message.rpc`). A fault may name a node and,
+at a link site, a peer. The schedule records declared, reached and fired counts.
 
-```sh
-go tool godes overlay gen
-```
+## 3. Transport and disk
 
-## 3. The seams
+`net/fake` is the bubble's transport; `net/seam` installs it into the patched `net` package and
+resolves addresses to nodes. A declared address (loopback, localhost and the wildcards) is
+simulated; a dial elsewhere reaches the kernel and is counted in `network.bypasses`.
 
-| seam | what it virtualises |
-|---|---|
-| runtime overlay | goroutine order, timers, `math/rand`, selected syscalls |
-| `net/seam` | loopback connections used by a real client/server |
-| fault planes | transport dials and writes, machine scheduling/timers/IO, message RPCs |
+`vfs/` gives each node a mount backed by `memfd` objects, a directory tree and a durability
+boundary. A file `fsync` commits; a crash rolls the mount back to its durable image; a lost fsync,
+torn write or `ENOSPC` changes what reaches it. Names live in a per-run scratch tree; stat and
+`/proc/self` are virtualised. Reads, including bbolt's mmap reads, go to the kernel object and are
+neither charged nor faulted.
 
-A fault is declared as a profile and a dose, not as a shell `tc` command. The runner records what
-was declared, what reached the seam and what fired; an inert fault is reported rather than
-counted as a result. See [`faults/`](https://github.com/lawRathod/GoDES/tree/main/faults) and
-[`net/`](https://github.com/lawRathod/GoDES/tree/main/net).
+## 4. The seam and the overlay
 
-## 4. The bench
+`internal/seam` is the only package that uses `//go:linkname`. It probes whether the seam is present
+and active, installs the transport, reports file cost and machine faults, and keeps the node table.
+The runtime overlay under `runtime_overlay/` is generated from the installed `GOROOT`; it replaces
+the runtime's ordering decisions with a pure function of the seed, and pins timers, `math/rand`,
+selected syscalls and automatic GC triggers.
 
-A bench is a declaration, not a test suite. `runner.Bench` fixes the world the seed draws, the
-workload, the checks, the stop condition and the record. The same runner writes the row that a
-generic reader can plot and the `details` that only the bench understands.
+The overlay is toolchain-specific and fail-closed. `go tool godes overlay gen` regenerates it;
+`go tool godes overlay verify` regenerates the patch and compares it with the tracked file. A build
+without the overlay has no seam, and `godes.Run` refuses to run.
 
-The normative description is [`spotlight/README.md`](https://github.com/lawRathod/GoDES/blob/main/spotlight/README.md);
-the short version is [Writing good benches](writing-benches.md).
+## 5. The CLI
+
+`go tool godes` is the one command users run: `test` for an ordinary test, `bench` for a registered
+bench or package directory, `sweep` for declared cells, `view` for a run or an atlas, `replay` to
+rerun and verify a record, `shrink` to reduce a failing schedule, `record check` to validate rows,
+plus `overlay`, `xsys`, `profiles`, `calibrate` and `docs`. There are no user-facing shell scripts.
 
 ## What makes a run replayable
 
-Four things fix a run:
+A record fixes:
 
-1. the source version,
-2. the overlay built from the toolchain,
-3. the cell (bench + world + fault declaration),
+1. the source (`commit`, `dirty`, x/sys version),
+2. the build (`toolchain`, `overlay` digest, build tags, binary hash, launch digest),
+3. the cell (bench or test target, world, pins, fault schedule, scheduler, node declarations,
+   environment),
 4. the seed.
 
-Change any of them and it is a different run. The record carries all four in its identity, so a
-table row can be traced back to a command.
+Replay rebuilds the command from the record, restores that environment and runs it once in a fresh
+process. It compares the fingerprint and the trace digest. A different value in any of the first
+three groups is refused by name: the toolchain, overlay, x/sys, commit and dirty tree before the
+bubble, and the tags, binary and launch from the rerun's own record.
 
 ## What is not abstracted
 
 Services are not ported to a DSL, a process model or a mock. The real library runs: etcd's embedded
-server and bbolt store, Temporal's server and SDK. That is deliberate, and it is the source of the
-limits in [Limits](limits.md).
+server and bbolt store, Temporal's server and SDK, the kvstore's own TCP protocol. That is
+deliberate, and it is the source of the limits in [Limits](limits.md).
