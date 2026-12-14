@@ -151,6 +151,47 @@ func TestSweepKvstoreResumes(t *testing.T) {
 	}
 }
 
+// TestSweepPinfileCellReplays is the launch-canonicalisation test: a cell
+// whose world came from -pinfile must leave a record that `godes replay`
+// reproduces. The sweep launches the child with the resolved pins, the same
+// DSTPIN replay reconstructs, so the launch digest is a function of the world.
+func TestSweepPinfileCellReplays(t *testing.T) {
+	requireOverlay(t)
+	root := t.TempDir()
+	pinfile := filepath.Join(t.TempDir(), "cell.pins")
+	if err := os.WriteFile(pinfile, []byte("# a pinfile-launched cell\nrate_per_sec=2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"-bench", repoPath(t, "examples/kvstore"), "-seeds", "1", "-profiles", "quiet",
+		"-pinfile", pinfile, "-record", root, "-budget", "60s", "-cell-timeout", "2m"}
+	var first bytes.Buffer
+	if err := runSweep(args, &first, &first); err != nil {
+		t.Fatalf("sweep: %v\n%s", err, first.String())
+	}
+	if !strings.Contains(first.String(), "ok=1 failed=0") {
+		t.Fatalf("the pinfile cell did not run:\n%s", first.String())
+	}
+	var record string
+	if err := filepath.Walk(root, func(path string, info os.FileInfo, err error) error {
+		if err == nil && !info.IsDir() && info.Name() == "record.json" {
+			record = path
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if record == "" {
+		t.Fatalf("the sweep wrote no record under %s", root)
+	}
+	var replay bytes.Buffer
+	if err := runReplay([]string{record}, &replay, &replay); err != nil {
+		t.Fatalf("replay of a pinfile-launched cell: %v\n%s", err, replay.String())
+	}
+	if !strings.Contains(replay.String(), "replay: PASS") {
+		t.Fatalf("replay did not report PASS:\n%s", replay.String())
+	}
+}
+
 // TestSweepResumeRequiresFullArmSet is the failing control for resume: a cell
 // with only its control arm must not count as done. The sweep must rerun it
 // and leave the full quiet + quiet-again set.
