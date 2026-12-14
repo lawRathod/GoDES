@@ -370,6 +370,14 @@ check-kvstore: overlay
 			-run "^TestBench$$cell$$" -budget 40s \
 			-record out/determinism/kvstore-$$cell; \
 	done
+	# The clean world under the exponential link profile: the profile's draws
+	# must be a function of the seed too, so the record, trace and timeline
+	# agree across three processes for each seed.
+	@echo "== TestBenchClean faults=explatency"; \
+	GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism kvstore -n 3 -seeds 1,2,3 \
+		-run '^TestBenchClean$$' -faults explatency -budget 40s \
+		-record out/determinism/kvstore-Explatency
 
 sweep:
 	go tool godes sweep $(ARGS)

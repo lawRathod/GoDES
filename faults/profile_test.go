@@ -7,6 +7,33 @@ import (
 	"time"
 )
 
+// TestExpLatencyProfileIsAWholeRunExponentialSpread pins the profile's shape:
+// every link write, for the whole run, draws its extra delay from an
+// exponential whose mean is the declared Jitter.
+func TestExpLatencyProfileIsAWholeRunExponentialSpread(t *testing.T) {
+	fs, ok := Profile(ProfileExpLatency)
+	if !ok {
+		t.Fatalf("Profile(%q) is not advertised by Profile", ProfileExpLatency)
+	}
+	if len(fs) != 1 {
+		t.Fatalf("%s declares %d faults, want 1: %+v", ProfileExpLatency, len(fs), fs)
+	}
+	f := fs[0]
+	if f.Site != SiteWrite || f.Kind != Delay || f.Rate != 1000 {
+		t.Fatalf("%s = %s/%s rate %d, want every transport.write delay", ProfileExpLatency, f.Site, f.Kind, f.Rate)
+	}
+	if f.Start != 0 || f.End != 0 {
+		t.Fatalf("%s window [%v,%v) is not the whole run", ProfileExpLatency, f.Start, f.End)
+	}
+	if f.Offset <= 0 || f.Jitter <= 0 || f.Dist != DistExp {
+		t.Fatalf("%s = base %v, mean %v, dist %s; want a positive base, a positive exponential mean",
+			ProfileExpLatency, f.Offset, f.Jitter, f.Dist)
+	}
+	if err := f.Validate(); err != nil {
+		t.Fatalf("%s does not validate: %v", ProfileExpLatency, err)
+	}
+}
+
 // TestProfilesAreValid: a profile is data like any other declaration, so every entry must pass the same fail-closed validation.
 func TestProfilesAreValid(t *testing.T) {
 	for _, name := range Profiles() {

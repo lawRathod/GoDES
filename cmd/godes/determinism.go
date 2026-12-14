@@ -22,7 +22,7 @@ import (
 	"github.com/lawRathod/GoDES/runner"
 )
 
-const determinismUsage = `godes bench determinism <bench|dir> [-n N] [-seeds 1,2,3] [-run REGEX] [-budget DUR] [-record DIR]
+const determinismUsage = `godes bench determinism <bench|dir> [-n N] [-seeds 1,2,3] [-run REGEX] [-faults PROFILE] [-budget DUR] [-record DIR]
 
 Run the same cell in N separate processes and compare the runner's canonical
 record digest -- every field except runner.VolatileRecordFields -- for each arm.
@@ -34,6 +34,7 @@ the generic timeline is a function of the seed, not of the process.
   -n N          number of runs per seed (default 10)
   -seeds LIST   comma-separated seeds, each run in its own N processes (default 1)
   -run REGEX    go test -run selection passed to every process (default ^TestBench$)
+  -faults PROFILE  fault profile passed to every process (default quiet)
   -budget DUR   wall budget passed to each cell (default 300s)
   -record DIR   record root (default out/determinism/<bench>); it is replaced
 `
@@ -64,6 +65,7 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 	n := fs.Int("n", 10, "number of separate processes per seed")
 	seedsFlag := fs.String("seeds", "1", "comma-separated seeds")
 	runFlag := fs.String("run", "^TestBench$", "go test -run selection")
+	profileFlag := fs.String("faults", "", "fault profile passed to every process (default quiet)")
 	budget := fs.String("budget", "300s", "wall budget per cell")
 	record := fs.String("record", "", "record root (default out/determinism/<bench>)")
 	fs.Usage = func() { fmt.Fprint(stderr, determinismUsage) }
@@ -146,8 +148,11 @@ func runBenchDeterminism(args []string, stdout, stderr io.Writer) error {
 		for i := 1; i <= *n; i++ {
 			runRoot := filepath.Join(seedBase, fmt.Sprintf("run-%d", i))
 			cmdArgs := []string{"tool", "godes", "bench", runArg,
-				"-seed", strconv.FormatInt(seed, 10), "-budget", *budget, "-record", runRoot,
-				"--", "-timeout", testTimeout.String()}
+				"-seed", strconv.FormatInt(seed, 10), "-budget", *budget, "-record", runRoot}
+			if *profileFlag != "" {
+				cmdArgs = append(cmdArgs, "-faults", *profileFlag)
+			}
+			cmdArgs = append(cmdArgs, "--", "-timeout", testTimeout.String())
 			if *runFlag != "" {
 				cmdArgs = append(cmdArgs, "-run", *runFlag)
 			}

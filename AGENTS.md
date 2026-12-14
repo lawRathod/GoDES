@@ -108,9 +108,9 @@ backwards: fix a violation rather than listing it.
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the
   simulated behaviour.
-- `make check-kvstore` runs the tutorial's clean and armed cells in three processes for each of
-  seeds 1, 2 and 3. Each cell is under a minute; the armed cells are finding cells, so the
-  comparison is what must pass.
+- `make check-kvstore` runs the tutorial's clean and armed cells, plus the clean world under the
+  `explatency` profile, in three processes for each of seeds 1, 2 and 3. Each cell is under a
+  minute; the armed cells are finding cells, so the comparison is what must pass.
 - Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`) and `kvstore`
   (`examples/kvstore`). `go tool godes bench list` is the table; it is the source of truth, not a
   copy in the docs.
@@ -210,11 +210,11 @@ backwards: fix a violation rather than listing it.
 - Before a bench run, `go tool godes bench check <bench|dir> [--run]` inspects the `runner.Bench`
   fields, builds both arms, and (with `--run`) runs one 60s cell. `go tool godes bench build [<dir>]
   [--full]` vets or compiles the bench modules.
-- `go tool godes bench determinism <bench|dir> -n N [-seeds 1,2,3] [-run REGEX]` runs the same cell
-  in N separate processes for each seed and compares the canonical record digest (every record
-  field except `runner.VolatileRecordFields`), the `SEAMTRACE` event streams, and the
-  `timeline.ndjson` bytes. Run a crash proof with `-run` and `-seeds`; the `crash-proofs` CI job
-  does exactly that.
+- `go tool godes bench determinism <bench|dir> -n N [-seeds 1,2,3] [-run REGEX] [-faults PROFILE]`
+  runs the same cell in N separate processes for each seed and compares the canonical record
+  digest (every record field except `runner.VolatileRecordFields`), the `SEAMTRACE` event streams,
+  and the `timeline.ndjson` bytes. Run a crash proof with `-run` and `-seeds`; the `crash-proofs`
+  CI job does exactly that.
 - `go tool godes sweep -spec FILE` runs a declared sweep: seeds x fault profiles x pin sets x
   scheduler policies (`fifo` default, `seeded`, `lifo`, `priority`, `randprio:K`, `pct:d`), one
   process and one record per run, in a deterministic order (bench, pin set, quiet-first profile,
@@ -310,7 +310,9 @@ backwards: fix a violation rather than listing it.
   a Delay with Jitter > 0. The record's resolved schedule states it, replay rebuilds it, and shrink
   may lower Jitter but never changes Dist. The base policy's `SimpleNetworkConfig.LatencyDist` is
   `normal` (the zero value, Box-Muller with LatencyJitter as the standard deviation) or `exp` under
-  the same cap and rounding, drawn from its existing substream.
+  the same cap and rounding, drawn from its existing substream. The `explatency` profile declares
+  the exp shape on `transport.write` (2 ms base, 10 ms mean) for the whole run, so `-faults
+  explatency` and sweep specs select it.
 - `record.json`'s `wedge` block is present only when a run stopped making progress: `reason` is
   `deadlock` (synctest found every goroutine in the bubble durably blocked with no timer while the
   body was still running) or `budget` (the wall budget expired while the bubble was still live). Each

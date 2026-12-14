@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/lawRathod/GoDES/faults"
 	"github.com/lawRathod/GoDES/runner"
 )
 
@@ -84,6 +85,19 @@ func TestBenchDeterminismKvstore(t *testing.T) {
 	for _, want := range []string{"RECORD quiet", "EVENT", "determinism: bench=kvstore", "PASS"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("determinism output does not contain %q:\n%s", want, out.String())
+		}
+	}
+
+	// A fault profile reaches every process: the armed record still agrees
+	// across processes, because the profile's draws are a function of the seed.
+	var profOut bytes.Buffer
+	if err := runBenchDeterminism([]string{repoPath(t, "examples/kvstore"), "-n", "2", "-faults", faults.ProfileExpLatency,
+		"-budget", "60s", "-record", t.TempDir()}, &profOut, &profOut); err != nil {
+		t.Fatalf("bench determinism under %s: %v\n%s", faults.ProfileExpLatency, err, profOut.String())
+	}
+	for _, want := range []string{"RECORD armed", "determinism: bench=kvstore", "PASS"} {
+		if !strings.Contains(profOut.String(), want) {
+			t.Errorf("determinism under %s does not contain %q:\n%s", faults.ProfileExpLatency, want, profOut.String())
 		}
 	}
 }
