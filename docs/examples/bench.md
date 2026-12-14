@@ -124,6 +124,9 @@ go tool godes view "$f"
 The story panel labels the post-window state `stuck` when goodput is zero and `degraded` otherwise,
 using the declared phase name.
 
+For screenshots of these views from the kvstore cells, each with the command that rebuilds it, see
+[What a run looks like](kvstore-views.md).
+
 ## Sweep an atlas
 
 A sweep spec is seeds × fault profiles × pin sets × scheduler policies. Every cell is one process

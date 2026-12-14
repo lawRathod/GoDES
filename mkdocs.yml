@@ -70,6 +70,7 @@ plugins:
           - get-started/bench.md: Run an ordinary Go test over many seeds with godes.Run in your own module
         Examples:
           - examples/bench.md: The kvstore tour, its five planted bugs, records, atlases, shrink and replay
+          - examples/kvstore-views.md: Screenshots of godes view for the kvstore cells, with the command under each
           - examples/etcd.md: A real embedded etcd member on a simulated disk and network
           - examples/temporal.md: Real Temporal server and SDK, zombie storm, six-node layout
         Experiments:
@@ -107,6 +108,7 @@ nav:
       - Run your Go service: get-started/bench.md
   - Examples:
       - The kvstore tour: examples/bench.md
+      - What a run looks like: examples/kvstore-views.md
       - etcd bench: examples/etcd.md
       - Temporal bench: examples/temporal.md
   - Experiments:
