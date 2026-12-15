@@ -378,6 +378,9 @@ A `Node` or `Peer` must be declared before the schedule is built (`Bench.NodeNam
 
 ## 4. The record and the run line
 
+For an overview grouped by the question each block answers, read
+[What a run produces](../learn/what-a-run-produces.md).
+
 ### 4.1 The `BENCH` line
 
 ```text

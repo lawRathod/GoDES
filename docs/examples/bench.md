@@ -71,6 +71,8 @@ commands and the measured behaviour of each cell are in
 
 ## Read the record
 
+[What a run produces](../learn/what-a-run-produces.md) explains every file and block a run leaves.
+
 ```sh
 go tool godes bench kvstore -seed 1 -record out/kvstore
 f=$(find out/kvstore -name record.json | head -1)

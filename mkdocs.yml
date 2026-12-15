@@ -115,6 +115,7 @@ nav:
       - Benchmarks and experiments: guides/benchmarks-and-experiments.md
   - Learn:
       - How GoDES works: learn/how-it-works.md
+      - What a run produces: learn/what-a-run-produces.md
       - Architecture: learn/architecture.md
       - Writing good benches: learn/writing-benches.md
       - Limits: learn/limits.md
