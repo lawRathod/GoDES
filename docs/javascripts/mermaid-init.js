@@ -109,6 +109,24 @@
     }
     var bind = result && (result.bindFunctions || result.fn);
     if (bind) bind(shadow);
+    host.__godesSvg = svg;
+  }
+
+  /* Open a rendered diagram full size in the same lightbox the site's images use. */
+  function expand(host) {
+    if (!host.__godesSvg || typeof window.GLightbox !== "function") return;
+    var content = document.createElement("div");
+    content.className = "godes-mermaid-zoom";
+    content.innerHTML = host.__godesSvg;
+    var box = window.GLightbox({
+      elements: [{ content: content, width: "95vw", height: "auto" }],
+      zoomable: false,
+      draggable: false
+    });
+    box.on("close", function () {
+      setTimeout(function () { box.destroy(); }, 0);
+    });
+    box.open();
   }
 
   async function renderAll(force) {
@@ -128,6 +146,8 @@
       var host = document.createElement("div");
       host.className = MERMAID_CLASS;
       host.setAttribute("role", "img");
+      host.setAttribute("title", "Click to expand");
+      host.addEventListener("click", expand.bind(null, host));
       var parent = pre.parentNode;
       parent.replaceChild(host, pre);
       try {

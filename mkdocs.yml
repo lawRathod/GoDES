@@ -56,6 +56,8 @@ extra_javascript:
 
 plugins:
   - search
+  - glightbox:
+      background: none
   - llmstxt:
       full_output: llms-full.txt
       markdown_description: >-

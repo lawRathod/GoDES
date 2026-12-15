@@ -1057,3 +1057,31 @@ body {
     overflow-wrap: anywhere;
   }
 }
+
+/* Click-to-expand media: images go through glightbox, Mermaid diagrams through mermaid-init.js. */
+.md-typeset a.glightbox,
+.md-typeset div.godes-mermaid {
+  cursor: zoom-in;
+}
+
+.ginlined-content .godes-mermaid-zoom {
+  background: var(--md-default-bg-color);
+  padding: 1.5rem;
+}
+
+.godes-mermaid-zoom svg {
+  display: block;
+  width: 100%;
+  max-width: none !important;
+  height: auto;
+  max-height: 85vh;
+}
+
+.glightbox-container .ginlined-content {
+  background: var(--md-default-bg-color);
+}
+
+.glightbox-container .gprev.disabled,
+.glightbox-container .gnext.disabled {
+  display: none;
+}
