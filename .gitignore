@@ -45,6 +45,8 @@ go.work.sum
 
 # Generated visualization output
 *.html
+# Hugo layout templates are source files, not generated output
+!docs/layouts/**/*.html
 .worktrees/
 loadtest_results.json
 loadtest_dashboard.html
@@ -62,13 +64,13 @@ out/
 # Locally built scenario binaries
 /spotlight/etcd/storyclient
 
-# MkDocs build output
+# Hugo build output
 /site/
+/docs/public/
+docs/.hugo_build.lock
 
 # Amp orb runtime state
 .amp/portals/
-
-!docs/overrides/**/*.html
 
 # godes test generated -modfile (never committed)
 .godes-*.mod

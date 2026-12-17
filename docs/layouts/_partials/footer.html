@@ -1,0 +1,25 @@
+{{- $enableFooterSwitches := .Store.Get "enableFooterSwitches" | default false -}}
+{{- $displayThemeToggle := site.Params.theme.displayToggle | default true -}}
+{{- $footerSwitchesVisible := and $enableFooterSwitches (or hugo.IsMultilingual $displayThemeToggle) -}}
+{{- $copyrightSectionVisible := or (.Site.Params.footer.displayPoweredBy | default true) .Site.Params.footer.displayCopyright -}}
+
+{{- $copyright := (T "copyright") | default "© 2024 Hextra." -}}
+{{- $poweredBy := (T "poweredBy") | default "Powered by Hextra" -}}
+
+<footer class="hextra-footer hx:bg-gray-100 hx:pb-[env(safe-area-inset-bottom)] hx:dark:bg-neutral-900 hx:print:bg-transparent">
+  <div class="hextra-max-footer-width godes-footer__inner hx:mx-auto hx:flex hx:flex-wrap hx:items-center hx:justify-between hx:gap-x-6 hx:gap-y-3 hx:py-5 hx:pl-[max(env(safe-area-inset-left),1.5rem)] hx:pr-[max(env(safe-area-inset-right),1.5rem)] hx:text-gray-600 hx:dark:text-gray-400">
+    <div class="hextra-custom-footer godes-footer__meta hx:flex hx:min-w-0 hx:flex-col hx:gap-1 hx:text-xs">
+      {{- partial "custom/footer.html" (dict "context" . "switchesVisible" $footerSwitchesVisible "copyrightVisible" $copyrightSectionVisible) -}}
+      {{- if $copyrightSectionVisible -}}
+        {{- if (.Site.Params.footer.displayPoweredBy | default true) -}}<div class="hx:font-semibold">{{ $poweredBy }}</div>{{- end -}}
+        {{- if .Site.Params.footer.displayCopyright -}}<div class="godes-footer__copyright hx:text-xs">{{ $copyright | markdownify }}</div>{{- end -}}
+      {{- end -}}
+    </div>
+    {{- if $footerSwitchesVisible -}}
+      <div class="godes-footer__switches hx:flex hx:items-center hx:gap-2">
+        {{- partial "language-switch.html" (dict "context" .) -}}
+        {{- with $displayThemeToggle -}}{{ partial "theme-toggle.html" (dict "hideLabel" false "iconHeight" 12 "location" "footer") }}{{- end -}}
+      </div>
+    {{- end -}}
+  </div>
+</footer>

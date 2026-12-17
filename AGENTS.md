@@ -1,7 +1,7 @@
 # AGENTS.md
 
 GoDES runs Go systems on a virtual clock and a simulated network so a run can be replayed from its
-seed. Docs: `docs/` (MkDocs), published index for agents at `llms.txt` / `llms-full.txt` on the docs site.
+seed. Docs: `docs/` (Hugo + Hextra), published index for agents at `llms.txt` / `llms-full.txt` on the docs site.
 
 ## Layout
 
@@ -30,6 +30,9 @@ only; benches own their dependency graphs.
   verified against the bench go.sum files); `PROVENANCE.json` records the version and sum.
 - `bench/etcd`: its own module, with the vendored etcd client under `third_party/`.
 - `bench/temporal`: its own module; Temporal SDK, server and the gRPC conformance tests live here.
+- `docs/`: the Hugo + Hextra narrative site. `docs/go.mod` is a Hugo module for Hextra and has no
+  Go code; it is not in the Makefile `MODULES` list and is not a third-party requirement of the
+  root module.
 - `runtime_overlay/check` and `runtime_overlay/audit`: their own modules. `runtime_overlay/patch` is
   generated GOROOT source guarded by its own go.mod; never edit it by hand.
 
@@ -53,8 +56,9 @@ backwards: fix a violation rather than listing it.
   CI; `runtime_overlay/mkpatch.py`'s `SUPPORTED_GO` is the source of truth. The runtime overlay is
   generated from the installed `GOROOT`; `go tool godes overlay verify` fails on any release outside
   that list.
-- `.agents/setup` installs the pinned Go and golangci-lint, downloads every module, generates the
-  overlay and the docs venv. Run it with `bash .agents/setup` if the repository hook did not run.
+- `.agents/setup` installs the pinned Go, golangci-lint and Hugo extended, downloads every module
+  (including the docs site's Hextra Hugo module), and generates the overlay. Run it with
+  `bash .agents/setup` if the repository hook did not run.
 - Rebuild the x/sys copy (only after its go.sum entry is in the benches and `MODULE_SPECS` in
   `runtime_overlay/mkpatch.py` names the version): `go tool godes xsys copy -version v0.47.0`
   then add its module recipes and `go tool godes overlay gen`. `godes bench` refuses a bench whose

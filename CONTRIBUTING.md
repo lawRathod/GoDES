@@ -13,8 +13,8 @@ repository setup once:
 bash .agents/setup
 ```
 
-That installs the pinned Go and golangci-lint, downloads every module, generates the runtime
-overlay and creates the docs venv. If the hook did not run, the manual sequence is:
+That installs the pinned Go, golangci-lint and Hugo extended, downloads every module, generates
+the runtime overlay and prepares the docs site. If the hook did not run, the manual sequence is:
 
 ```sh
 make overlay
@@ -67,12 +67,13 @@ The full list and what each proves is in `AGENTS.md`.
 
 ```sh
 make docs        # serve the site locally
-make docs-build  # build it with mkdocs --strict
+make docs-build  # build it with Hugo (warnings fail the build)
 ```
 
-The docs live in `docs/` and the site configuration in `mkdocs.yml`. `make docs-build` must pass
-with no warnings, and its `llmstxt` plugin regenerates `llms.txt` and `llms-full.txt` in the built
-site. A page that shows a command should show output you ran, on main.
+The docs live in `docs/` and the site configuration in `docs/hugo.yaml`; Hextra is a Hugo module
+under `docs/go.mod`. `make docs-build` must pass with no warnings, and it regenerates `llms.txt`
+and `llms-full.txt` in the built site. A page that shows a command should show output you ran, on
+main.
 
 ## Commit messages
 

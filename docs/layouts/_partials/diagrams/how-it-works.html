@@ -1,0 +1,124 @@
+<div class="godes-diagram" role="img" aria-label="The seed draws the world and, with the fault profile and node faults, the fault schedule; world and fault schedule feed arms; quiet selects quiet run, armed selects armed run and then control run; quiet run, armed run, and control run write record.json and timeline.ndjson.">
+  <svg class="godes-diagram__wide" viewBox="0 0 900 280" aria-hidden="true" focusable="false">
+    <defs>
+      <marker id="gd-how-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0 1L9 5L0 9z" class="gd-arrow"/>
+      </marker>
+    </defs>
+    <text x="16" y="22" font-size="11" class="gd-group">SEED AND WORLD</text>
+    <text x="190" y="22" font-size="11" class="gd-group">FAULTS</text>
+    <text x="408" y="22" font-size="11" class="gd-group">RUN SELECTION</text>
+    <text x="590" y="22" font-size="11" class="gd-group">RUNS</text>
+    <text x="744" y="22" font-size="11" class="gd-group">WRITE THE RECORD</text>
+
+    <rect x="16" y="46" width="140" height="44" rx="7" class="gd-box"/>
+    <text x="30" y="73" font-size="12.5">seed</text>
+
+    <rect x="16" y="138" width="140" height="44" rx="7" class="gd-box"/>
+    <text x="30" y="165" font-size="12.5">world</text>
+
+    <rect x="190" y="46" width="198" height="44" rx="7" class="gd-fault"/>
+    <text x="204" y="65" font-size="12.5" class="gd-fault-text">fault profile</text>
+    <text x="204" y="81" font-size="11" class="gd-muted">and node faults</text>
+
+    <rect x="190" y="138" width="198" height="44" rx="7" class="gd-fault"/>
+    <text x="204" y="165" font-size="12.5" class="gd-fault-text">fault schedule</text>
+
+    <rect x="408" y="136" width="120" height="48" rx="9" class="gd-core"/>
+    <text x="468" y="165" font-size="13.5" font-weight="600" text-anchor="middle" class="gd-core-text">arms</text>
+
+    <rect x="590" y="64" width="124" height="44" rx="7" class="gd-box"/>
+    <text x="604" y="91" font-size="12.5">quiet run</text>
+
+    <rect x="590" y="138" width="124" height="44" rx="7" class="gd-box"/>
+    <text x="604" y="165" font-size="12.5">armed run</text>
+
+    <rect x="590" y="210" width="124" height="44" rx="7" class="gd-box"/>
+    <text x="604" y="237" font-size="12.5">control run</text>
+
+    <rect x="744" y="126" width="140" height="68" rx="9" class="gd-box-soft"/>
+    <text x="758" y="156" font-size="12.5" class="gd-mono">record.json</text>
+    <text x="758" y="178" font-size="11" class="gd-mono gd-muted">timeline.ndjson</text>
+
+    <g class="gd-wire">
+      <path d="M86 90V136" marker-end="url(#gd-how-arrow)"/>
+      <path d="M289 90V136" marker-end="url(#gd-how-arrow)"/>
+      <path d="M156 68H174V160H188" marker-end="url(#gd-how-arrow)"/>
+      <path d="M86 182V206H396V160"/>
+      <path d="M388 160H396"/>
+      <path d="M396 160H406" marker-end="url(#gd-how-arrow)"/>
+      <path d="M528 160H552"/>
+      <path d="M552 160V86H588" marker-end="url(#gd-how-arrow)"/>
+      <path d="M552 160H588" marker-end="url(#gd-how-arrow)"/>
+      <path d="M652 182V208" marker-end="url(#gd-how-arrow)"/>
+      <path d="M714 86H728M714 160H728M714 232H728"/>
+      <path d="M728 86V232"/>
+      <path d="M728 160H742" marker-end="url(#gd-how-arrow)"/>
+    </g>
+
+    <text x="570" y="79" font-size="11" text-anchor="middle" class="gd-edge-label">quiet</text>
+    <text x="570" y="152" font-size="11" text-anchor="middle" class="gd-edge-label">armed</text>
+  </svg>
+
+  <svg class="godes-diagram__stacked" viewBox="0 0 340 640" aria-hidden="true" focusable="false">
+    <defs>
+      <marker id="gd-how-arrow-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0 1L9 5L0 9z" class="gd-arrow"/>
+      </marker>
+    </defs>
+    <text x="20" y="18" font-size="11" class="gd-group">SEED, WORLD AND FAULTS</text>
+    <text x="20" y="276" font-size="11" class="gd-group">RUN SELECTION</text>
+    <text x="72" y="356" font-size="11" class="gd-group">RUNS</text>
+    <text x="20" y="560" font-size="11" class="gd-group">RECORD</text>
+
+    <rect x="20" y="30" width="296" height="40" rx="7" class="gd-box"/>
+    <text x="34" y="55" font-size="12.5">seed</text>
+
+    <rect x="20" y="90" width="296" height="40" rx="7" class="gd-box"/>
+    <text x="34" y="115" font-size="12.5">world</text>
+
+    <rect x="20" y="150" width="296" height="44" rx="7" class="gd-fault"/>
+    <text x="34" y="169" font-size="12.5" class="gd-fault-text">fault profile</text>
+    <text x="34" y="185" font-size="11.2" class="gd-muted">and node faults</text>
+
+    <rect x="20" y="214" width="296" height="40" rx="7" class="gd-fault"/>
+    <text x="34" y="239" font-size="12.5" class="gd-fault-text">fault schedule</text>
+
+    <rect x="20" y="286" width="296" height="44" rx="9" class="gd-core"/>
+    <text x="168" y="313" font-size="13.5" font-weight="600" text-anchor="middle" class="gd-core-text">arms</text>
+
+    <rect x="72" y="366" width="244" height="40" rx="7" class="gd-box"/>
+    <text x="86" y="391" font-size="12.5">quiet run</text>
+
+    <rect x="72" y="426" width="244" height="40" rx="7" class="gd-box"/>
+    <text x="86" y="451" font-size="12.5">armed run</text>
+
+    <rect x="72" y="496" width="244" height="40" rx="7" class="gd-box"/>
+    <text x="86" y="521" font-size="12.5">control run</text>
+
+    <rect x="20" y="568" width="296" height="62" rx="9" class="gd-box-soft"/>
+    <text x="34" y="595" font-size="12.5" class="gd-mono">record.json</text>
+    <text x="34" y="617" font-size="11.2" class="gd-mono gd-muted">timeline.ndjson</text>
+
+    <g class="gd-wire">
+      <path d="M168 70V88" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M316 50H332M316 172H332"/>
+      <path d="M332 50V234"/>
+      <path d="M332 234H318" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M20 110H8M20 234H8"/>
+      <path d="M8 110V308"/>
+      <path d="M8 308H18" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M168 330V340H24"/>
+      <path d="M24 340V446"/>
+      <path d="M24 386H70" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M24 446H70" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M194 466V494" marker-end="url(#gd-how-arrow-m)"/>
+      <path d="M316 386H332M316 446H332M316 516H332"/>
+      <path d="M332 386V599"/>
+      <path d="M332 599H318" marker-end="url(#gd-how-arrow-m)"/>
+    </g>
+
+    <text x="30" y="378" font-size="11.2" class="gd-edge-label">quiet</text>
+    <text x="30" y="438" font-size="11.2" class="gd-edge-label">armed</text>
+  </svg>
+</div>

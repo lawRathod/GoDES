@@ -1,8 +1,9 @@
 ---
+title: "Benchmarks and experiments"
 description: "Every sweep spec on main: kvstore tour and atlases, etcd showcase and T1 ladders, Temporal zombie storm, congestion and multinode cells. The sweep schema, how to run one, and how to read, view, replay and shrink its records."
+type: docs
+weight: 1
 ---
-
-# Benchmarks and experiments
 
 An experiment on main is a JSON sweep spec under a bench's `experiments/` directory, run by
 `go tool godes sweep`. A spec names the benches, seeds, fault profiles, scheduler policies, pin

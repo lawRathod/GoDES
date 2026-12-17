@@ -1,8 +1,9 @@
 ---
+title: "Run your Go service"
 description: "Run an ordinary Go test on many seeds with godes.Run, in your own module, with go tool godes test. Covers the go.mod setup, the per-seed process, a failing seed's replay command, records, faults and scheduler policies."
+type: docs
+weight: 2
 ---
-
-# Run your Go service
 
 `godes.Run` runs an ordinary Go test inside GoDES's world: each seed is a subtest in its own process,
 with a virtual clock, a simulated network and per-node files. `go tool godes test` supplies the

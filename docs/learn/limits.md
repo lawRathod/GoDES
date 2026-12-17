@@ -1,8 +1,9 @@
 ---
+title: "Limits"
 description: "What a GoDES run does not claim: simulation not production, supported platform and Go versions, trace identity and pre-bubble memory, PCT on long runs, the strict crash.host model, the shared Temporal store, and the record that cannot be replayed."
+type: docs
+weight: 5
 ---
-
-# Limits
 
 GoDES runs a system on a simulated clock, network and disk. This page lists what a result does not
 say, so it is not read as more than it is.

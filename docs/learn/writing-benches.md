@@ -1,8 +1,9 @@
 ---
+title: "Writing good benches"
 description: "How to write a runner.Bench: the executable contract, the fields that decide the world, workload, checks, series and record, the evidence checklist, and how a bench differs from a godes.Run test."
+type: docs
+weight: 4
 ---
-
-# Writing good benches
 
 A bench points GoDES at a Go service and declares what to build, how to drive it, what to check and
 what to record. The executable contract is `runner.Bench[S]` in

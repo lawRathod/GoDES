@@ -1,22 +1,18 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
-  <defs>
-    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#10192b"/>
-      <stop offset="1" stop-color="#24365c"/>
-    </linearGradient>
-  </defs>
-  <rect width="1280" height="640" fill="url(#bg)"/>
-  <!-- clock mark -->
-  <g transform="translate(80 180)">
-    <circle cx="120" cy="120" r="88" fill="none" stroke="#8fb8ff" stroke-width="12"/>
-    <path d="M120 66v54l36 24" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>
-    <circle cx="24" cy="36" r="14" fill="#ffb454"/>
-    <circle cx="218" cy="48" r="14" fill="#59b1d4"/>
-    <circle cx="208" cy="212" r="14" fill="#ff7a90"/>
-    <path d="M40 48l54 38M204 58L164 82M198 198L162 158" stroke="#8fb8ff" stroke-width="6" stroke-linecap="round"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640" role="img" aria-label="GoDES — deterministic, replayable discrete-event simulation for metastable failures in Go systems">
+  <rect width="1280" height="640" fill="#fbfaf7"/>
+  <rect x=".5" y=".5" width="1279" height="639" fill="none" stroke="#e7e2d9"/>
+  <g transform="translate(92 184) scale(8.5)">
+    <g fill="none" stroke-linecap="round" stroke-width="2.6">
+      <path d="M5 9h22" stroke="#1c1917"/>
+      <path d="M5 16h22" stroke="#1c1917" opacity=".55"/>
+      <path d="M5 23h22" stroke="#1c1917" opacity=".3"/>
+    </g>
+    <path d="M19 4v24" fill="none" stroke="#3a3fb0" stroke-width="2.6" stroke-linecap="round"/>
+    <circle cx="19" cy="16" r="3.4" fill="#3a3fb0"/>
   </g>
-  <text x="330" y="300" fill="#ffffff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="96" font-weight="700">GoDES</text>
-  <text x="334" y="360" fill="#c9d6f2" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="30">Deterministic, replayable discrete-event simulation</text>
-  <text x="334" y="404" fill="#c9d6f2" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="30">for metastable failures in Go systems</text>
-  <text x="334" y="492" fill="#8fb8ff" font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" font-size="22">real raft · etcd · Temporal · Tasqueue   →   seed · record · replay</text>
+  <text x="432" y="300" fill="#1c1917" font-family="Georgia, 'Iowan Old Style', 'Palatino Linotype', 'Times New Roman', serif" font-size="112" font-weight="700" letter-spacing="-1">GoDES</text>
+  <text x="434" y="372" fill="#3a3532" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30">Deterministic, replayable discrete-event simulation</text>
+  <text x="434" y="414" fill="#3a3532" font-family="Inter, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="30">for metastable failures in Go systems</text>
+  <line x1="434" y1="468" x2="1184" y2="468" stroke="#e7e2d9" stroke-width="1.5"/>
+  <text x="434" y="520" fill="#6b625b" font-family="'JetBrains Mono', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace" font-size="18">real raft · etcd · Temporal · Tasqueue  →  seed · record · replay</text>
 </svg>

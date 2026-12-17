@@ -1,8 +1,9 @@
 ---
+title: "How GoDES works"
 description: "How a GoDES run works: seed, world, run and record; why the interleaving replays; scheduler policies; fault targeting and profiles; checks, controls and the record; view, replay and shrink."
+type: docs
+weight: 1
 ---
-
-# How GoDES works
 
 GoDES runs a Go system on a virtual clock and a simulated network, declares faults at narrow seams,
 and records what the checks concluded. The same source, overlay, cell and seed give the same checks
@@ -10,20 +11,7 @@ and fingerprint, so a rare interleaving becomes a seed you can run again.
 
 ## 1. Seed, world, run, record
 
-```mermaid
-flowchart LR
-  S["seed"] --> W["world"]
-  P["fault profile<br/>and node faults"] --> F["fault schedule"]
-  S --> F
-  W --> A{"arms"}
-  F --> A
-  A -->|"quiet"| Q["quiet run"]
-  A -->|"armed"| AR["armed run"]
-  AR --> CO["control run"]
-  Q --> R["record.json<br/>timeline.ndjson"]
-  AR --> R
-  CO --> R
-```
+{{< godes-diagram "how-it-works" >}}
 
 **Seed.** `-seed N` (the CLI sets `DSTSEED`) picks the run seed. When set, it replaces the bench's
 seed list; otherwise the bench's own seeds run (seed 42 if it declares none). A seed draws the
