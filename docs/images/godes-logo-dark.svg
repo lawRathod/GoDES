@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="GoDES">
+  <g fill="none" stroke-linecap="round" stroke-width="2.6">
+    <path d="M5 9h22" stroke="#efe9df"/>
+    <path d="M5 16h22" stroke="#efe9df" opacity=".55"/>
+    <path d="M5 23h22" stroke="#efe9df" opacity=".3"/>
+  </g>
+  <path d="M19 4v24" fill="none" stroke="#a5b4fc" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="19" cy="16" r="3.4" fill="#a5b4fc"/>
+</svg>

@@ -1,8 +1,9 @@
 ---
+title: "Install and check"
 description: "Install Go 1.27.4 or 1.27.3, generate the runtime overlay, run the kvstore example, record it and replay the same seed. Includes the exact error messages for common failures."
+type: docs
+weight: 1
 ---
-
-# Install and check
 
 This page takes you from a clean machine to a verified install: the runtime overlay, one bench run, a
 record, and the same seed replayed with an identical fingerprint. Plan for a few minutes, most of it
@@ -15,7 +16,7 @@ the first compile. The commands below were run on Linux amd64 with go1.27.4.
   the installed `GOROOT`; `mkpatch.py` and `overlay verify` accept only the versions in its
   `SUPPORTED_GO` list.
 - `git` and `python3` (the overlay generator is a Python script).
-- The docs site additionally needs `uv` (the `make docs` targets install the Python packages).
+- The docs site additionally needs Hugo extended 0.172.3 (the `make docs` targets run `hugo`; Hextra is fetched as a Hugo module).
 
 ```sh
 mkdir -p ~/sdk
@@ -45,9 +46,12 @@ tracked one:
 overlay: go1.27.4 matches a fresh generation for this toolchain (runtime_overlay/patch/goroot-go1.27.4.patch, linux/amd64)
 ```
 
-!!! warning "Use the Go that generated the overlay"
-    An overlay generated with one Go installation does not link with another, even at the same
-    version. Keep `~/sdk/go/bin` first on `PATH` for `gen` and for every run.
+{{< callout type="warning" >}}
+**Use the Go that generated the overlay**
+
+An overlay generated with one Go installation does not link with another, even at the same
+version. Keep `~/sdk/go/bin` first on `PATH` for `gen` and for every run.
+{{< /callout >}}
 
 ## Run the example bench
 

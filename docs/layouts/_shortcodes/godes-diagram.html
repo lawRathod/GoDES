@@ -1,0 +1,3 @@
+{{- $name := .Get 0 -}}
+{{- $partial := printf "diagrams/%s.html" $name -}}
+{{- partial $partial . -}}

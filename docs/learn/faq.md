@@ -1,8 +1,9 @@
 ---
+title: "FAQ"
 description: "Answers on how GoDES differs from plain synctest, what Go services can run, what determinism covers, godes.Run versus runner.Bench, PASS/FAIL/NA, replay refusals, installation and CI."
+type: docs
+weight: 6
 ---
-
-# FAQ
 
 ### How is this different from plain testing or `testing/synctest`?
 

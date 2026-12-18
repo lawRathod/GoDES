@@ -1,0 +1,133 @@
+<div class="godes-diagram" role="img" aria-label="Your Go code, godes.Run test and runner.Bench, feeds the runner; the runner drives seed, faults, net/fake + net/seam, and vfs; the runner, network, and disk feed internal/seam, which drives the runtime overlay generated GOROOT patch.">
+  <svg class="godes-diagram__wide" viewBox="0 0 900 300" aria-hidden="true" focusable="false">
+    <defs>
+      <marker id="gd-arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0 1L9 5L0 9z" class="gd-arrow"/>
+      </marker>
+    </defs>
+    <text x="20" y="20" font-size="11" class="gd-group">YOUR CODE</text>
+    <text x="270" y="20" font-size="11" class="gd-group">ENGINE</text>
+    <text x="700" y="20" font-size="11" class="gd-group">SEAM</text>
+
+    <rect x="20" y="64" width="190" height="44" rx="7" class="gd-box"/>
+    <text x="34" y="91" font-size="12.5" class="gd-mono">godes.Run test</text>
+
+    <rect x="20" y="122" width="190" height="56" rx="7" class="gd-box"/>
+    <text x="34" y="141" font-size="12.5" class="gd-mono">runner.Bench</text>
+    <text x="34" y="160" font-size="11" class="gd-muted">world · workload · checks</text>
+
+    <rect x="270" y="152" width="186" height="64" rx="9" class="gd-core"/>
+    <text x="284" y="177" font-size="12.5" font-weight="600" class="gd-mono gd-core-text">runner</text>
+    <text x="284" y="196" font-size="11" class="gd-core-text" opacity=".85">lifecycle · record · timeline</text>
+
+    <rect x="484" y="36" width="176" height="44" rx="7" class="gd-box"/>
+    <text x="498" y="55" font-size="12.5" class="gd-mono">seed</text>
+    <text x="498" y="71" font-size="11" class="gd-muted">substream RNG</text>
+
+    <rect x="484" y="94" width="176" height="44" rx="7" class="gd-fault"/>
+    <text x="498" y="113" font-size="12.5" class="gd-mono gd-fault-text">faults</text>
+    <text x="498" y="129" font-size="11" class="gd-muted">schedule and planes</text>
+
+    <rect x="484" y="152" width="176" height="44" rx="7" class="gd-box"/>
+    <text x="498" y="171" font-size="11.5" class="gd-mono">net/fake + net/seam</text>
+    <text x="498" y="187" font-size="11" class="gd-muted">simulated transport</text>
+
+    <rect x="484" y="210" width="176" height="44" rx="7" class="gd-box"/>
+    <text x="498" y="229" font-size="12.5" class="gd-mono">vfs</text>
+    <text x="498" y="245" font-size="11" class="gd-muted">per-node disk</text>
+
+    <rect x="700" y="156" width="180" height="48" rx="7" class="gd-box"/>
+    <text x="714" y="175" font-size="12.5" class="gd-mono">internal/seam</text>
+    <text x="714" y="191" font-size="11" class="gd-muted">the only linkname layer</text>
+
+    <rect x="700" y="224" width="180" height="56" rx="7" class="gd-box"/>
+    <text x="714" y="243" font-size="12.5">runtime overlay</text>
+    <text x="714" y="262" font-size="11" class="gd-muted">generated GOROOT patch</text>
+
+    <g class="gd-wire">
+      <path d="M210 86H238M210 150H238"/>
+      <path d="M238 86V184"/>
+      <path d="M238 184H268" marker-end="url(#gd-arch-arrow)"/>
+
+      <path d="M456 184H468"/>
+      <path d="M468 58V232"/>
+      <path d="M468 58H482" marker-end="url(#gd-arch-arrow)"/>
+      <path d="M468 116H482" marker-end="url(#gd-arch-arrow)"/>
+      <path d="M468 174H482" marker-end="url(#gd-arch-arrow)"/>
+      <path d="M468 232H482" marker-end="url(#gd-arch-arrow)"/>
+
+      <path d="M363 216V272H678"/>
+      <path d="M660 174H678M660 232H678"/>
+      <path d="M678 174V272"/>
+      <path d="M678 180H698" marker-end="url(#gd-arch-arrow)"/>
+
+      <path d="M790 204V222" marker-end="url(#gd-arch-arrow)"/>
+    </g>
+  </svg>
+
+  <svg class="godes-diagram__stacked" viewBox="0 0 340 620" aria-hidden="true" focusable="false">
+    <defs>
+      <marker id="gd-arch-arrow-m" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+        <path d="M0 1L9 5L0 9z" class="gd-arrow"/>
+      </marker>
+    </defs>
+    <text x="20" y="18" font-size="11" class="gd-group">YOUR CODE</text>
+    <text x="20" y="150" font-size="11" class="gd-group">ENGINE</text>
+    <text x="20" y="478" font-size="11" class="gd-group">SEAM</text>
+
+    <rect x="20" y="30" width="296" height="40" rx="7" class="gd-box"/>
+    <text x="34" y="55" font-size="12.5" class="gd-mono">godes.Run test</text>
+
+    <rect x="20" y="82" width="296" height="48" rx="7" class="gd-box"/>
+    <text x="34" y="101" font-size="12.5" class="gd-mono">runner.Bench</text>
+    <text x="34" y="118" font-size="11.2" class="gd-muted">world · workload · checks</text>
+
+    <rect x="20" y="164" width="296" height="56" rx="9" class="gd-core"/>
+    <text x="34" y="186" font-size="12.5" font-weight="600" class="gd-mono gd-core-text">runner</text>
+    <text x="34" y="204" font-size="11.2" class="gd-core-text" opacity=".85">lifecycle · record · timeline</text>
+
+    <rect x="20" y="236" width="296" height="46" rx="7" class="gd-box"/>
+    <text x="34" y="255" font-size="12.5" class="gd-mono">seed</text>
+    <text x="34" y="271" font-size="11.2" class="gd-muted">substream RNG</text>
+
+    <rect x="20" y="294" width="296" height="46" rx="7" class="gd-fault"/>
+    <text x="34" y="313" font-size="12.5" class="gd-mono gd-fault-text">faults</text>
+    <text x="34" y="329" font-size="11.2" class="gd-muted">schedule and planes</text>
+
+    <rect x="20" y="352" width="296" height="46" rx="7" class="gd-box"/>
+    <text x="34" y="371" font-size="12" class="gd-mono">net/fake + net/seam</text>
+    <text x="34" y="387" font-size="11.2" class="gd-muted">simulated transport</text>
+
+    <rect x="20" y="410" width="296" height="46" rx="7" class="gd-box"/>
+    <text x="34" y="429" font-size="12.5" class="gd-mono">vfs</text>
+    <text x="34" y="445" font-size="11.2" class="gd-muted">per-node disk</text>
+
+    <rect x="20" y="490" width="296" height="48" rx="7" class="gd-box"/>
+    <text x="34" y="509" font-size="12.5" class="gd-mono">internal/seam</text>
+    <text x="34" y="525" font-size="11.2" class="gd-muted">the only linkname layer</text>
+
+    <rect x="20" y="558" width="296" height="50" rx="7" class="gd-box"/>
+    <text x="34" y="577" font-size="12.5">runtime overlay</text>
+    <text x="34" y="594" font-size="11.2" class="gd-muted">generated GOROOT patch</text>
+
+    <g class="gd-wire">
+      <path d="M316 50H332M316 106H332"/>
+      <path d="M332 50V192"/>
+      <path d="M332 192H318" marker-end="url(#gd-arch-arrow-m)"/>
+
+      <path d="M20 192H8"/>
+      <path d="M8 192V514"/>
+      <path d="M8 259H18" marker-end="url(#gd-arch-arrow-m)"/>
+      <path d="M8 317H18" marker-end="url(#gd-arch-arrow-m)"/>
+      <path d="M8 375H18" marker-end="url(#gd-arch-arrow-m)"/>
+      <path d="M8 433H18" marker-end="url(#gd-arch-arrow-m)"/>
+      <path d="M8 514H18" marker-end="url(#gd-arch-arrow-m)"/>
+
+      <path d="M316 375H332M316 433H332"/>
+      <path d="M332 375V514"/>
+      <path d="M332 514H318" marker-end="url(#gd-arch-arrow-m)"/>
+
+      <path d="M168 538V556" marker-end="url(#gd-arch-arrow-m)"/>
+    </g>
+  </svg>
+</div>

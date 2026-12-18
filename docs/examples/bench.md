@@ -1,8 +1,10 @@
 ---
+title: "Example: the kvstore tour"
+linkTitle: "The kvstore tour"
 description: "The kvstore example: run the 3-node replicated store, read its record and timeline, view a run, arm a planted bug, sweep an atlas, shrink and replay a failure. The detailed tour, commands and checks live in examples/kvstore/README.md."
+type: docs
+weight: 1
 ---
-
-# Example: the kvstore tour
 
 `examples/kvstore` is the showcase. It is a three-node replicated key-value store over TCP, with a
 lease-elected leader, a write-ahead log on each node's mounted simulated disk, and an open-loop

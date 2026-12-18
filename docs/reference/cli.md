@@ -1,8 +1,10 @@
 ---
+title: "CLI and environment reference"
+linkTitle: "CLI and environment"
 description: "Reference for the go tool godes command, its subcommands and flags, the launch environment, fault profiles and sites, the record.json fields, the run line and timeline.ndjson."
+type: docs
+weight: 1
 ---
-
-# CLI and environment reference
 
 This page is the lookup table for `go tool godes`, the environment the runner reads, the fault
 vocabulary, and the record. The source of truth is the CLI in `cmd/godes` and the runner in
@@ -198,7 +200,7 @@ canonical record digest (every field except `runner.VolatileRecordFields`), the 
 | `godes xsys copy -version V [-dir DIR] [-check]` | Rebuild or check the tracked x/sys copy from the module cache or proxy. A new version must already be a bench requirement so its `go.sum` entry exists. |
 | `godes profiles` | Print every profile and its dose, in the same order as the profile table below. |
 | `godes calibrate [-record DIR] [-trials N]` | Measure syscall, byte and message rates, fit dispatch to an etcd seed-1 run, and print the constants for `internal/seam/cpu.go`. |
-| `godes docs` | Run `make docs` from the checkout (MkDocs serve). |
+| `godes docs` | Run `make docs` from the checkout (Hugo + Hextra dev server). |
 
 ### 1.9 Exit codes and messages
 

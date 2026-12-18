@@ -1,44 +1,15 @@
 ---
+title: "Architecture"
 description: "The GoDES layers: the godes test API, runner and bench harness, seed/faults/transport/VFS, the linkname seam, the generated runtime overlay and the godes CLI. What makes a run replayable."
+type: docs
+weight: 3
 ---
-
-# Architecture
 
 GoDES has one engine. An ordinary test or a `runner.Bench` runs the real service inside a
 `testing/synctest` bubble; a generated runtime overlay pins the interleaving; a seed draws the world
 and the fault schedule; the run writes a record.
 
-```mermaid
-flowchart TB
-  subgraph USER[Your code]
-    T["godes.Run test"]
-    B["runner.Bench<br/>world · workload · checks"]
-  end
-
-  subgraph ENGINE[Engine]
-    R["runner<br/>lifecycle · record · timeline"]
-    S["seed<br/>substream RNG"]
-    F["faults<br/>schedule and planes"]
-    N["net/fake + net/seam<br/>simulated transport"]
-    V["vfs<br/>per-node disk"]
-  end
-
-  subgraph SEAM[Seam]
-    I["internal/seam<br/>the only linkname layer"]
-    O["runtime overlay<br/>generated GOROOT patch"]
-  end
-
-  T --> R
-  B --> R
-  R --> S
-  R --> F
-  R --> N
-  R --> V
-  I --> O
-  R --> I
-  N --> I
-  V --> I
-```
+{{< godes-diagram "architecture" >}}
 
 ## 1. The test API and the bench harness
 

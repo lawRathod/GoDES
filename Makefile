@@ -1,5 +1,6 @@
 GO       ?= go
 GOFMT    ?= gofmt
+HUGO     ?= hugo
 
 # The active toolchain is the one under test. Never let a Makefile target
 # silently download another: mkpatch.py fails closed on an unsupported release,
@@ -321,18 +322,19 @@ install-hooks:
 	chmod +x .githooks/pre-commit
 	git config core.hooksPath .githooks
 
-# Documentation. `docs` is the narrative site (MkDocs Material); `docs-api` is the
+# Documentation. `docs` is the narrative site (Hugo + Hextra); `docs-api` is the
 # pkg.go.dev-style API reference (pkgsite). Both open a browser; one is not the other.
+# The site root is docs/: docs/hugo.yaml is the config and docs/go.mod is the
+# Hugo module for Hextra (no Go code; not part of MODULES).
 .PHONY: docs docs-deps docs-build docs-api
 docs-deps:
-	uv venv --allow-existing .venv
-	uv pip install --python .venv/bin/python -r docs/requirements.txt
+	cd docs && $(GO) mod download
 
 docs: docs-deps
-	uv run --python .venv/bin/python mkdocs serve -o
+	cd docs && $(HUGO) server --disableFastRender --openBrowser
 
 docs-build: docs-deps
-	uv run --python .venv/bin/python mkdocs build --strict --clean
+	cd docs && $(HUGO) --gc --minify --panicOnWarning --cleanDestinationDir -d ../site
 
 docs-api:
 	go run golang.org/x/pkgsite/cmd/pkgsite@latest -open

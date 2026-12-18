@@ -2,7 +2,7 @@
 
 [![CI](https://github.com/lawRathod/GoDES/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/lawRathod/GoDES/actions/workflows/test.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
-[![Docs](https://img.shields.io/badge/docs-mkdocs--material-4051b5)](docs/index.md)
+[![Docs](https://img.shields.io/badge/docs-Hugo%20%2B%20Hextra-3a3fb0)](docs/index.md)
 [![Go](https://img.shields.io/badge/go-1.27-00ADD8)](go.mod)
 
 **GoDES runs your Go system on a virtual clock and a simulated network so you can study it
@@ -86,7 +86,7 @@ A run result is not a production rate. The full list is [Limits](docs/learn/limi
 - **Reference:** [CLI and environment](docs/reference/cli.md)
 
 ```sh
-make docs-build  # build the site with --strict
+make docs-build  # build the Hugo site (warnings fail the build)
 make docs        # serve it locally
 ```
 

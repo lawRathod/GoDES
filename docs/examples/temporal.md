@@ -1,8 +1,10 @@
 ---
+title: "Example: the Temporal bench"
+linkTitle: "Temporal bench"
 description: "The Temporal bench: the real Temporal server and Go SDK on a virtual clock. The single-node and six-node layouts, the zombie storm measured against its aware control, congestion world A (slower recovery, not metastable), the multinode fault cells and the shared SQLite limit."
+type: docs
+weight: 4
 ---
-
-# Example: the Temporal bench
 
 The Temporal bench hosts a real Temporal server (`go.temporal.io/server` v1.32.0) and the Go SDK
 (`go.temporal.io/sdk` v1.44.0) in one process inside a `synctest` bubble, on our virtual clock and

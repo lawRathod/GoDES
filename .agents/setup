@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Prepare a fresh Amp orb for GoDES: the pinned Go toolchain, the generated
-# runtime overlay, golangci-lint, the Go module caches and the Python tool venv.
+# runtime overlay, golangci-lint, the Go module caches and the pinned Hugo
+# extended that builds the docs site.
 #
 # Idempotent: every step checks for the result it would produce, so a stale
 # snapshot rerun only pays for what is missing.
@@ -118,12 +119,46 @@ else
 fi
 done_step
 
+# --- Hugo (extended) --------------------------------------------------------
+# The docs site is Hugo + Hextra; Hextra is a Hugo module, so the site needs
+# both the pinned extended binary and Go for its module graph. Read the pin
+# from the docs workflow so CI and this orb use the same release.
+step "Hugo extended"
+hugo_version="$(sed -n 's/^  HUGO_VERSION: "\([0-9][0-9.]*\)"$/\1/p' .github/workflows/docs.yml | head -n 1)"
+hugo_version="${hugo_version:-0.172.3}"
+if command -v hugo >/dev/null 2>&1 &&
+  hugo version 2>/dev/null | grep -Fq "v${hugo_version}-"; then
+  echo "    already installed: $(hugo version)"
+else
+  hugo_archive="hugo_extended_${hugo_version}_linux-${arch}.tar.gz"
+  echo "    downloading ${hugo_archive}"
+  curl -fsSL --compressed -o "$tmpdir/$hugo_archive" \
+    "https://github.com/gohugoio/hugo/releases/download/v${hugo_version}/${hugo_archive}"
+  hugo_sha="$(curl -fsSL --compressed \
+    "https://github.com/gohugoio/hugo/releases/download/v${hugo_version}/hugo_${hugo_version}_checksums.txt" |
+    awk -v name="$hugo_archive" '$2 == name { print $1; exit }')"
+  if [ -z "$hugo_sha" ]; then
+    echo "setup: no published checksum for ${hugo_archive}" >&2
+    exit 1
+  fi
+  printf '%s  %s\n' "$hugo_sha" "$tmpdir/$hugo_archive" | sha256sum -c -
+  tar -xzf "$tmpdir/$hugo_archive" -C "$tmpdir" hugo
+  as_root install -m 0755 "$tmpdir/hugo" /usr/local/bin/hugo
+  if ! hugo version | grep -Fq "v${hugo_version}-"; then
+    echo "setup: installed Hugo does not match v${hugo_version}: $(hugo version)" >&2
+    exit 1
+  fi
+  echo "    installed $(hugo version)"
+fi
+done_step
+
 # --- Go modules -------------------------------------------------------------
-# Mirrors MODULES in the Makefile (the CI build/test set), plus the root module.
-# Root first: it is the library and downloads nothing third-party now; the
-# Temporal bench is the largest download by far.
+# Mirrors MODULES in the Makefile (the CI build/test set), plus the root module
+# and the docs site's Hugo module (which has no Go code). Root first: it is the
+# library and downloads nothing third-party now; the Temporal bench is the
+# largest download by far.
 step "Go module dependencies"
-for dir in . bench/etcd bench/temporal \
+for dir in . docs bench/etcd bench/temporal \
   runtime_overlay/check runtime_overlay/audit; do
   printf '    %s\n' "$dir"
   (cd "$dir" && go mod download)
@@ -143,18 +178,6 @@ done_step
 # Python script has crept back outside runtime_overlay.
 step "One CLI (no scripts outside runtime_overlay)"
 make check-scripts
-done_step
-
-# --- Python tools -----------------------------------------------------------
-# The Makefile addresses .venv/bin/python for the MkDocs site. uv ships with
-# the orb base; skip rather than fail if it is gone.
-step "Python tools (.venv)"
-if command -v uv >/dev/null 2>&1; then
-  uv venv --allow-existing .venv
-  uv pip install --python .venv/bin/python -r docs/requirements.txt
-else
-  echo "    uv is not installed; skipping the docs environment" >&2
-fi
 done_step
 
 # --- Agent guidance ---------------------------------------------------------
@@ -194,10 +217,13 @@ $marker
   or regenerate an overlay from another tree: a new toolchain means a
   \`SUPPORTED_GO\` entry, guarded anchors where its source differs, and its
   generated patch. Never point GOROOT at godst's patched tree.
-- Go module caches and the generated overlay in \`runtime_overlay/patch/\` are already
-  populated by \`.agents/setup\`, so \`make overlay\` is fast and keeps the tree clean.
-- \`.venv\` at the repository root holds the docs requirements; use it via
-  \`uv run --python .venv/bin/python ...\` or \`make docs\`.
+- Go module caches (including \`github.com/imfing/hextra\` for the docs Hugo module)
+  and the generated overlay in \`runtime_overlay/patch/\` are already populated by
+  \`.agents/setup\`, so \`make overlay\` is fast and keeps the tree clean.
+- Hugo extended ${hugo_version} is installed at \`/usr/local/bin/hugo\`. The docs site
+  lives in \`docs/\` with its Hugo config in \`docs/hugo.yaml\` and its Hugo module in
+  \`docs/go.mod\` (no Go code; not in the Makefile \`MODULES\` list). Use \`make docs-build\`
+  or \`make docs\`.
 - \`golangci-lint\` ${lint_version} is on PATH, matching the version CI installs.
 $end_marker
 EOF

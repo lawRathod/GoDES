@@ -1,0 +1,206 @@
+baseURL: "https://lawRathod.github.io/GoDES/"
+defaultContentLanguage: en
+locale: en-US
+title: "GoDES"
+
+# The markdown pages stay where they have always lived (docs/*.md), so
+# repository links and the edit-on-GitHub path stay unchanged. The mounts below
+# map them into Hugo's content tree; `internal/` is excluded.
+disableKinds:
+  - taxonomy
+  - term
+ignoreFiles:
+  - "/internal/"
+
+outputs:
+  home: [html, llms, llmsfull]
+
+outputFormats:
+  llms:
+    name: llms
+    baseName: llms
+    mediaType: text/plain
+    isPlainText: true
+  llmsfull:
+    name: llmsfull
+    baseName: llms-full
+    mediaType: text/plain
+    isPlainText: true
+
+module:
+  hugoVersion:
+    extended: true
+    min: "0.146.0"
+  imports:
+    - path: github.com/imfing/hextra
+  mounts:
+    - source: index.md
+      target: content/_index.md
+    - source: .
+      target: content
+      files: ["**/*.md"]
+    - source: layouts
+      target: layouts
+    - source: assets
+      target: assets
+    - source: i18n
+      target: i18n
+    - source: assets/kvstore-views
+      target: static/assets/kvstore-views
+    - source: images
+      target: static/images
+    - source: robots.txt
+      target: static/robots.txt
+
+markup:
+  highlight:
+    noClasses: false
+  goldmark:
+    renderer:
+      unsafe: true
+
+menu:
+  main:
+    - identifier: home
+      name: Home
+      pageRef: /
+      weight: 1
+    - identifier: get-started
+      name: Get started
+      weight: 2
+    - identifier: examples
+      name: Examples
+      weight: 3
+    - identifier: experiments
+      name: Experiments
+      pageRef: /guides/benchmarks-and-experiments
+      weight: 4
+    - identifier: learn
+      name: Learn
+      weight: 5
+    - identifier: reference
+      name: Reference
+      pageRef: /reference/cli
+      weight: 6
+    - identifier: install
+      name: Install and check
+      pageRef: /get-started/install
+      parent: get-started
+      weight: 1
+    - identifier: run-service
+      name: Run your Go service
+      pageRef: /get-started/bench
+      parent: get-started
+      weight: 2
+    - identifier: kvstore-tour
+      name: The kvstore tour
+      pageRef: /examples/bench
+      parent: examples
+      weight: 1
+    - identifier: run-view
+      name: What a run looks like
+      pageRef: /examples/kvstore-views
+      parent: examples
+      weight: 2
+    - identifier: etcd
+      name: etcd bench
+      pageRef: /examples/etcd
+      parent: examples
+      weight: 3
+    - identifier: temporal
+      name: Temporal bench
+      pageRef: /examples/temporal
+      parent: examples
+      weight: 4
+    - identifier: how-it-works
+      name: How GoDES works
+      pageRef: /learn/how-it-works
+      parent: learn
+      weight: 1
+    - identifier: run-produces
+      name: What a run produces
+      pageRef: /learn/what-a-run-produces
+      parent: learn
+      weight: 2
+    - identifier: architecture
+      name: Architecture
+      pageRef: /learn/architecture
+      parent: learn
+      weight: 3
+    - identifier: writing-benches
+      name: Writing good benches
+      pageRef: /learn/writing-benches
+      parent: learn
+      weight: 4
+    - identifier: limits
+      name: Limits
+      pageRef: /learn/limits
+      parent: learn
+      weight: 5
+    - identifier: faq
+      name: FAQ
+      pageRef: /learn/faq
+      parent: learn
+      weight: 6
+    - name: Search
+      weight: 7
+      params:
+        type: search
+    - name: GitHub
+      weight: 8
+      url: "https://github.com/lawRathod/GoDES"
+      params:
+        icon: github
+
+params:
+  description: >-
+    GoDES runs Go systems on a virtual clock and a simulated network so a run can be replayed
+    from its seed and compared by fingerprint. Run an ordinary Go test over many seeds with
+    godes.Run and go tool godes test, or declare a runner.Bench with a world, workload, checks
+    and series. Requires Linux amd64 and Go 1.27.4 (primary) or 1.27.3. A run is a simulation,
+    not a production measurement.
+  images:
+    - images/godes-social.png
+  navbar:
+    displayTitle: true
+    displayLogo: true
+    logo:
+      path: images/godes-logo.svg
+      dark: images/godes-logo-dark.svg
+      width: 24
+      height: 24
+    width: wide
+  theme:
+    default: system
+    displayToggle: true
+  footer:
+    enable: true
+    displayCopyright: true
+    displayPoweredBy: false
+    width: normal
+  editURL:
+    enable: true
+    base: "https://github.com/lawRathod/GoDES/edit/main/docs"
+  toc:
+    displayTags: false
+  displayUpdatedDate: false
+  displayUpdatedAuthor: false
+  imageZoom:
+    enable: true
+    base: "https://cdn.jsdelivr.net/npm/medium-zoom@1.1.0/dist"
+  highlight:
+    copy:
+      enable: true
+      display: hover
+  search:
+    enable: true
+    type: flexsearch
+    flexsearch:
+      index: content
+      tokenize: forward
+  page:
+    width: wide
+    displayPagination: false
+    contextMenu:
+      enable: false
+  externalLinkDecoration: false

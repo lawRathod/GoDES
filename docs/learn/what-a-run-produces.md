@@ -1,4 +1,8 @@
-# What a run produces
+---
+title: "What a run produces"
+type: docs
+weight: 2
+---
 
 Every run with `-record <root>` leaves one folder with three files. `godes view` adds a fourth:
 

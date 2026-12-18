@@ -1,8 +1,10 @@
 ---
+title: "Example: the etcd bench"
+linkTitle: "etcd bench"
 description: "The etcd bench: a real embedded etcd member on a simulated disk and network. The quota cell, the metastable showcase pair and its measured result, the burst threshold, crash proofs, and the unverified member/ fsync observation."
+type: docs
+weight: 3
 ---
-
-# Example: the etcd bench
 
 The etcd bench hosts an embedded etcd **v3.7.2** member — its own raft, its own bbolt **v1.5.0**
 store, and a real `clientv3` — in one process inside a `synctest` bubble. The network is the GoDES

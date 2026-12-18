@@ -1,0 +1,995 @@
+/* --------------------------------------------------------------------------
+   GoDES "Paper" theme for Hugo + Hextra.
+
+   Hextra's compiled CSS reads its palette from --hx-* variables; overriding
+   them here (unlayered, so above the theme's @layer rules) gives the whole
+   site the warm paper palette without recompiling Tailwind. The rules below
+   then adjust the few places where a utility class needs a direct override.
+   -------------------------------------------------------------------------- */
+
+:root {
+  --paper-bg: #fbfaf7;
+  --paper-ink: #1c1917;
+  --paper-body: #3a3532;
+  --paper-muted: #6b625b;
+  --paper-hairline: #e7e2d9;
+  --paper-hairline-strong: #d8d2c7;
+  --paper-surface: #f7f5f0;
+  --paper-code-bg: #f4f1ea;
+  --paper-inline-code-bg: #f1eee8;
+  --paper-accent: #3a3fb0;
+  --paper-accent-hover: #2e3292;
+  --paper-accent-soft: rgba(58, 63, 176, 0.09);
+  --paper-pass: #2f7d4f;
+  --paper-fail: #b42318;
+  --paper-warn: #b45309;
+  --paper-warn-bg: rgba(180, 83, 9, 0.07);
+  --paper-warn-border: rgba(180, 83, 9, 0.38);
+  --paper-diagram-border: #d6cfc3;
+  --paper-diagram-wire: #8a8077;
+  --paper-diagram-fault-bg: #fdf6ec;
+  --paper-diagram-core-ink: #ffffff;
+
+  --paper-sans: "Inter", ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --paper-serif: Georgia, "Iowan Old Style", "Palatino Linotype", "Times New Roman", serif;
+  --paper-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+
+  /* Hextra theme variables */
+  --hx-font-sans: var(--paper-sans);
+  --hx-font-mono: var(--paper-mono);
+  --hx-default-font-family: var(--paper-sans);
+  --hx-default-mono-font-family: var(--paper-mono);
+
+  --hx-color-white: var(--paper-bg);
+  --hx-color-dark: #15130f;
+  --hx-color-gray-50: #f7f5f0;
+  --hx-color-gray-100: #f1eee8;
+  --hx-color-gray-200: #e7e2d9;
+  --hx-color-gray-300: #d8d2c7;
+  --hx-color-gray-400: #8f867c;
+  --hx-color-gray-500: #6b625b;
+  --hx-color-gray-600: #6b625b;
+  --hx-color-gray-700: #3a3532;
+  --hx-color-gray-800: #2b2723;
+  --hx-color-gray-900: #1c1917;
+  --hx-color-slate-50: #fbfaf7;
+  --hx-color-slate-100: #efe9df;
+  --hx-color-slate-900: #1c1917;
+  --hx-color-neutral-50: #fbfaf7;
+  --hx-color-neutral-100: #f4f1ea;
+  --hx-color-neutral-200: #e7e2d9;
+  --hx-color-neutral-300: #d8d2c7;
+  --hx-color-neutral-400: #8f867c;
+  --hx-color-neutral-500: #6b625b;
+  --hx-color-neutral-600: #5b534d;
+  --hx-color-neutral-700: #413b36;
+  --hx-color-neutral-800: #2b2721;
+  --hx-color-neutral-900: #15130f;
+  --hx-color-primary-50: #f2f2fb;
+  --hx-color-primary-100: #e8e9f8;
+  --hx-color-primary-200: #c9cbf0;
+  --hx-color-primary-300: #a5a8e5;
+  --hx-color-primary-400: #7a7fd0;
+  --hx-color-primary-500: #5157c0;
+  --hx-color-primary-600: #3a3fb0;
+  --hx-color-primary-700: #2e3292;
+  --hx-color-primary-800: #252873;
+  --hx-color-primary-900: #1c1e54;
+  --primary-hue: 236deg;
+  --primary-saturation: 50%;
+  --primary-lightness: 46%;
+}
+
+.dark {
+  --paper-bg: #15130f;
+  --paper-ink: #efe9df;
+  --paper-body: #cfc7bb;
+  --paper-muted: #9a9084;
+  --paper-hairline: #2b2721;
+  --paper-hairline-strong: #3a3532;
+  --paper-surface: #1c1915;
+  --paper-code-bg: #1c1915;
+  --paper-inline-code-bg: #24201a;
+  --paper-accent: #a5b4fc;
+  --paper-accent-hover: #c4cefd;
+  --paper-accent-soft: rgba(165, 180, 252, 0.13);
+  --paper-pass: #86efac;
+  --paper-fail: #fca5a5;
+  --paper-warn: #f59e0b;
+  --paper-warn-bg: rgba(245, 158, 11, 0.09);
+  --paper-warn-border: rgba(245, 158, 11, 0.4);
+  --paper-diagram-border: #3a352d;
+  --paper-diagram-wire: #7d7469;
+  --paper-diagram-fault-bg: #24201a;
+  --paper-diagram-core-ink: #15130f;
+
+  --hx-color-white: #fbfaf7;
+  --hx-color-dark: #15130f;
+  --hx-color-gray-50: #efe9df;
+  --hx-color-gray-100: #cfc7bb;
+  --hx-color-gray-200: #d5cdc2;
+  --hx-color-gray-300: #b8b0a4;
+  --hx-color-gray-400: #9a9084;
+  --hx-color-gray-500: #9a9084;
+  --hx-color-gray-600: #b0a79b;
+  --hx-color-gray-700: #cfc7bb;
+  --hx-color-gray-800: #e0d9ce;
+  --hx-color-gray-900: #efe9df;
+  --hx-color-slate-50: #efe9df;
+  --hx-color-slate-100: #efe9df;
+  --hx-color-slate-900: #1c1917;
+  --hx-color-neutral-50: #efe9df;
+  --hx-color-neutral-200: #3a3532;
+  --hx-color-neutral-300: #4a443e;
+  --hx-color-neutral-400: #9a9084;
+  --hx-color-neutral-500: #8a8178;
+  --hx-color-neutral-600: #6b625b;
+  --hx-color-neutral-700: #3a3532;
+  --hx-color-neutral-800: #2b2721;
+  --hx-color-neutral-900: #1c1915;
+  --hx-color-primary-50: #1c1d33;
+  --hx-color-primary-100: #24264a;
+  --hx-color-primary-200: #35386b;
+  --hx-color-primary-300: #4b4f8f;
+  --hx-color-primary-400: #7f8be0;
+  --hx-color-primary-500: #93a1ee;
+  --hx-color-primary-600: #a5b4fc;
+  --hx-color-primary-700: #bcc7fd;
+  --hx-color-primary-800: #d4dbfe;
+  --hx-color-primary-900: #ebeefe;
+  --primary-hue: 236deg;
+  --primary-saturation: 50%;
+  --primary-lightness: 46%;
+}
+
+/* --- Base ---------------------------------------------------------------- */
+
+html,
+body {
+  font-family: var(--paper-sans);
+}
+
+main#content {
+  padding-left: 1.5rem;
+  padding-right: 1.5rem;
+}
+
+body {
+  background-color: var(--paper-bg) !important;
+  color: var(--paper-body);
+}
+
+html.dark body {
+  background-color: var(--paper-bg) !important;
+  color: var(--paper-body);
+}
+
+/* --- Flat header with a hairline rule ----------------------------------- */
+
+.hextra-nav-container {
+  background-color: var(--paper-bg);
+  border-bottom: 1px solid var(--paper-hairline);
+}
+
+.hextra-nav-container-blur {
+  background: transparent !important;
+  box-shadow: none !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+.hextra-nav-container nav > a:has(> img) > span {
+  font-family: var(--paper-serif);
+  font-weight: 600;
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+  color: var(--paper-ink);
+}
+
+.hextra-nav-container a,
+.hextra-nav-container button {
+  color: var(--paper-muted);
+}
+
+.hextra-nav-container a:hover,
+.hextra-nav-container button:hover {
+  color: var(--paper-ink);
+}
+
+.hextra-nav-container .hextra-nav-active,
+.hextra-nav-container .hextra-nav-active:hover {
+  color: var(--paper-accent) !important;
+  font-weight: 600;
+}
+
+.hextra-nav-menu-items {
+  background-color: var(--paper-bg) !important;
+  border: 1px solid var(--paper-hairline) !important;
+  box-shadow: 0 10px 28px rgba(28, 25, 23, 0.08) !important;
+}
+
+.dark .hextra-nav-menu-items {
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45) !important;
+}
+
+.hextra-nav-menu-items a {
+  color: var(--paper-body) !important;
+}
+
+.hextra-nav-menu-items a:hover {
+  background-color: var(--paper-surface) !important;
+  color: var(--paper-ink) !important;
+}
+
+.hextra-nav-menu-items a.hextra-nav-active {
+  color: var(--paper-accent) !important;
+}
+
+/* Search trigger and dialog */
+.hextra-search-trigger {
+  color: var(--paper-muted) !important;
+  background-color: var(--paper-surface) !important;
+  border: 1px solid var(--paper-hairline);
+}
+
+.hextra-search-trigger:hover {
+  color: var(--paper-ink) !important;
+}
+
+.hextra-search-trigger-kbd {
+  background-color: var(--paper-bg) !important;
+  border-color: var(--paper-hairline) !important;
+  color: var(--paper-muted) !important;
+}
+
+.hextra-search-dialog {
+  background-color: var(--paper-bg) !important;
+  border-color: var(--paper-hairline) !important;
+  color: var(--paper-body) !important;
+}
+
+.hextra-search-input {
+  color: var(--paper-ink) !important;
+}
+
+.hextra-search-results > li > a {
+  color: var(--paper-body) !important;
+}
+
+.hextra-search-results > li > a[aria-selected="true"] {
+  background-color: var(--paper-accent-soft) !important;
+  color: var(--paper-ink) !important;
+}
+
+/* --- Sidebar and table of contents -------------------------------------- */
+
+.hextra-sidebar-container {
+  background-color: var(--paper-bg) !important;
+  color: var(--paper-muted);
+}
+
+.hextra-sidebar-container .hextra-scrollbar {
+  background-color: var(--paper-bg);
+}
+
+.hextra-sidebar-container a {
+  color: var(--paper-muted) !important;
+}
+
+.hextra-sidebar-container a:hover {
+  background-color: var(--paper-surface) !important;
+  color: var(--paper-ink) !important;
+}
+
+.hextra-sidebar-container .hextra-sidebar-active-item,
+.hextra-sidebar-container .hextra-sidebar-active-item:hover {
+  background-color: var(--paper-accent-soft) !important;
+  color: var(--paper-accent) !important;
+  font-weight: 600 !important;
+}
+
+.hextra-sidebar-container ul::before,
+.hextra-sidebar-container .hextra-sidebar-children ul::before {
+  background-color: var(--paper-hairline) !important;
+}
+
+.hextra-sidebar-container .hextra-sidebar-collapsible-button {
+  color: var(--paper-muted) !important;
+}
+
+.hextra-sidebar-container .hextra-sidebar-collapsible-button:hover {
+  color: var(--paper-ink) !important;
+}
+
+.hextra-toc {
+  color: var(--paper-muted);
+}
+
+.hextra-toc p {
+  color: var(--paper-ink);
+}
+
+.hextra-toc a,
+.hextra-toc button {
+  color: var(--paper-muted) !important;
+}
+
+.hextra-toc a:hover,
+.hextra-toc button:hover {
+  color: var(--paper-ink) !important;
+}
+
+.hextra-toc a.hextra-toc-active,
+.hextra-toc a.hextra-toc-active:hover {
+  color: var(--paper-accent) !important;
+  font-weight: 600;
+}
+
+/* --- Typography --------------------------------------------------------- */
+
+main#content h1,
+main#content h2,
+main#content h3,
+main#content h4,
+main#content h5,
+main#content h6 {
+  font-family: var(--paper-serif);
+  color: var(--paper-ink);
+  letter-spacing: -0.01em;
+}
+
+.content {
+  color: var(--paper-body);
+}
+
+.content :where(p),
+.content :where(li),
+.content :where(td),
+.content :where(dd) {
+  color: var(--paper-body);
+}
+
+.content :where(strong) {
+  color: var(--paper-ink);
+  font-weight: 600;
+}
+
+.content :where(a) {
+  color: var(--paper-accent);
+  text-decoration-color: color-mix(in srgb, var(--paper-accent) 45%, transparent);
+  text-underline-offset: 0.16em;
+}
+
+.content :where(a):hover {
+  color: var(--paper-accent-hover);
+  text-decoration-color: currentColor;
+}
+
+.content :where(h1) {
+  margin-top: 0.5rem;
+  font-size: 2.35rem;
+  line-height: 1.14;
+  font-weight: 600;
+}
+
+.content :where(h2) {
+  margin-top: 2.5rem;
+  padding-bottom: 0.35rem;
+  font-size: 1.6rem;
+  font-weight: 600;
+  border-bottom-color: var(--paper-hairline);
+}
+
+.content :where(h3) {
+  margin-top: 1.9rem;
+  font-size: 1.24rem;
+  font-weight: 600;
+}
+
+.content :where(h4) {
+  margin-top: 1.5rem;
+  font-size: 1.08rem;
+  font-weight: 600;
+}
+
+.content :where(blockquote) {
+  border-color: var(--paper-hairline);
+  color: var(--paper-muted);
+}
+
+.content :where(hr) {
+  border-color: var(--paper-hairline);
+}
+
+.content .subheading-anchor::after {
+  color: var(--paper-muted);
+}
+
+/* --- Code: neutral paper blocks, no tints -------------------------------- */
+
+.content :where(pre):not(:where(.hextra-code-block pre, [class~="not-prose"], [class~="not-prose"] *)),
+.hextra-code-block pre {
+  background-color: var(--paper-code-bg) !important;
+  border: 1px solid var(--paper-hairline);
+  border-radius: 0.5rem;
+  color: var(--paper-ink);
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.hextra-code-block .hextra-code-filename {
+  background-color: var(--paper-code-bg) !important;
+  border-bottom: 1px solid var(--paper-hairline);
+  border-radius: 0.5rem 0.5rem 0 0;
+  color: var(--paper-muted) !important;
+  font-family: var(--paper-mono);
+  font-size: 0.72rem;
+  letter-spacing: 0.01em;
+}
+
+.hextra-code-block .hextra-code-filename + pre {
+  border-radius: 0 0 0.5rem 0.5rem;
+}
+
+.content :where(code):not(:where(.hextra-code-block code, pre code, [class~="not-prose"], [class~="not-prose"] *)),
+main#content code:not(pre code),
+.godes-feature-card__body code:not(pre code),
+.godes-terminal__note code,
+.godes-hero__example code {
+  background-color: var(--paper-inline-code-bg);
+  border: 1px solid var(--paper-hairline);
+  border-radius: 0.25rem;
+  color: var(--paper-ink);
+  font-size: 0.88em;
+  padding: 0.08em 0.28em;
+}
+
+.hextra-code-block code {
+  background: transparent !important;
+  border: 0 !important;
+  padding: 0 !important;
+}
+
+.hextra-code-copy-btn {
+  background-color: var(--paper-code-bg) !important;
+  border-color: var(--paper-hairline) !important;
+  color: var(--paper-muted) !important;
+}
+
+.hextra-code-copy-btn:hover {
+  color: var(--paper-ink) !important;
+}
+
+.chroma .ln,
+.chroma .lnt {
+  color: var(--paper-muted);
+}
+
+/* Keep shell operators (&&, ||) neutral instead of Chroma's syntax red. */
+.highlight .chroma .o,
+.highlight .chroma .ow,
+.dark .highlight .chroma .o,
+.dark .highlight .chroma .ow {
+  color: var(--paper-muted) !important;
+  font-weight: 400 !important;
+}
+
+/* --- Tables ------------------------------------------------------------- */
+
+.content :where(table) {
+  border-color: var(--paper-hairline);
+}
+
+.content :where(table) thead {
+  background-color: var(--paper-surface);
+}
+
+.content :where(table) th {
+  border-color: var(--paper-hairline);
+  color: var(--paper-muted);
+  font-weight: 600;
+}
+
+.content :where(table) td {
+  border-color: var(--paper-hairline);
+  color: var(--paper-body);
+}
+
+.content :where(table) tr {
+  border-color: var(--paper-hairline);
+}
+
+/* --- Images and click-to-zoom ------------------------------------------- */
+
+.content img {
+  max-width: 100%;
+  height: auto;
+  border: 1px solid var(--paper-hairline);
+  border-radius: 0.4rem;
+}
+
+.content img[data-zoomable] {
+  cursor: zoom-in;
+}
+
+.content figure figcaption {
+  color: var(--paper-muted);
+}
+
+/* --- Hand-authored SVG diagrams ----------------------------------------- */
+
+.godes-diagram {
+  width: 100%;
+  max-width: 900px;
+  margin: 1.9rem auto;
+}
+
+.godes-diagram svg {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.godes-diagram .godes-diagram__stacked {
+  display: none;
+}
+
+.godes-diagram text {
+  font-family: var(--paper-sans);
+  fill: var(--paper-ink);
+}
+
+.godes-diagram .gd-group {
+  fill: var(--paper-muted);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+}
+
+.godes-diagram .gd-muted {
+  fill: var(--paper-muted);
+}
+
+.godes-diagram .gd-mono {
+  font-family: var(--paper-mono);
+}
+
+.godes-diagram .gd-box {
+  fill: var(--paper-bg);
+  stroke: var(--paper-diagram-border);
+  stroke-width: 1.2;
+}
+
+.godes-diagram .gd-box-soft {
+  fill: var(--paper-code-bg);
+  stroke: var(--paper-diagram-border);
+  stroke-width: 1.2;
+}
+
+.godes-diagram .gd-core {
+  fill: var(--paper-accent);
+  stroke: var(--paper-accent);
+}
+
+.godes-diagram .gd-core-text {
+  fill: var(--paper-diagram-core-ink);
+}
+
+.godes-diagram .gd-fault {
+  fill: var(--paper-diagram-fault-bg);
+  stroke: var(--paper-warn);
+  stroke-width: 1.2;
+  stroke-dasharray: 4 3;
+}
+
+.godes-diagram .gd-fault-text {
+  fill: var(--paper-warn);
+}
+
+.godes-diagram .gd-wire {
+  fill: none;
+  stroke: var(--paper-diagram-wire);
+  stroke-width: 1.3;
+  stroke-linejoin: round;
+}
+
+.godes-diagram .gd-arrow {
+  fill: var(--paper-diagram-wire);
+}
+
+.godes-diagram .gd-edge-label {
+  fill: var(--paper-muted);
+}
+
+/* --- Callouts, alerts and tabs ------------------------------------------ */
+
+.content div[class~="hx:border-amber-200"] {
+  background-color: var(--paper-warn-bg) !important;
+  border-color: var(--paper-warn-border) !important;
+  color: var(--paper-body) !important;
+}
+
+.content div[class~="hx:border-amber-200"] strong {
+  color: var(--paper-warn) !important;
+}
+
+.content div[class~="hx:border-amber-200"] code {
+  color: var(--paper-ink);
+}
+
+.hextra-alert {
+  background-color: var(--paper-surface);
+  border-color: var(--paper-hairline);
+  color: var(--paper-body);
+}
+
+.hextra-alert[data-alert="warning"] {
+  background-color: var(--paper-warn-bg);
+  border-color: var(--paper-warn-border);
+  color: var(--paper-body);
+}
+
+.hextra-alert[data-alert="warning"] .hextra-alert-title {
+  color: var(--paper-warn);
+}
+
+.hextra-tabs-toggle {
+  color: var(--paper-muted) !important;
+  border-bottom-color: transparent;
+}
+
+.hextra-tabs-toggle:hover {
+  color: var(--paper-ink) !important;
+  border-bottom-color: var(--paper-hairline) !important;
+}
+
+.hextra-tabs-toggle[data-state="selected"] {
+  color: var(--paper-accent) !important;
+  border-bottom-color: var(--paper-accent) !important;
+}
+
+/* --- Paper home: hero, terminal, feature cards -------------------------- */
+
+.godes-hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
+  align-items: start;
+  gap: clamp(1.75rem, 4vw, 3rem);
+  width: 100%;
+  margin: 0.5rem 0 3.25rem;
+}
+
+.godes-hero__copy,
+.godes-hero__terminal {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.godes-hero h1,
+main#content .godes-hero h1 {
+  margin: 0.25rem 0 0.5rem;
+  padding: 0;
+  font-family: var(--paper-serif);
+  font-size: clamp(2.9rem, 6vw, 4.15rem);
+  line-height: 1;
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  color: var(--paper-ink) !important;
+  background-image: none !important;
+  -webkit-text-fill-color: var(--paper-ink);
+  text-fill-color: var(--paper-ink);
+}
+
+.godes-hero .not-prose.hx\:text-gray-600,
+.godes-hero__lede,
+.godes-hero p.not-prose {
+  color: var(--paper-body) !important;
+}
+
+.godes-hero__example {
+  max-width: 35rem;
+  margin: 0 0 1.25rem;
+  font-size: 0.92rem;
+  line-height: 1.65;
+  color: var(--paper-muted);
+}
+
+.godes-hero__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 1.25rem;
+  margin: 1.25rem 0 1.4rem;
+}
+
+.godes-hero__actions a[class*="bg-primary-600"] {
+  background-color: var(--paper-accent) !important;
+  border-radius: 0.4rem !important;
+  color: #fbfaf7 !important;
+  font-size: 0.9rem;
+  font-weight: 500;
+  padding: 0.62rem 1.05rem !important;
+  box-shadow: none;
+}
+
+.godes-hero__actions a[class*="bg-primary-600"]:hover {
+  background-color: var(--paper-accent-hover) !important;
+}
+
+.dark .godes-hero__actions a[class*="bg-primary-600"] {
+  background-color: var(--paper-accent) !important;
+  color: #15130f !important;
+}
+
+.dark .godes-hero__actions a[class*="bg-primary-600"]:hover {
+  background-color: var(--paper-accent-hover) !important;
+  color: #15130f !important;
+}
+
+.godes-hero__path {
+  color: var(--paper-accent);
+  font-size: 0.9rem;
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid transparent;
+}
+
+.godes-hero__path:hover {
+  color: var(--paper-accent-hover);
+  border-bottom-color: currentColor;
+}
+
+.godes-install__label {
+  margin: 1.1rem 0 0.4rem;
+  font-family: var(--paper-mono);
+  font-size: 0.68rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-muted);
+}
+
+.godes-hero__terminal .hextra-code-block {
+  margin-top: 0;
+}
+
+/* Hero and install snippets wrap at spaces, never mid-word or off-page. */
+.godes-hero__copy pre,
+.godes-hero__terminal pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: normal;
+  word-break: normal;
+  overflow-x: auto;
+}
+
+.godes-hero__terminal .hextra-code-filename {
+  font-family: var(--paper-mono);
+}
+
+.godes-terminal__note {
+  margin-top: 0.75rem;
+  font-size: 0.82rem;
+  line-height: 1.58;
+  color: var(--paper-muted);
+}
+
+.godes-feature-card {
+  background-color: var(--paper-bg) !important;
+  border-color: var(--paper-hairline) !important;
+  border-radius: 0.55rem !important;
+  box-shadow: none !important;
+}
+
+.godes-feature-card .hx\:rounded-3xl,
+.godes-feature-card.before\:bg-glass-gradient::before {
+  background-image: none !important;
+}
+
+.godes-feature-card h3 {
+  font-family: var(--paper-serif);
+  color: var(--paper-ink);
+  font-size: 1.25rem !important;
+  font-weight: 600 !important;
+  letter-spacing: -0.01em;
+}
+
+.godes-feature-card__tag {
+  margin: 0 0 0.35rem;
+  font-family: var(--paper-mono);
+  font-size: 0.65rem;
+  font-weight: 600;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--paper-accent);
+}
+
+.godes-feature-card__body {
+  color: var(--paper-body);
+  font-size: 0.9rem;
+  line-height: 1.68;
+}
+
+.godes-feature-card__body p {
+  margin-top: 0.7rem;
+  color: var(--paper-body);
+}
+
+.godes-feature-card__body > p:first-child {
+  margin-top: 0;
+}
+
+.godes-feature-card__body a {
+  color: var(--paper-accent);
+  font-weight: 500;
+  text-decoration: none;
+  border-bottom: 1px solid color-mix(in srgb, var(--paper-accent) 40%, transparent);
+}
+
+.godes-feature-card__body a:hover {
+  color: var(--paper-accent-hover);
+  border-bottom-color: currentColor;
+}
+
+.godes-feature-card__body .hextra-code-block {
+  margin-top: 0.85rem;
+  margin-bottom: 0.85rem;
+}
+
+.godes-feature-card__body .hextra-code-block pre {
+  font-size: 0.76rem;
+  line-height: 1.55;
+}
+
+/* --- Footer ------------------------------------------------------------- */
+
+.hextra-footer {
+  background-color: var(--paper-bg) !important;
+  border-top: 1px solid var(--paper-hairline);
+  color: var(--paper-muted) !important;
+}
+
+.hextra-footer .hextra-custom-footer {
+  padding-top: 0;
+  padding-bottom: 0;
+  color: var(--paper-muted) !important;
+}
+
+.hextra-footer .godes-footer__inner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1.5rem;
+  padding-top: 1.1rem;
+  padding-bottom: 1.1rem;
+  color: var(--paper-muted) !important;
+}
+
+.hextra-footer .godes-footer__meta {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  min-width: 0;
+}
+
+.hextra-footer .godes-footer__copyright {
+  color: var(--paper-muted) !important;
+}
+
+.hextra-footer .godes-footer__switches {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.hextra-footer .godes-footer__switches .hextra-theme-toggle {
+  color: var(--paper-muted) !important;
+}
+
+.hextra-footer .godes-footer__switches .hextra-theme-toggle:hover {
+  background-color: var(--paper-surface) !important;
+  color: var(--paper-ink) !important;
+}
+
+.hextra-footer a {
+  color: var(--paper-accent) !important;
+  text-decoration: none;
+}
+
+.hextra-footer a:hover {
+  text-decoration: underline;
+}
+
+@media (min-width: 48rem) {
+  /* Keep the sidebar switch directly under the navigation instead of at the
+     bottom of a fixed-height column, which leaves it stranded on long pages. */
+  .hextra-sidebar-container .hextra-scrollbar {
+    height: auto !important;
+    flex-grow: 0 !important;
+    max-height: calc(100vh - var(--hextra-navbar-height) - 3.5rem);
+  }
+
+  .hextra-sidebar-container > div[data-toggle-animation] {
+    position: static !important;
+    max-height: none !important;
+    padding-top: 0.85rem;
+    padding-bottom: 0.85rem;
+    border-top-color: var(--paper-hairline) !important;
+    background-color: var(--paper-bg) !important;
+    box-shadow: none !important;
+  }
+}
+
+/* --- Small screens ------------------------------------------------------ */
+
+@media (max-width: 56rem) {
+  .godes-hero {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.6rem;
+    margin-bottom: 2.4rem;
+  }
+}
+
+@media (max-width: 48rem) {
+  .content :where(h1) {
+    font-size: 1.95rem;
+  }
+
+  main#content .godes-hero h1,
+  .godes-hero h1 {
+    font-size: 2.65rem;
+  }
+
+  .godes-hero__copy,
+  .godes-hero__terminal {
+    width: 100%;
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .godes-hero__actions {
+    gap: 0.6rem 1rem;
+  }
+
+  /* Wrap code at spaces only; a long token scrolls inside the block instead
+     of breaking a word in half or widening the page. The install snippet uses
+     a slightly smaller size so the clone command breaks before its URL rather
+     than leaving `GoDES` stranded on a line by itself. */
+  .godes-hero__copy pre {
+    font-size: 0.66rem;
+    line-height: 1.52;
+  }
+
+  .godes-hero__terminal pre {
+    font-size: 0.71rem;
+    line-height: 1.52;
+  }
+
+  .godes-hero__terminal .hextra-code-block,
+  .godes-hero__copy .hextra-code-block {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .godes-feature-card__body .hextra-code-block pre {
+    font-size: 0.7rem;
+  }
+
+  .hextra-feature-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  /* Stacked diagrams take over below the 48rem breakpoint. */
+  .godes-diagram {
+    max-width: 100%;
+    margin: 1.5rem 0;
+  }
+
+  .godes-diagram .godes-diagram__wide {
+    display: none;
+  }
+
+  .godes-diagram .godes-diagram__stacked {
+    display: block;
+  }
+}

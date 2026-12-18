@@ -1,6 +1,9 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48" role="img" aria-label="GoDES">
-  <circle cx="24" cy="24" r="15.5" fill="none" stroke="#f5f8f8" stroke-width="4"/>
-  <path d="M24 24V13.5" fill="none" stroke="#f5f8f8" stroke-width="4" stroke-linecap="round"/>
-  <path d="M24 24h7.5" fill="none" stroke="#f5f8f8" stroke-width="4" stroke-linecap="round" opacity=".55"/>
-  <circle cx="24" cy="24" r="3.6" fill="#8ab4f8"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="GoDES">
+  <g fill="none" stroke-linecap="round" stroke-width="2.6">
+    <path d="M5 9h22" stroke="#1c1917"/>
+    <path d="M5 16h22" stroke="#1c1917" opacity=".55"/>
+    <path d="M5 23h22" stroke="#1c1917" opacity=".3"/>
+  </g>
+  <path d="M19 4v24" fill="none" stroke="#3a3fb0" stroke-width="2.6" stroke-linecap="round"/>
+  <circle cx="19" cy="16" r="3.4" fill="#3a3fb0"/>
 </svg>
