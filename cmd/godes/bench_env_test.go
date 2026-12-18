@@ -22,6 +22,7 @@ func TestBenchEnvironmentReadsGoThroughRunner(t *testing.T) {
 	}
 	root := filepath.Dir(filepath.Dir(filepath.Dir(file)))
 	dirs := []string{
+		filepath.Join(root, "bench", "cockroach"),
 		filepath.Join(root, "bench", "etcd"),
 		filepath.Join(root, "bench", "temporal"),
 		filepath.Join(root, "examples", "kvstore"),

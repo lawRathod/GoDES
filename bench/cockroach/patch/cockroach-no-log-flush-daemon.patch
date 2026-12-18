@@ -1,0 +1,17 @@
+diff --git a/pkg/util/log/log_flush.go b/pkg/util/log/log_flush.go
+index 922566b5..a6069dd4 100644
+--- a/pkg/util/log/log_flush.go
++++ b/pkg/util/log/log_flush.go
+@@ -75,7 +75,11 @@ func FlushAllSync() {
+ }
+ 
+ func init() {
+-	go flushDaemon()
++	// GoDES local patch (not upstream): flushDaemon ticks on a host-time ticker for the life of
++	// the process. Started here, before any GoDES bubble exists, its wakeups land at a wall-clock
++	// dependent point in the simulated schedule, so two processes on one seed trace differently.
++	// The bench's server logs to stderr only and has no file sink, so the daemon has nothing to
++	// flush. Recorded in GoDES/bench/cockroach/patch/cockroach-no-log-flush-daemon.patch.
+ 	go signalFlusher()
+ }
+ 

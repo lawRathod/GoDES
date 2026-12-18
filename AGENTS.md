@@ -5,7 +5,7 @@ seed. Docs: `docs/` (Hugo + Hextra), published index for agents at `llms.txt` / 
 
 ## Layout
 
-The repository is five Go modules plus the generated overlay guard. The library is standard library
+The repository is six Go modules plus the generated overlay guard. The library is standard library
 only; benches own their dependency graphs.
 
 - Root module `github.com/lawRathod/GoDES`: `godes.go` (the user-facing test API: `godes.Run`,
@@ -30,6 +30,9 @@ only; benches own their dependency graphs.
   verified against the bench go.sum files); `PROVENANCE.json` records the version and sum.
 - `bench/etcd`: its own module, with the vendored etcd client under `third_party/`.
 - `bench/temporal`: its own module; Temporal SDK, server and the gRPC conformance tests live here.
+- `bench/cockroach`: its own module; a single-node CockroachDB v26.2.15 server. It replaces
+  CockroachDB with an untracked, generated release checkout at `bench/cockroach/third_party/cockroach`
+  (its README says how to make one), so it is not in the Makefile `MODULES` list.
 - `docs/`: the Hugo + Hextra narrative site. `docs/go.mod` is a Hugo module for Hextra and has no
   Go code; it is not in the Makefile `MODULES` list and is not a third-party requirement of the
   root module.
@@ -115,9 +118,9 @@ backwards: fix a violation rather than listing it.
 - `make check-kvstore` runs the tutorial's clean and armed cells, plus the clean world under the
   `explatency` profile, in three processes for each of seeds 1, 2 and 3. Each cell is under a
   minute; the armed cells are finding cells, so the comparison is what must pass.
-- Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`) and `kvstore`
-  (`examples/kvstore`). `go tool godes bench list` is the table; it is the source of truth, not a
-  copy in the docs.
+- Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`), `kvstore`
+  (`examples/kvstore`) and `cockroach` (`bench/cockroach`). `go tool godes bench list` is the table;
+  it is the source of truth, not a copy in the docs.
 - The Temporal bench's default topology is the two-node one: all four Temporal services in one
   `temporal.NewServer` on node `temporal-server`, the SDK worker on `temporal-worker`.
   `TEMPORAL_PINS=layout=multi` switches to one server per service (frontend, history, matching, the
