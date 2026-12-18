@@ -56,7 +56,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/net/dial.hook:23` | `net/dial.go` | after | killed-by-test | TestContractNetListenRoutes |
 | `hooks/os/dir.hook:10` | `os/dir.go` | after | killed-by-test | TestContractProcFDListing |
 | `hooks/os/dir.hook:25` | `os/dir.go` | after | killed-by-test | TestContractProcFDListing |
-| `hooks/os/file.hook:16` | `os/file.go` | after | killed-by-test | TestContractFileCostKeysMountedPathsLogically, TestContractProcCPUInfoMemInfo, TestContractProcFDListing, TestContractProcSelfIdentity, TestContractProcUnknownCounted, TestContractVFSDiskFaultAccount, TestContractVFSDroppedFsync, TestContractVFSENOSPC, TestContractVFSOpen, TestContractVFSOtherNode, TestContractVFSTornWrite |
+| `hooks/os/file.hook:16` | `os/file.go` | after | killed-by-test | TestContractFileCostKeysMountedPathsLogically, TestContractProcCPUInfoMemInfo, TestContractProcDiskStats, TestContractProcFDListing, TestContractProcSelfIdentity, TestContractProcUnknownCounted, TestContractVFSDiskFaultAccount, TestContractVFSDroppedFsync, TestContractVFSENOSPC, TestContractVFSOpen, TestContractVFSOtherNode, TestContractVFSTornWrite |
 | `hooks/os/file.hook:20` | `os/file.go` | after | killed-by-test | TestContractVFSDirSync, TestContractVFSMkdir |
 | `hooks/os/file.hook:27` | `os/file.go` | after | killed-by-test | TestContractVFSRename |
 | `hooks/os/file.hook:34` | `os/file.go` | after | killed-by-test | TestContractProcFDListing |
@@ -64,7 +64,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/os/file_unix.hook:12` | `os/file_unix.go` | after | killed-by-test | TestContractProcExeIdentity |
 | `hooks/os/file_unix.hook:5` | `os/file_unix.go` | after | killed-by-test | TestContractVFSRemove |
 | `hooks/os/path.hook:5` | `os/path.go` | after | killed-by-test | TestContractVFSRemoveAll |
-| `hooks/os/stat.hook:5` | `os/stat.go` | after | killed-by-test | TestContractProcCPUInfoMemInfo, TestContractProcExeIdentity, TestContractProcSelfIdentity, TestContractProcUnknownCounted, TestContractVFSOtherNode, TestContractVFSStatAcrossProcesses |
+| `hooks/os/stat.hook:5` | `os/stat.go` | after | killed-by-test | TestContractProcCPUInfoMemInfo, TestContractProcDiskStats, TestContractProcExeIdentity, TestContractProcSelfIdentity, TestContractProcUnknownCounted, TestContractVFSOtherNode, TestContractVFSStatAcrossProcesses |
 | `hooks/os/stat.hook:9` | `os/stat.go` | after | killed-by-test | TestContractProcSelfIdentity, TestContractVFSStatAcrossProcesses |
 | `hooks/os/sys.hook:6` | `os/sys.go` | replace | killed-by-test | TestContractNodeHostname, TestContractNodeIdentityAcrossProcesses |
 | `hooks/os/user/lookup.hook:7` | `os/user/lookup.go` | after | killed-by-test | TestContractNodeIdentityAcrossProcesses, TestContractNodeUser |
@@ -169,7 +169,7 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 
 ## Stock baseline
 
-Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 139 contracts in the overlay build, 1 of them visible on stock, 138 overlay-only.
+Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 140 contracts in the overlay build, 1 of them visible on stock, 139 overlay-only.
 
 | Contract | Stock | Overlay |
 | --- | --- | --- |
@@ -241,6 +241,7 @@ Stock (no overlay) contract run: PASS; unmutated overlay run: PASS. 139 contract
 | `TestContractPointerIdentityOverflow` | absent (overlay-only) | present |
 | `TestContractPointerMapHashCrossProcess` | absent (overlay-only) | present |
 | `TestContractProcCPUInfoMemInfo` | absent (overlay-only) | present |
+| `TestContractProcDiskStats` | absent (overlay-only) | present |
 | `TestContractProcExeIdentity` | absent (overlay-only) | present |
 | `TestContractProcFDListing` | absent (overlay-only) | present |
 | `TestContractProcSelfIdentity` | absent (overlay-only) | present |
