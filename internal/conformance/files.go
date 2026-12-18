@@ -279,3 +279,20 @@ var fileOAppend = Case{
 	},
 	Want: []string{"write-1=nil", "open-second=nil", "write-2=nil", "write-3=nil", "read=onetwothree", "read-error=nil"},
 }
+
+var procDiskstats = Case{
+	Name: "proc/diskstats",
+	Run: func(env Env) []string {
+		_, readErr := os.ReadFile("/proc/diskstats")
+		st, statErr := os.Stat("/proc/diskstats")
+		facts := []string{
+			Fact("read-error", Kind(readErr)),
+			Fact("stat-error", Kind(statErr)),
+		}
+		if statErr == nil {
+			facts = append(facts, Fact("regular", st.Mode().IsRegular()))
+		}
+		return facts
+	},
+	Want: []string{"read-error=nil", "stat-error=nil", "regular=true"},
+}

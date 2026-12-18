@@ -265,6 +265,7 @@ func (f *File) writeAt(b []byte, off int64) (int, error) {
 	if _, err := f.f.WriteAt(b[:keep], off); err != nil {
 		return 0, err
 	}
+	f.m.noteWrite(keep)
 	return len(b), nil
 }
 

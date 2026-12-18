@@ -608,8 +608,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/os/file.hook:16",
-		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo) or denies and counts every other /proc path.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo"},
+		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo, diskstats) or denies and counts every other /proc path.",
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats"},
 	},
 	{
 		Recipe:    "hooks/os/file.hook:20",
@@ -659,7 +659,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/os/stat.hook:5",
 		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused, and a synthetic /proc or executable path answers with the same regular file a stat of its target reports.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcExeIdentity", "TestContractProcCPUInfoMemInfo"},
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcExeIdentity", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats"},
 	},
 	{
 		Recipe:    "hooks/os/stat.hook:9",

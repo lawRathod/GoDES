@@ -269,13 +269,16 @@ backwards: fix a violation rather than listing it.
   bubble's path calls under no mount (they reached the host). `proc_denied` counts, by normalized
   path below `/proc`, the reads the synthetic view refused with ENOENT: `self/maps` and other
   unknown self entries, `pid/fd/<n>` for another simulated pid, and top-level paths such as
-  `sys/kernel/hostname` or `net/tcp`. `/proc/self`, `/proc/<the node's pid>`, `/proc/cpuinfo` and
-  `/proc/meminfo` are synthesized; every other path under `/proc` is denied. Reads, including
-  bbolt's mmap reads, go to the kernel object and are neither charged nor faulted.
+  `sys/kernel/hostname` or `net/tcp`. `/proc/self`, `/proc/<the node's pid>`, `/proc/cpuinfo`,
+  `/proc/meminfo` and `/proc/diskstats` are synthesized; every other path under `/proc` is denied.
+  Reads, including bbolt's mmap reads, go to the kernel object and are neither charged nor faulted.
 - `/proc/cpuinfo` has one `processor` block per the node's declared `NumCPU` (default 4), and
   `/proc/meminfo`'s `MemTotal` is the node's declared `NodeOptions.MemBytes` (default 4 GiB;
-  `mem_bytes` in the record's node identity). `os.Executable`, `os.Readlink("/proc/self/exe")` and
-  a stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
+  `mem_bytes` in the record's node identity). `/proc/diskstats` has one kernel-format line per
+  disk mounted on the calling node, or is empty without a mount: its major:minor is the synthetic
+  `st_dev` a stat of a path on the mount reports (0:0), writes and flushes are the mount's own
+  counts, and the other counters are zero. `os.Executable`, `os.Readlink("/proc/self/exe")` and a
+  stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
   `/usr/local/bin/<node>` for a named node (a name outside `[A-Za-z0-9._-]` is sanitized, and a
   name that had to change gets `-<index>` appended). The virtual executable stats as an empty
   regular 0555 file.

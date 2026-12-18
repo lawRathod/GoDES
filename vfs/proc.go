@@ -17,9 +17,10 @@ import (
 // The synthetic /proc view. A bubble's os.OpenFile, os.Stat, os.Lstat and os.Readlink calls on
 // /proc/self/* (and /proc/<the calling node's simulated pid>/*) answer from the node's identity
 // and the interposer's open VFS descriptors. /proc/cpuinfo and /proc/meminfo answer from the
-// node's declared NumCPU and MemBytes. Every other path under /proc is ENOENT and counted in the
-// record, so a service cannot read the host's /proc through package os. Reads the runtime makes
-// directly (auxv, cgroup, mountinfo) never enter package os and keep running on the host.
+// node's declared NumCPU and MemBytes, and /proc/diskstats from the disks mounted on the calling
+// node. Every other path under /proc is ENOENT and counted in the record, so a service cannot
+// read the host's /proc through package os. Reads the runtime makes directly (auxv, cgroup,
+// mountinfo) never enter package os and keep running on the host.
 //
 // The set is deliberately small: status, stat and cmdline are files; exe is a symlink to the
 // node's stable executable path, /usr/local/bin/<node>; fd is a directory whose entries are the
@@ -34,7 +35,7 @@ type procView uint8
 const (
 	procNone   procView = iota // not under /proc; the host path is unchanged
 	procSelf                   // /proc/self or /proc/<own simulated pid>
-	procGlobal                 // /proc/cpuinfo or /proc/meminfo
+	procGlobal                 // /proc/cpuinfo, /proc/meminfo or /proc/diskstats
 	procDenied                 // under /proc, but not synthesized
 )
 
@@ -52,9 +53,9 @@ type procFD struct {
 }
 
 // procPath resolves abs to the synthetic view: a self-view suffix ("status",
-// "fd", "fd/3"), a global file ("cpuinfo"), a denied path with its normalized
-// record key, or none. own is expressed by the view, so a foreign numeric pid
-// is procDenied just like /proc/net.
+// "fd", "fd/3"), a global file ("cpuinfo", "meminfo", "diskstats"), a denied
+// path with its normalized record key, or none. own is expressed by the view,
+// so a foreign numeric pid is procDenied just like /proc/net.
 func (ip *Interposer) procPath(node uint32, abs string) (suffix string, view procView, key string) {
 	switch {
 	case abs == "/proc":
@@ -82,7 +83,7 @@ func (ip *Interposer) procPath(node uint32, abs string) (suffix string, view pro
 		}
 		return "", procDenied, "pid"
 	}
-	if !hasTail && (seg == "cpuinfo" || seg == "meminfo") {
+	if !hasTail && (seg == "cpuinfo" || seg == "meminfo" || seg == "diskstats") {
 		return seg, procGlobal, ""
 	}
 	return rest, procDenied, rest
@@ -153,7 +154,8 @@ func (ip *Interposer) procOp(node uint32, op uint32, suffix string, flag int, pe
 	return r, 0, 0, 0, 0, true, syscall.ENOENT
 }
 
-// procGlobalOp answers an open, stat or lstat on /proc/cpuinfo or /proc/meminfo.
+// procGlobalOp answers an open, stat or lstat on /proc/cpuinfo, /proc/meminfo
+// or /proc/diskstats.
 func (ip *Interposer) procGlobalOp(node uint32, op uint32, suffix string, flag int, perm uint32) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
 	content, info, ok := ip.procGlobalContent(node, suffix)
 	if !ok {
@@ -324,30 +326,93 @@ VmSwap:	   0 kB
 }
 
 // procGlobalContent builds /proc/cpuinfo and /proc/meminfo from the node's
-// declared identity. The CPU blocks are numbered 0..NumCPU-1; MemTotal is
-// MemBytes rounded down to whole kB, and the other memory lines are fixed
-// fractions of it, so the content is stable for a node and differs between
-// nodes that declare different values.
+// declared identity, and /proc/diskstats from its mounted disks. The CPU blocks
+// are numbered 0..NumCPU-1; MemTotal is MemBytes rounded down to whole kB, and
+// the other memory lines are fixed fractions of it, so the content is stable
+// for a node and differs between nodes that declare different values.
 func (ip *Interposer) procGlobalContent(node uint32, suffix string) ([]byte, *procFD, bool) {
-	ncpu, ok := seam.NodeNumCPU()
-	if !ok {
-		return nil, nil, false
-	}
-	mem, ok := seam.NodeMemoryBytes()
-	if !ok {
-		return nil, nil, false
-	}
 	var content []byte
 	switch suffix {
 	case "cpuinfo":
+		ncpu, ok := seam.NodeNumCPU()
+		if !ok {
+			return nil, nil, false
+		}
 		content = cpuinfoContent(ncpu)
 	case "meminfo":
+		mem, ok := seam.NodeMemoryBytes()
+		if !ok {
+			return nil, nil, false
+		}
 		content = meminfoContent(mem)
+	case "diskstats":
+		content = ip.diskstatsContent(node)
 	default:
 		return nil, nil, false
 	}
 	info := &procFD{size: int64(len(content)), mode: 0444, mtime: now(), ino: procIno(suffix)}
 	return content, info, true
+}
+
+// procDiskDev is the device number a routed os.Stat reports for a path on a
+// mounted disk: the overlay synthesizes syscall.Stat_t without a Dev field, so
+// st_dev is zero. /proc/diskstats encodes the same major:minor so a reader that
+// maps its store directory by st_dev finds the disk's line.
+const procDiskDev uint64 = 0
+
+// procDevMajorMinor splits a Linux device number into its major and minor
+// components, matching glibc's dev_t encoding (linux/kdev_t.h).
+func procDevMajorMinor(dev uint64) (major, minor uint32) {
+	major = uint32((dev & 0x00000000000fff00) >> 8)
+	major |= uint32((dev & 0xfffff00000000000) >> 32)
+	minor = uint32(dev & 0x00000000000000ff)
+	minor |= uint32((dev & 0x00000ffffff00000) >> 12)
+	return major, minor
+}
+
+// diskstatsContent is /proc/diskstats for the calling node: one kernel-format
+// line per disk mounted on it, or an empty file when it has no mount. The
+// device major:minor matches the synthetic stat's st_dev, and the counters come
+// from the mount's own write and flush counts; the rest are zero.
+func (ip *Interposer) diskstatsContent(node uint32) []byte {
+	if ip.d == nil {
+		return nil
+	}
+	name := ip.nodeName(node)
+	m, err := ip.d.Lookup(name)
+	if err != nil {
+		return nil
+	}
+	major, minor := procDevMajorMinor(procDiskDev)
+	st := m.diskStats()
+	return []byte(fmt.Sprintf("%d %d %s %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d %d\n",
+		major, minor, diskstatsName(name),
+		0, 0, 0, 0, // reads completed, merged, sectors, ms reading
+		st.writes, 0, st.sectorsWritten, 0, // writes completed, merged, sectors, ms writing
+		0, 0, 0, // I/Os in progress, ms doing I/O, weighted ms
+		0, 0, 0, 0, // discards completed, merged, sectors, ms discarding
+		st.flushes, 0)) // flushes completed, ms flushing
+}
+
+// diskstatsName makes a node name safe as the kernel's device-name field: it
+// never contains whitespace, and an empty or dot name falls back to "godes".
+func diskstatsName(name string) string {
+	if name == "" || name == "." || name == ".." {
+		return "godes"
+	}
+	var b strings.Builder
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '.' || c == '_' || c == '-' {
+			b.WriteByte(c)
+		} else {
+			b.WriteByte('_')
+		}
+	}
+	if b.Len() == 0 {
+		return "godes"
+	}
+	return b.String()
 }
 
 func cpuinfoContent(n int) []byte {

@@ -48,9 +48,10 @@ simulated; a dial elsewhere reaches the kernel and is counted in `network.bypass
 
 `vfs/` gives each node a mount backed by `memfd` objects, a directory tree and a durability
 boundary. A file `fsync` commits; a crash rolls the mount back to its durable image; a lost fsync,
-torn write or `ENOSPC` changes what reaches it. Names live in a per-run scratch tree; stat and
-`/proc/self` are virtualised. Reads, including bbolt's mmap reads, go to the kernel object and are
-neither charged nor faulted.
+torn write or `ENOSPC` changes what reaches it. Names live in a per-run scratch tree; stat and the
+synthetic `/proc` view (`/proc/self`, `/proc/cpuinfo`, `/proc/meminfo`, `/proc/diskstats`) are
+virtualised. Reads, including bbolt's mmap reads, go to the kernel object and are neither charged
+nor faulted.
 
 ## 4. The seam and the overlay
 
