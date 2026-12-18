@@ -25,8 +25,8 @@ type VFSRecord struct {
 	// ProcDenied counts, by normalized path below /proc, the reads the synthetic
 	// view refused with ENOENT. It is present when a run tried to read a path the
 	// view does not synthesize (for example /proc/self/maps, /proc/net/tcp or
-	// another simulated pid's /proc entry). /proc/self, /proc/cpuinfo and
-	// /proc/meminfo are synthesized.
+	// another simulated pid's /proc entry). /proc/self, /proc/cpuinfo,
+	// /proc/meminfo and /proc/diskstats are synthesized.
 	ProcDenied map[string]uint64 `json:"proc_denied,omitempty"`
 	// Reads states what the disk does not see.
 	Reads string `json:"reads"`

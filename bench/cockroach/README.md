@@ -1,0 +1,77 @@
+# CockroachDB bench
+
+A real single-node CockroachDB v26.2.15 server in one GoDES bubble. Its Pebble store sits on the
+node's simulated disk, and a `database/sql` client speaks pgwire to it over the simulated network.
+The drive creates a table, sends one `INSERT` per row and reads the table back.
+
+```sh
+go tool godes bench cockroach -seed 1
+go tool godes bench cockroach -seed 1 -pin store=mem -pin rows=200
+```
+
+| Pin | Default | Meaning |
+|---|---|---|
+| `rows` | 50 | Single-row INSERTs, one implicit transaction each. |
+| `store` | `disk` | `disk` is the node's simulated disk; `mem` is Pebble's in-memory filesystem. |
+
+| Check | Fails when |
+|---|---|
+| `acked_rows_read_back` | An acknowledged row is missing from the read-back or has another value. |
+| `no_phantom_rows` | The read-back holds a key the drive never wrote. |
+
+## The source tree
+
+CockroachDB does not check in its generated Go code (protobufs, stringers, the SQL parser), and
+the module proxy stops at v20.2, so `go get` cannot build a current release. The module replaces
+`github.com/cockroachdb/cockroach` with `./third_party/cockroach`, a release checkout after
+CockroachDB's own code generation. It is ignored by git; a symlink is fine.
+
+```sh
+git clone --depth 1 --branch v26.2.15 https://github.com/cockroachdb/cockroach <dir>
+cd <dir>
+printf 'build --config=dev\nbuild --config=nolintonbuild\ntest --test_tmpdir=/tmp/cockroach\n' > .bazelrc.user
+bazel run //pkg/gen:code    # bazelisk; about 20 minutes on 5 cores
+bazel run //pkg/cmd/generate-cgo:generate-cgo "--run_under=cd $PWD && "
+bazel shutdown              # the idle server holds about 2 GB
+git apply <GoDES>/bench/cockroach/patch/*.patch
+ln -s <dir> <GoDES>/bench/cockroach/third_party/cockroach
+```
+
+`//pkg/gen:code` writes the generated Go code. `generate-cgo` fetches CockroachDB's prebuilt PROJ,
+jemalloc and krb5 archives into `<dir>/bin/c-deps` and writes the `zcgo_flags.go` files that point
+cgo at them; the link needs PROJ (`pkg/geo/geoproj`). The first build of the bench through the
+overlay takes about 20 minutes and peaks near 3 GB.
+
+## Local patches
+
+`patch/` holds the changes the bench makes to CockroachDB, applied to the generated tree:
+
+- `cockroach-no-log-flush-daemon.patch`: `pkg/util/log` starts `flushDaemon` from a package
+  `init`, before any bubble exists, and it wakes on a host-time ticker every second. Its wakeups
+  land at a wall-clock dependent point in the simulated schedule, so two processes on one seed
+  traced differently by exactly that goroutine's events. The bench's server logs to stderr and has
+  no file sink, so the daemon had nothing to flush.
+
+## Build tags
+
+The registered bench adds two tags to the usual ones:
+
+- `stdmalloc` makes `pkg/server/status` use Go's allocator stats instead of the cgo jemalloc
+  binding, which only CockroachDB's Bazel build provides.
+- `untested_go_version` lets `github.com/cockroachdb/swiss` build on Go 1.27. Its runtime-hasher
+  file is gated to Go below 1.27; Go 1.27.4's `abi.MapType` still has the prefix it reads
+  (`Key`, `Elem`, `Group`, `Hasher`), and `runtime.fastrand64` is still a supported linkname.
+
+## What it does not claim yet
+
+There is no fault cell, no multi-node cluster and no time series yet. CockroachDB keeps
+process-global state (cluster settings, metrics, log sinks, the test server factory), so the bench
+runs one bubble per process and does not set `Determinism`; `go tool godes bench determinism
+cockroach -n 3 -seeds 1,2` compares separate processes instead, and passes for both stores. The
+module is not in the Makefile's `MODULES` list, because a clean clone has no generated tree.
+
+With `store=disk` the node still makes a few host calls, counted in the record's `vfs_bypass`:
+`filepath.EvalSymlinks` on the store path lstats the mount root and its parent, the mount root
+itself is opened and stat-ed on the host, and CockroachDB's disk code reads `/etc/mtab` and stats
+`/sys/block/n1/dm/name`. They did not move the trace on this machine, but `/etc/mtab` is host
+content, so a run on another host is not yet claimed to be identical.

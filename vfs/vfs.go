@@ -44,10 +44,10 @@
 // [Install] routes a bubble's os calls on paths under a node's scratch directory to that node's
 // mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, and fsync, fdatasync,
 // write, pwrite and ftruncate on the descriptors it opened. The same interposer answers
-// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo` and `/proc/meminfo`
-// from a small synthetic view built from the node's identity and its open VFS descriptors; every
-// other path under /proc is ENOENT and is counted. Without an interposer the caller reports each
-// fsync of a raw handle with [Mount.Sync].
+// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo`, `/proc/meminfo`
+// and `/proc/diskstats` from a small synthetic view built from the node's identity, its open VFS
+// descriptors and its mounted disk; every other path under /proc is ENOENT and is counted.
+// Without an interposer the caller reports each fsync of a raw handle with [Mount.Sync].
 //
 // # Faults
 //
@@ -336,6 +336,12 @@ type Mount struct {
 	// including one a lost-sync fault or a frozen crash discards. It runs
 	// under mu and must not call back into the mount.
 	syncHook func(dir bool)
+	// Block-device counters for the synthetic /proc/diskstats: completed writes,
+	// bytes written and completed flushes (file and directory syncs). They are
+	// atomic so the proc view can read them without taking mu.
+	statWrites  atomic.Uint64
+	statBytes   atomic.Uint64
+	statFlushes atomic.Uint64
 }
 
 // Snapshot is the durable image of one mount at the instant it was frozen: names, file bytes,
@@ -389,6 +395,36 @@ func (m *Mount) SetFaults(f Faults) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.faults = f
+}
+
+// noteWrite records one completed write of n bytes for /proc/diskstats.
+func (m *Mount) noteWrite(n int) {
+	if n <= 0 {
+		return
+	}
+	m.statWrites.Add(1)
+	m.statBytes.Add(uint64(n))
+}
+
+// noteFlush records one completed file or directory sync for /proc/diskstats.
+func (m *Mount) noteFlush() { m.statFlushes.Add(1) }
+
+// mountDiskStats is the mount's synthetic block-device counter set.
+type mountDiskStats struct {
+	writes         uint64
+	sectorsWritten uint64
+	flushes        uint64
+}
+
+// diskStats returns the mount's counters for /proc/diskstats. The kernel counts
+// 512-byte sectors, so a partial sector rounds up.
+func (m *Mount) diskStats() mountDiskStats {
+	bytes := m.statBytes.Load()
+	return mountDiskStats{
+		writes:         m.statWrites.Load(),
+		sectorsWritten: (bytes + 511) / 512,
+		flushes:        m.statFlushes.Load(),
+	}
 }
 
 // now is the clock a modification time reads: inside a synctest bubble, the bubble's.
@@ -654,15 +690,21 @@ func (m *Mount) Sync(name string) error {
 
 func (m *Mount) syncInode(n *inode, p string) error {
 	if m.frozen.Load() {
+		m.noteFlush()
 		return nil // the crash instant is already frozen: success, no commit
 	}
 	if m.faults.FailSync != nil && m.faults.FailSync(p) {
 		return &fs.PathError{Op: "sync", Path: p, Err: syscall.EIO}
 	}
 	if m.faults.LoseSync != nil && m.faults.LoseSync(p) {
+		m.noteFlush()
 		return nil
 	}
-	return n.sync(p, m.faults.Tear)
+	if err := n.sync(p, m.faults.Tear); err != nil {
+		return err
+	}
+	m.noteFlush()
+	return nil
 }
 
 // SyncDir commits the names directly inside dir ("." or "" is the root): each create, mkdir,
@@ -681,9 +723,11 @@ func (m *Mount) SyncDir(dir string) error {
 
 func (m *Mount) syncDir(d string) error {
 	if m.frozen.Load() {
+		m.noteFlush()
 		return nil // the crash instant is already frozen: success, no commit
 	}
 	if m.faults.LoseDirSync != nil && m.faults.LoseDirSync(d) {
+		m.noteFlush()
 		return nil
 	}
 	e, err := m.lookup(d, false)
@@ -695,6 +739,7 @@ func (m *Mount) syncDir(d string) error {
 	}
 	dn := m.dirs[e.id]
 	dn.dur = maps.Clone(dn.live)
+	m.noteFlush()
 	return nil
 }
 

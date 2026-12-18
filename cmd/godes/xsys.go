@@ -17,8 +17,8 @@ import (
 
 // The x/sys replacement module. Go refuses -overlay replacements beneath
 // GOMODCACHE, so the benches build a tracked copy instead. The copy is
-// pruned to the one platform GoDES supports (linux/amd64) and the two
-// packages the benches import (unix and cpu); every other file is proved
+// pruned to the one platform GoDES supports (linux/amd64) and the
+// packages the benches import (xsysPackages); every other file is proved
 // identical to the official module by TestXSysCopyPristine, and `godes xsys
 // copy` rebuilds it from a version after its go.sum entry is in the benches.
 const (
@@ -29,8 +29,9 @@ const (
 )
 
 // xsysPackages are the module's packages the benches import. go list -deps in
-// bench/etcd and bench/temporal names exactly these two.
-var xsysPackages = []string{"unix", "cpu"}
+// bench/etcd and bench/temporal names unix and cpu; bench/cockroach adds
+// execabs, which sentry-go imports.
+var xsysPackages = []string{"unix", "cpu", "execabs"}
 
 // xsysRootFiles are the module-root files the copy keeps besides the packages.
 // LICENSE and PATENTS are not optional: the copy redistributes the module.
@@ -140,7 +141,7 @@ const xsysUsage = `usage:
 
 Rebuilds the tracked golang.org/x/sys replacement module (default
 third_party/x-sys) from the module cache or proxy. The copy keeps only the
-linux/amd64 build of the unix and cpu packages plus go.mod, LICENSE, PATENTS
+linux/amd64 build of the unix, cpu and execabs packages plus go.mod, LICENSE, PATENTS
 and README, and records the official module sum in PROVENANCE.json. -check
 compares an existing copy with a fresh prune and writes nothing.
 `

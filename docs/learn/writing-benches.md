@@ -17,8 +17,8 @@ instead. A bench adds the world the seed draws, series, phases and a story panel
 
 A bench lives next to the service it drives, usually in its own module or package. `go tool godes
 bench <dir>` runs a package with a `TestBench` in this checkout or any other module. The registered
-names (`etcd`, `kvstore`, `temporal`, `temporal-faults`) are just the benches built into this
-repository; see `go tool godes bench list`.
+names (`cockroach`, `etcd`, `kvstore`, `temporal`, `temporal-faults`) are just the benches built
+into this repository; see `go tool godes bench list`.
 
 ```sh
 go tool godes bench ./path/to/bench -seed 1

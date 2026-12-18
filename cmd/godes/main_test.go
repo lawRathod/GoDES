@@ -138,6 +138,11 @@ func TestFindBench(t *testing.T) {
 	if b, ok := findBench("etcd"); !ok || b.Dir != "bench/etcd" {
 		t.Fatalf("findBench(etcd) = %+v, %v", b, ok)
 	}
+	if b, ok := findBench("cockroach"); !ok || b.Dir != "bench/cockroach" ||
+		b.QuietTags != "dstseam,stdmalloc,untested_go_version" ||
+		b.FaultTags != "dstseam,dstfault,stdmalloc,untested_go_version" {
+		t.Fatalf("findBench(cockroach) = %+v, %v", b, ok)
+	}
 	if _, ok := findBench("no-such-bench"); ok {
 		t.Fatal("findBench accepted an unknown bench")
 	}
@@ -175,6 +180,7 @@ func TestResolveBenchTarget(t *testing.T) {
 	}{
 		{name: "registered name", arg: "etcd", wantName: "etcd"},
 		{name: "registered name wins", arg: "etcd", cwd: parent, wantName: "etcd"},
+		{name: "cockroach registered name", arg: "cockroach", wantName: "cockroach"},
 		{name: "absolute directory", arg: dir, wantPath: true, wantName: "mybench", wantDir: dir},
 		{name: "relative directory", arg: "mybench", cwd: parent, wantPath: true, wantName: "mybench", wantDir: dir},
 		{name: "parent relative directory", arg: "../mybench", cwd: nested, wantPath: true, wantName: "mybench", wantDir: dir},

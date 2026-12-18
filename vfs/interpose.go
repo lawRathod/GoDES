@@ -73,10 +73,10 @@ func (e *NodeError) Unwrap() error { return ErrOtherNode }
 // directory ([Mount.Dir]) to that node's mount. The calling goroutine's node, which the runtime
 // stamps on every goroutine a node started, must own the mount: a path under another node's
 // mount fails with a [NodeError]. `/proc/self/*`, `/proc/<the node's simulated pid>/*`,
-// `/proc/cpuinfo` and `/proc/meminfo` answer from the synthetic view (see proc.go), even when the
-// node mounted nothing; every other path under /proc is denied and counted, so the host's view
-// cannot leak through package os. A path under no mount reaches the host unchanged and is counted
-// as a bypass.
+// `/proc/cpuinfo`, `/proc/meminfo` and `/proc/diskstats` answer from the synthetic view (see
+// proc.go), even when the node mounted nothing; every other path under /proc is denied and
+// counted, so the host's view cannot leak through package os. A path under no mount reaches the
+// host unchanged and is counted as a bypass.
 //
 // Routed: os.OpenFile (and Open, Create, ReadFile, WriteFile, CreateTemp), os.Stat and Lstat,
 // (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename and
@@ -432,11 +432,13 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 			return r, 0, 0, 0, 0, true, syscall.EIO
 		case op == opSync:
 			if m.frozen.Load() {
+				m.noteFlush()
 				return r, 0, 0, 0, 0, true, nil
 			}
 			if m.faults.LoseDirSync == nil || !m.faults.LoseDirSync(h.path) {
 				d.dur = maps.Clone(d.live)
 			}
+			m.noteFlush()
 			return r, 0, 0, 0, 0, true, nil
 		case op == opFstat && !stale && d != nil:
 			return r, 0, uint32(fs.ModeDir | d.perm), d.mtime, d.id, true, nil
@@ -474,6 +476,7 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 			}
 		}
 		if keep == len(p) {
+			m.noteWrite(len(p))
 			return r, 0, 0, 0, 0, false, nil // the stock write runs, now journaled
 		}
 		if err := fdWriteAt(fd, p[:keep], off); err != nil {
@@ -484,6 +487,7 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 				return r, 0, 0, 0, 0, true, err
 			}
 		}
+		m.noteWrite(keep)
 		return len(p), 0, 0, 0, 0, true, nil
 	case opTruncate:
 		if stale {

@@ -133,6 +133,12 @@ var benches = []benchSpec{
 	// ordinary quiet tags. The ordinary temporal entry keeps the exact tags its
 	// record golden was made with.
 	{Name: "temporal-faults", Dir: "bench/temporal", QuietTags: "integration,dstseam,dstfault", FaultTags: "integration,dstseam,dstfault", Toolchain: "host", Env: temporalBenchEnv},
+	// stdmalloc makes CockroachDB's pkg/server/status use the Go allocator
+	// instead of its cgo jemalloc binding (built only by CockroachDB's Bazel
+	// build). untested_go_version allows github.com/cockroachdb/swiss, whose
+	// runtime map-hasher file is gated to Go below 1.27 while Go 1.27.4's
+	// abi.MapType still has the prefix it reads.
+	{Name: "cockroach", Dir: "bench/cockroach", QuietTags: "dstseam,stdmalloc,untested_go_version", FaultTags: "dstseam,dstfault,stdmalloc,untested_go_version", Toolchain: "host"},
 }
 
 func main() {

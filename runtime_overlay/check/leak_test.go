@@ -95,6 +95,7 @@ var scoreboardSources = []scoreboardSource{
 	{name: "proc_exe"},
 	{name: "proc_cpuinfo"},
 	{name: "proc_meminfo"},
+	{name: "proc_diskstats"},
 	{name: "x_sys_unix_direct"},
 	{name: "map_hash_seed"},
 	{name: "pointer_map_order"},
@@ -108,13 +109,13 @@ var scoreboardSources = []scoreboardSource{
 // node. They are compared across the three child processes for one node.
 var scoreboardPerNodeKeys = []string{
 	"hostname", "pid", "uid", "gid", "ncpu", "zone", "offset", "uname", "env", "clock", "random", "mtime",
-	"procpid", "xpid", "xuid", "xtime", "xrandom", "exe", "cpuinfo", "meminfo",
+	"procpid", "xpid", "xuid", "xtime", "xrandom", "exe", "cpuinfo", "meminfo", "diskstats",
 }
 
 // scoreboardNodeKeys must differ between the two nodes: the plan declares
 // hostname, pid, uname's nodename, the environment and getrandom per node. Each node writes its
 // file an hour later than the one before, so its mount's mtime differs too.
-var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime", "procpid", "xpid", "xrandom", "exe", "cpuinfo", "meminfo"}
+var scoreboardNodeKeys = []string{"hostname", "pid", "uname", "env", "random", "mtime", "procpid", "xpid", "xrandom", "exe", "cpuinfo", "meminfo", "diskstats"}
 
 // scoreboardProcess is one child process's report.
 type scoreboardProcess struct {
@@ -308,6 +309,7 @@ func TestChildLeakScoreboard(t *testing.T) {
 	exes := make([]string, 0, len(scoreboardNodes))
 	cpuinfos := make([]string, 0, len(scoreboardNodes))
 	meminfos := make([]string, 0, len(scoreboardNodes))
+	diskstatss := make([]string, 0, len(scoreboardNodes))
 	memTotals := make([]int64, 0, len(scoreboardNodes))
 	diskBase := t.TempDir() + "/disk"
 
@@ -449,6 +451,11 @@ func TestChildLeakScoreboard(t *testing.T) {
 				t.Fatalf("stat on %s's mount: %v", n.name, err)
 			}
 			mtimes = append(mtimes, fi.ModTime())
+			diskstats, err := os.ReadFile("/proc/diskstats")
+			if err != nil {
+				t.Fatalf("node %s /proc/diskstats: %v", n.name, err)
+			}
+			diskstatss = append(diskstatss, digest(string(diskstats)))
 		}
 
 		// file_mtime leaks when a node's file reports anything but the bubble time of its write
@@ -487,11 +494,11 @@ func TestChildLeakScoreboard(t *testing.T) {
 		}
 
 		for i, n := range scoreboardNodes {
-			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d procpid=%d xpid=%d xuid=%d xtime=%d xrandom=%x exe=%s cpuinfo=%s meminfo=%s\n",
+			fmt.Fprintf(&out, "NODE index=%d hostname=%s pid=%d uid=%d gid=%d ncpu=%d zone=%s offset=%d uname=%s env=%s clock=%s random=%x mtime=%d procpid=%d xpid=%d xuid=%d xtime=%d xrandom=%x exe=%s cpuinfo=%s meminfo=%s diskstats=%s\n",
 				n.index, hostnames[i], pids[i], uids[i], gids[i], ncpus[i], zones[i], offsets[i],
 				unameNodenames[i], envs[i], clockDeltas[i], getrandomValues[i], mtimes[i].UnixNano(),
 				procPids[i], xsys[i].pid, xsys[i].uid, xsys[i].timeDelta, xsys[i].random,
-				exes[i], cpuinfos[i], meminfos[i])
+				exes[i], cpuinfos[i], meminfos[i], diskstatss[i])
 		}
 
 		results := map[string]string{
@@ -509,6 +516,7 @@ func TestChildLeakScoreboard(t *testing.T) {
 			"proc_exe":          verdict(exes[0] == host.exe || exes[1] == host.exe || exes[0] == exes[1]),
 			"proc_cpuinfo":      verdict(cpuinfos[0] == cpuinfos[1]),
 			"proc_meminfo":      verdict(meminfos[0] == meminfos[1] || memTotals[0] == host.memTotal || memTotals[1] == host.memTotal),
+			"proc_diskstats":    verdict(diskstatss[0] == diskstatss[1]),
 			"x_sys_unix_direct": verdict(xsysLeaks),
 		}
 		for _, src := range scoreboardSources {
