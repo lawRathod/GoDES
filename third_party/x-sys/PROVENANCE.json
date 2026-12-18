@@ -6,7 +6,8 @@
   "target": "linux/amd64",
   "packages": [
     "unix",
-    "cpu"
+    "cpu",
+    "execabs"
   ],
   "files": {
     "LICENSE": "911f8f5782931320f5b8d1160a76365b83aea6447ee6c04fa6d5591467db9dad",
@@ -24,6 +25,8 @@
     "cpu/parse.go": "97b269ea4f0b6d4071a9eed8a74f05055965c307bbab9090d9002bb01f7365a9",
     "cpu/runtime_auxv.go": "d898ace395866bed261d403c8cd0ea6eab6d6d77f52042204957e389c38938cf",
     "cpu/runtime_auxv_go121.go": "6eee9d1a593dce53d22545dc5d5f6ed9127a43e6568ef5f5521920946510d445",
+    "execabs/execabs.go": "3ac435dc655f3066809055981e786dcac5f5521437680393f8c10d5115c2d319",
+    "execabs/execabs_go119.go": "e53534c53ea9e0cf6c8c394d840a7eab059c81170fc28c7f8fb0b6160ecd7396",
     "go.mod": "57f4393ea18d5446a12363b35c23a616d843fa1669c7121a70a2bc3a9677d665",
     "unix/affinity_linux.go": "b6c998fdf681f97006b0dae3ba0bf5d6d05a9f86fcc94f1518e37eab9dbc990a",
     "unix/aliases.go": "53e7eeba0503ad62ec18cdf2ca51a1785249a8646354439c854148dc57c06fb5",
