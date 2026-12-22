@@ -1233,7 +1233,10 @@ func launchEnv(declared []string) []string {
 			out = append(out, kv)
 		}
 	}
-	return out
+	// The Antithesis SDK reads its output path during package init. The runner captures writes
+	// on that descriptor, so every child gets the same constant path; a shell's value is never
+	// inherited. The value is constant, so it does not move the launch digest between runs.
+	return append(out, runner.AntithesisOutputEnv+"="+runner.AntithesisOutput)
 }
 
 // benchRoot finds the GoDES checkout that supplies the overlay and the registered benches.

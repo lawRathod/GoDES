@@ -171,7 +171,7 @@ func buildTimeline(r Record, netObs *netObserver, disk *armDisk, ledger rtseam.C
 		}
 	}
 
-	for _, e := range timelineEvents(r.Phases) {
+	for _, e := range append(timelineEvents(r.Phases), sdkTimelineEvents(r.Antithesis)...) {
 		if err := writeTimelineLine(&buf, e); err != nil {
 			return nil, err
 		}
