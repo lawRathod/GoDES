@@ -112,6 +112,7 @@ var Cases = []Case{
 	fileRemoveOpen,
 	fileOExcl,
 	fileOAppend,
+	procDiskstats,
 	clockTimerFires,
 	clockTimerStop,
 	clockTimerStopAfterFire,

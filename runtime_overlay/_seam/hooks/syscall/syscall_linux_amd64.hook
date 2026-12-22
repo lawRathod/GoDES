@@ -13,3 +13,9 @@
 	if tt, ok := dstVirtualTime(t); ok {
 		return tt, nil
 	}
+
+@@ after[goos=linux,goarch=amd64]	func Lchown(path string, uid int, gid int) (err error) {
+	// The mount keeps no owners: a path under it is refused and counted.
+	if ok, err := dstVFSPathOp(dstVFSOpChown, path, "", 1, 0, 0); ok {
+		return err
+	}

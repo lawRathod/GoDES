@@ -281,6 +281,9 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		cal := cpuCalStart()
 		enterBubble(o.host, o.env)
 		defer leaveBubble()
+		if rtseam.SeamPresent() {
+			defer swapArgv0(bubbleArgv0)()
+		}
 		synctest.Test(t, body)
 		cpuCalReport(o.BenchArm, cal)
 	}()

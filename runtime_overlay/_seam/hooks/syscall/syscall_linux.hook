@@ -14,3 +14,32 @@
 		return dstR1, dstR2, Errno(dstErrno)
 	}
 
+@@ after[goos=linux,goarch=amd64]	func Access(path string, mode uint32) (err error) {
+	// A path under a simulated disk answers from the mount's own permission bits.
+	if ok, err := dstVFSPathOp(dstVFSOpAccess, path, "", 0, mode, 0); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Chmod(path string, mode uint32) (err error) {
+	// os.Chmod reaches here: a file under a simulated disk keeps its mode in the mount.
+	if ok, err := dstVFSPathOp(dstVFSOpChmod, path, "", 0, mode, 0); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Chown(path string, uid int, gid int) (err error) {
+	// The mount keeps no owners: a path under it is refused and counted.
+	if ok, err := dstVFSPathOp(dstVFSOpChown, path, "", 0, 0, 0); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Link(oldpath string, newpath string) (err error) {
+	// The mount keeps no links: a path under it is refused and counted.
+	if ok, err := dstVFSPathOp(dstVFSOpLink, oldpath, newpath, 0, 0, 0); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Symlink(oldpath string, newpath string) (err error) {
+	// The same refusal for a new name under the mount; oldpath is the link's text.
+	if ok, err := dstVFSPathOp(dstVFSOpLink, oldpath, newpath, 1, 0, 0); ok {
+		return err
+	}

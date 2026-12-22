@@ -41,13 +41,15 @@
 //
 // # Interposition
 //
-// [Install] routes a bubble's os calls on paths under a node's scratch directory to that node's
-// mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, and fsync, fdatasync,
-// write, pwrite and ftruncate on the descriptors it opened. The same interposer answers
-// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo` and `/proc/meminfo`
-// from a small synthetic view built from the node's identity and its open VFS descriptors; every
-// other path under /proc is ENOENT and is counted. Without an interposer the caller reports each
-// fsync of a raw handle with [Mount.Sync].
+// [Install] routes a bubble's calls on paths under a node's mount root ([Mount.Dir]) to that
+// node's mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, chmod, truncate,
+// access, readlink and statfs, and fsync, fdatasync, write, pwrite, ftruncate and fstatfs on the
+// descriptors it opened; chown, lchown, link, symlink and chdir there are refused with EPERM and
+// counted. The same interposer answers
+// `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo`, `/proc/meminfo`
+// and `/proc/diskstats` from a small synthetic view built from the node's identity, its open VFS
+// descriptors and its mounted disk; every other path under /proc is ENOENT and is counted.
+// Without an interposer the caller reports each fsync of a raw handle with [Mount.Sync].
 //
 // # Faults
 //
@@ -116,6 +118,8 @@ type Disk struct {
 	mu     sync.Mutex
 	mounts map[string]*Mount
 	base   string // NewAt's directory; "" puts each mount in its own os.MkdirTemp directory
+	// prefix is NewAtLogical's logical name prefix; "" names each mount by its host directory.
+	prefix string
 }
 
 // New returns an empty disk whose mounts live in fresh os.MkdirTemp directories.
@@ -126,6 +130,16 @@ func New() *Disk { return &Disk{mounts: map[string]*Mount{}} }
 // syscalls and named by the node alone, so creating a mount inside a bubble draws nothing from
 // the seeded stream (os.MkdirTemp would).
 func NewAt(base string) *Disk { return &Disk{mounts: map[string]*Mount{}, base: base} }
+
+// NewAtLogical is NewAt with a logical name for each mount: node's mount is seen at prefix+node
+// (for example "/tmp/godes-disk-" gives "/tmp/godes-disk-n1"), while its mirror stays at
+// base/<node> on the host. [Mount.Dir] and the [Interposer] use the logical name, so a system that
+// records its data directory writes the same bytes in every process; base, which must be unique
+// on the host, never reaches it. The logical name is never created on the host: a raw syscall on
+// it that the interposer does not answer gets ENOENT.
+func NewAtLogical(base, prefix string) *Disk {
+	return &Disk{mounts: map[string]*Mount{}, base: base, prefix: prefix}
+}
 
 // Mount returns node's mount, creating it and its scratch directory on first use.
 func (d *Disk) Mount(node string) (*Mount, error) {
@@ -144,9 +158,14 @@ func (d *Disk) Mount(node string) (*Mount, error) {
 		_ = hostRemoveAll(dir)
 		return m, nil
 	}
+	at := dir
+	if d.prefix != "" {
+		at = d.prefix + node
+	}
 	m := &Mount{
 		node:    node,
 		scratch: dir,
+		at:      at,
 		inodes:  map[uint64]*inode{},
 		dirs:    map[uint64]*dirNode{},
 	}
@@ -317,7 +336,10 @@ type Mount struct {
 	mu      sync.Mutex
 	node    string
 	scratch string
-	faults  Faults
+	// at is the mount's root as the bubble names it: the scratch directory, or the disk's
+	// logical name for it (NewAtLogical).
+	at     string
+	faults Faults
 	// crashed is the instant a crash was marked. It is atomic because a [Faults] hook may
 	// mark the mount while it already holds mu. down is the same fact after Rollback, when
 	// the durable image has been restored and the mount is still refusing operations.
@@ -336,6 +358,12 @@ type Mount struct {
 	// including one a lost-sync fault or a frozen crash discards. It runs
 	// under mu and must not call back into the mount.
 	syncHook func(dir bool)
+	// Block-device counters for the synthetic /proc/diskstats: completed writes,
+	// bytes written and completed flushes (file and directory syncs). They are
+	// atomic so the proc view can read them without taking mu.
+	statWrites  atomic.Uint64
+	statBytes   atomic.Uint64
+	statFlushes atomic.Uint64
 }
 
 // Snapshot is the durable image of one mount at the instant it was frozen: names, file bytes,
@@ -379,16 +407,64 @@ type dirent struct {
 // Node is the mount's node name.
 func (m *Mount) Node() string { return m.node }
 
-// Dir is the host scratch directory that mirrors the live names. It is a host detail: nothing
-// derived from it enters the digest. An installed [Interposer] routes the bubble's os calls on
-// paths under it to this mount.
-func (m *Mount) Dir() string { return m.scratch }
+// Dir is the mount's root as a system under test names it, and an installed [Interposer]
+// routes the bubble's os calls on paths under it to this mount. It is the host scratch directory
+// that mirrors the live names, unless the disk was made with [NewAtLogical]; nothing derived from
+// the scratch directory enters the digest.
+func (m *Mount) Dir() string { return m.at }
 
 // SetFaults installs the mount's fault hooks.
 func (m *Mount) SetFaults(f Faults) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.faults = f
+}
+
+// statfsBlock is the block size statfs reports; usage rounds to it.
+const statfsBlock = 4096
+
+// usage is the mount's live footprint for statfs, as ext4 allocates it: each file's bytes
+// rounded up to whole blocks, one block per directory, and its file and directory count.
+func (m *Mount) usage() (bytes int64, files uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, n := range m.inodes {
+		if sz, err := n.size(); err == nil {
+			bytes += (sz + statfsBlock - 1) / statfsBlock * statfsBlock
+		}
+	}
+	bytes += int64(len(m.dirs)) * statfsBlock
+	return bytes, uint64(len(m.inodes) + len(m.dirs))
+}
+
+// noteWrite records one completed write of n bytes for /proc/diskstats.
+func (m *Mount) noteWrite(n int) {
+	if n <= 0 {
+		return
+	}
+	m.statWrites.Add(1)
+	m.statBytes.Add(uint64(n))
+}
+
+// noteFlush records one completed file or directory sync for /proc/diskstats.
+func (m *Mount) noteFlush() { m.statFlushes.Add(1) }
+
+// mountDiskStats is the mount's synthetic block-device counter set.
+type mountDiskStats struct {
+	writes         uint64
+	sectorsWritten uint64
+	flushes        uint64
+}
+
+// diskStats returns the mount's counters for /proc/diskstats. The kernel counts
+// 512-byte sectors, so a partial sector rounds up.
+func (m *Mount) diskStats() mountDiskStats {
+	bytes := m.statBytes.Load()
+	return mountDiskStats{
+		writes:         m.statWrites.Load(),
+		sectorsWritten: (bytes + 511) / 512,
+		flushes:        m.statFlushes.Load(),
+	}
 }
 
 // now is the clock a modification time reads: inside a synctest bubble, the bubble's.
@@ -654,15 +730,21 @@ func (m *Mount) Sync(name string) error {
 
 func (m *Mount) syncInode(n *inode, p string) error {
 	if m.frozen.Load() {
+		m.noteFlush()
 		return nil // the crash instant is already frozen: success, no commit
 	}
 	if m.faults.FailSync != nil && m.faults.FailSync(p) {
 		return &fs.PathError{Op: "sync", Path: p, Err: syscall.EIO}
 	}
 	if m.faults.LoseSync != nil && m.faults.LoseSync(p) {
+		m.noteFlush()
 		return nil
 	}
-	return n.sync(p, m.faults.Tear)
+	if err := n.sync(p, m.faults.Tear); err != nil {
+		return err
+	}
+	m.noteFlush()
+	return nil
 }
 
 // SyncDir commits the names directly inside dir ("." or "" is the root): each create, mkdir,
@@ -681,9 +763,11 @@ func (m *Mount) SyncDir(dir string) error {
 
 func (m *Mount) syncDir(d string) error {
 	if m.frozen.Load() {
+		m.noteFlush()
 		return nil // the crash instant is already frozen: success, no commit
 	}
 	if m.faults.LoseDirSync != nil && m.faults.LoseDirSync(d) {
+		m.noteFlush()
 		return nil
 	}
 	e, err := m.lookup(d, false)
@@ -695,6 +779,7 @@ func (m *Mount) syncDir(d string) error {
 	}
 	dn := m.dirs[e.id]
 	dn.dur = maps.Clone(dn.live)
+	m.noteFlush()
 	return nil
 }
 
@@ -844,6 +929,50 @@ func (m *Mount) Chtimes(name string, mtime time.Time) error {
 		m.inodes[e.id].mtime = mtime.UnixNano()
 	}
 	return nil
+}
+
+// Chmod sets name's permission bits; the setuid, setgid and sticky bits are not kept. Like an
+// mtime, the bits are metadata a crash keeps as they were last set.
+func (m *Mount) Chmod(name string, mode fs.FileMode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	e, err := m.lookup(p, false)
+	if err != nil {
+		return &fs.PathError{Op: "chmod", Path: p, Err: err}
+	}
+	if e.dir {
+		m.dirs[e.id].perm = mode & fs.ModePerm
+	} else {
+		m.inodes[e.id].perm = mode & fs.ModePerm
+	}
+	return nil
+}
+
+// Truncate sets name's size, as os.Truncate does: a shrink is journaled like a descriptor's
+// Truncate, so a crash before the next sync restores the cut bytes.
+func (m *Mount) Truncate(name string, size int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	e, err := m.lookup(p, false)
+	switch {
+	case err != nil:
+		return &fs.PathError{Op: "truncate", Path: p, Err: err}
+	case e.dir:
+		return &fs.PathError{Op: "truncate", Path: p, Err: syscall.EISDIR}
+	case size < 0:
+		return &fs.PathError{Op: "truncate", Path: p, Err: syscall.EINVAL}
+	}
+	n := m.inodes[e.id]
+	n.mtime = now()
+	return n.truncate(size)
 }
 
 // FileInfo is the virtual view of one file or directory.

@@ -5,6 +5,7 @@ package overlaycheck
 import (
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -13,6 +14,8 @@ import (
 	"syscall"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 )
 
 // The synthetic /proc view's contracts. Each test runs in a bubble with a
@@ -318,6 +321,164 @@ func TestContractProcCPUInfoMemInfo(t *testing.T) {
 		}
 		if specs[0].cpu == specs[1].cpu || specs[0].total == specs[1].total {
 			t.Fatalf("the two nodes report the same /proc files; the view is not per node")
+		}
+	})
+}
+
+// diskstatsLine splits one /proc/diskstats body into its single line's fields.
+func diskstatsLine(t *testing.T, body []byte) []string {
+	t.Helper()
+	lines := strings.Split(strings.TrimSuffix(string(body), "\n"), "\n")
+	if len(lines) != 1 {
+		t.Fatalf("/proc/diskstats has %d lines, want 1:\n%s", len(lines), body)
+	}
+	fields := strings.Fields(lines[0])
+	if len(fields) != 20 {
+		t.Fatalf("/proc/diskstats line has %d fields, want 20:\n%s", len(fields), lines[0])
+	}
+	return fields
+}
+
+// TestContractProcDiskStats proves /proc/diskstats is synthesized from the
+// calling node's mount: open, stat and pread answer, a mount gets one line in
+// the kernel format whose major:minor matches the st_dev a stat of a path on
+// the mount reports, the counters follow the mount's writes and flushes, and a
+// node with no mount gets an empty file.
+func TestContractProcDiskStats(t *testing.T) {
+	declareContract(t, recipeProcOpen, recipeProcStat)
+	dstNodeSeamReset()
+	dstNodeDeclare(vfsNodeA, "vfs-a")
+	dstNodeDeclare(vfsNodeB, "vfs-b")
+	t.Cleanup(dstNodeSeamReset)
+
+	withVFS(t, func(t *testing.T, w *vfsWorld) {
+		// The unlabelled harness has no mount: /proc/diskstats is empty.
+		dstNodeSet(0)
+		empty, err := os.ReadFile("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("unmounted node /proc/diskstats: %v", err)
+		}
+		if len(empty) != 0 {
+			t.Fatalf("unmounted node /proc/diskstats = %q, want empty", empty)
+		}
+		efi, err := os.Stat("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("unmounted node stat /proc/diskstats: %v", err)
+		}
+		if !efi.Mode().IsRegular() || efi.Size() != 0 {
+			t.Fatalf("unmounted node /proc/diskstats stat = mode %v size %d, want an empty regular file", efi.Mode(), efi.Size())
+		}
+
+		// Node A writes and syncs one file on its mount.
+		dstNodeSet(vfsNodeA)
+		p := filepath.Join(w.a.Dir(), "data")
+		f, err := os.OpenFile(p, os.O_CREATE|os.O_RDWR, 0o600)
+		if err != nil {
+			t.Fatalf("create on mounted disk: %v", err)
+		}
+		if _, err := f.WriteString("hello"); err != nil {
+			t.Fatalf("write on mounted disk: %v", err)
+		}
+		if err := f.Sync(); err != nil {
+			t.Fatalf("sync on mounted disk: %v", err)
+		}
+		if err := f.Close(); err != nil {
+			t.Fatalf("close on mounted disk: %v", err)
+		}
+
+		fi, err := os.Stat(p)
+		if err != nil {
+			t.Fatalf("stat mounted file: %v", err)
+		}
+		st, ok := fi.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Fatalf("stat mounted file has %T, want *syscall.Stat_t", fi.Sys())
+		}
+		wantMajor, wantMinor := unix.Major(st.Dev), unix.Minor(st.Dev)
+
+		content, err := os.ReadFile("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("node A /proc/diskstats: %v", err)
+		}
+		fields := diskstatsLine(t, content)
+		if fields[0] != strconv.FormatUint(uint64(wantMajor), 10) || fields[1] != strconv.FormatUint(uint64(wantMinor), 10) {
+			t.Fatalf("node A /proc/diskstats device = %s:%s, want stat st_dev %d:%d:\n%s",
+				fields[0], fields[1], wantMajor, wantMinor, content)
+		}
+		if fields[2] == "" {
+			t.Fatalf("node A /proc/diskstats has no device name:\n%s", content)
+		}
+		for _, c := range []struct {
+			idx  int
+			name string
+			want string
+		}{
+			{7, "writes completed", "1"},
+			{9, "sectors written", "1"},
+			{18, "flushes completed", "1"},
+		} {
+			if fields[c.idx] != c.want {
+				t.Fatalf("node A /proc/diskstats %s = %s, want %s:\n%s", c.name, fields[c.idx], c.want, content)
+			}
+		}
+
+		pfi, err := os.Stat("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("node A stat /proc/diskstats: %v", err)
+		}
+		if !pfi.Mode().IsRegular() || pfi.Size() != int64(len(content)) {
+			t.Fatalf("node A stat /proc/diskstats = mode %v size %d, want a regular file of %d bytes",
+				pfi.Mode(), pfi.Size(), len(content))
+		}
+		if d := pfi.ModTime().Sub(time.Now()); d < -time.Minute || d > time.Minute {
+			t.Fatalf("node A stat /proc/diskstats mtime = %v, want the bubble clock", pfi.ModTime())
+		}
+
+		// A pread at offset 0 returns the same bytes and io.EOF past the end,
+		// as the disk monitor's growing-buffer read expects.
+		rf, err := os.Open("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("open /proc/diskstats for pread: %v", err)
+		}
+		defer rf.Close()
+		buf := make([]byte, len(content)+1)
+		n, rerr := rf.ReadAt(buf, 0)
+		if n != len(content) || !errors.Is(rerr, io.EOF) {
+			t.Fatalf("ReadAt(/proc/diskstats) = %d, %v; want %d, io.EOF", n, rerr, len(content))
+		}
+		if string(buf[:n]) != string(content) {
+			t.Fatalf("pread /proc/diskstats = %q, want %q", buf[:n], content)
+		}
+
+		// Node B has its own mount, device number and zeroed counters.
+		dstNodeSet(vfsNodeB)
+		bfi, err := os.Stat(w.b.Dir())
+		if err != nil {
+			t.Fatalf("stat node B mount: %v", err)
+		}
+		bst, ok := bfi.Sys().(*syscall.Stat_t)
+		if !ok {
+			t.Fatalf("stat node B mount has %T, want *syscall.Stat_t", bfi.Sys())
+		}
+		bMajor, bMinor := unix.Major(bst.Dev), unix.Minor(bst.Dev)
+		bcontent, err := os.ReadFile("/proc/diskstats")
+		if err != nil {
+			t.Fatalf("node B /proc/diskstats: %v", err)
+		}
+		bfields := diskstatsLine(t, bcontent)
+		if bfields[0] != strconv.FormatUint(uint64(bMajor), 10) || bfields[1] != strconv.FormatUint(uint64(bMinor), 10) {
+			t.Fatalf("node B /proc/diskstats device = %s:%s, want stat st_dev %d:%d:\n%s",
+				bfields[0], bfields[1], bMajor, bMinor, bcontent)
+		}
+		for _, idx := range []int{7, 9, 18} {
+			if bfields[idx] != "0" {
+				t.Fatalf("node B /proc/diskstats field %d = %s, want 0 (node A's writes must not leak):\n%s",
+					idx, bfields[idx], bcontent)
+			}
+		}
+
+		if denied := w.ip.ProcDenied(); denied["diskstats"] != 0 {
+			t.Fatalf("ProcDenied() = %v, want diskstats not denied", denied)
 		}
 	})
 }

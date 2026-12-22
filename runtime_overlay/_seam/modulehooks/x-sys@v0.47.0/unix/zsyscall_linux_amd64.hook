@@ -50,3 +50,40 @@ func Getuid() (uid int) {
 func Getuid() (uid int) {
 	return syscall.Getuid()
 }
+
+@@ replace <<<
+func Statfs(path string, buf *Statfs_t) (err error) {
+	var _p0 *byte
+	_p0, err = BytePtrFromString(path)
+	if err != nil {
+		return
+	}
+	_, _, e1 := Syscall(SYS_STATFS, uintptr(unsafe.Pointer(_p0)), uintptr(unsafe.Pointer(buf)), 0)
+	if e1 != 0 {
+		err = errnoErr(e1)
+	}
+	return
+}
+>>>
+func Statfs(path string, buf *Statfs_t) (err error) {
+	// Pebble's disk usage calls this. Package syscall's wrapper answers a path under a simulated
+	// disk first and otherwise makes the same one statfs(2); the two Statfs_t types share one
+	// layout on linux/amd64.
+	return syscall.Statfs(path, (*syscall.Statfs_t)(unsafe.Pointer(buf)))
+}
+
+@@ replace <<<
+func Fstatfs(fd int, buf *Statfs_t) (err error) {
+	_, _, e1 := Syscall(SYS_FSTATFS, uintptr(fd), uintptr(unsafe.Pointer(buf)), 0)
+	if e1 != 0 {
+		err = errnoErr(e1)
+	}
+	return
+}
+>>>
+func Fstatfs(fd int, buf *Statfs_t) (err error) {
+	// Pebble's sync_file_range check calls this on every file it opens. Package syscall's
+	// wrapper answers a descriptor on a simulated disk first and otherwise makes the same one
+	// fstatfs(2).
+	return syscall.Fstatfs(fd, (*syscall.Statfs_t)(unsafe.Pointer(buf)))
+}

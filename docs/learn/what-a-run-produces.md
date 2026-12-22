@@ -93,7 +93,7 @@ The timeline stops at the run's end or at 200 s of virtual time, whichever comes
   number of addresses that escaped the simulated network. It must be zero for the run to mean
   anything.
 - `vfs` lists the nodes with a mounted simulated disk, path calls that reached the host disk
-  (`vfs_bypass`), and `/proc/self` reads that were refused.
+  (`vfs_bypass`), and `/proc` reads that were refused.
 - `syscalls` counts raw syscalls the seam did not virtualise. `-strict` fails the run when any
   appear.
 - `clocks` shows each node's clock offset, steps and drift. It is present only when a clock fault

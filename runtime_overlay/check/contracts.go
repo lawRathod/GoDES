@@ -608,8 +608,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/os/file.hook:16",
-		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo) or denies and counts every other /proc path.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo"},
+		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo, diskstats) or denies and counts every other /proc path.",
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats", "TestContractVFSLogicalStatfs"},
 	},
 	{
 		Recipe:    "hooks/os/file.hook:20",
@@ -643,8 +643,8 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/os/file_unix.hook:12",
-		Behaviour: "readlink routes a synthetic /proc link: /proc/self/exe (and /proc/<the node's simulated pid>/exe) is the node's stable executable path, /proc/self/fd/<n> is the logical target of a VFS descriptor, and every other /proc link is denied and counted. A host link keeps the stock syscall.",
-		Tests:     []string{"TestContractProcExeIdentity"},
+		Behaviour: "readlink routes a synthetic /proc link: /proc/self/exe (and /proc/<the node's simulated pid>/exe) is the node's stable executable path, /proc/self/fd/<n> is the logical target of a VFS descriptor, and every other /proc link is denied and counted. A name on a node's mount is EINVAL, since the mount keeps no links. A host link keeps the stock syscall.",
+		Tests:     []string{"TestContractProcExeIdentity", "TestContractVFSPathCalls"},
 	},
 	{
 		Recipe:    "hooks/os/file_unix.hook:5",
@@ -659,7 +659,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/os/stat.hook:5",
 		Behaviour: "Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused, and a synthetic /proc or executable path answers with the same regular file a stat of its target reports.",
-		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcExeIdentity", "TestContractProcCPUInfoMemInfo"},
+		Tests:     []string{"TestContractVFSStatAcrossProcesses", "TestContractVFSOtherNode", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcExeIdentity", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats"},
 	},
 	{
 		Recipe:    "hooks/os/stat.hook:9",
@@ -702,6 +702,56 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:57",
+		Behaviour: "Statfs on a path under a node's mount answers with the mount's fixed file system (ext4 magic, 128 GiB of 4096-byte blocks, 8Mi inodes), its free space and inodes following the mount's contents; a disk made with vfs.NewAtLogical answers at its logical name, which does not exist on the host, and a host path keeps the kernel's answer.",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:64",
+		Behaviour: "Chdir (os.Chdir) to a path under a node's mount is refused with EPERM and counted in the interposer's refusals: the process's working directory cannot move to a logical name the host does not have.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:70",
+		Behaviour: "Fstatfs on a descriptor the interposer opened answers with its mount's fixed file system, the same answer as Statfs on its path, instead of the kernel object's (a memfd's tmpfs).",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
+	},
+	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:77",
+		Behaviour: "Truncate (os.Truncate) on a path under a node's mount cuts the mount's file, journaled like a descriptor's truncate; a directory is EISDIR.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:17",
+		Behaviour: "Access on a path under a node's mount answers from the mount's own owner permission bits, and ENOENT for a missing name, instead of reaching the host.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:23",
+		Behaviour: "Chmod (os.Chmod) on a path under a node's mount sets the mode the mount reports.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:29",
+		Behaviour: "Chown (os.Chown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:35",
+		Behaviour: "Link (os.Link) with a name on a node's mount is refused with EPERM and counted, and EXDEV between a host path and the mount: the mount keeps no hard links.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux.hook:41",
+		Behaviour: "Symlink (os.Symlink) creating a name on a node's mount is refused with EPERM and counted: the mount keeps no symlinks.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
+		Recipe:    "hooks/syscall/syscall_linux_amd64.hook:17",
+		Behaviour: "Lchown (os.Lchown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners.",
+		Tests:     []string{"TestContractVFSPathCalls"},
+	},
+	{
 		Recipe:    "hooks/runtime/vgetrandom_linux.hook:12",
 		Behaviour: "Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed.",
 		Tests:     []string{"TestContractXSysGetrandom"},
@@ -725,6 +775,16 @@ var recipeInventory = []recipeContract{
 		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43",
 		Behaviour: "unix.Getuid calls package syscall's virtualised Getuid instead of x/sys's RawSyscallNoError assembly bypass.",
 		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:54",
+		Behaviour: "unix.Statfs calls package syscall's Statfs, so a path under a node's mount answers with the mount's file system instead of reaching the host.",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:75",
+		Behaviour: "unix.Fstatfs calls package syscall's Fstatfs, so a descriptor on a node's mount answers with the mount's file system instead of its kernel object's.",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
 	},
 	{
 		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11",

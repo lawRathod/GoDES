@@ -5,7 +5,7 @@ seed. Docs: `docs/` (Hugo + Hextra), published index for agents at `llms.txt` / 
 
 ## Layout
 
-The repository is five Go modules plus the generated overlay guard. The library is standard library
+The repository is six Go modules plus the generated overlay guard. The library is standard library
 only; benches own their dependency graphs.
 
 - Root module `github.com/lawRathod/GoDES`: `godes.go` (the user-facing test API: `godes.Run`,
@@ -30,6 +30,9 @@ only; benches own their dependency graphs.
   verified against the bench go.sum files); `PROVENANCE.json` records the version and sum.
 - `bench/etcd`: its own module, with the vendored etcd client under `third_party/`.
 - `bench/temporal`: its own module; Temporal SDK, server and the gRPC conformance tests live here.
+- `bench/cockroach`: its own module; a single-node CockroachDB v26.2.15 server. It replaces
+  CockroachDB with an untracked, generated release checkout at `bench/cockroach/third_party/cockroach`
+  (its README says how to make one), so it is not in the Makefile `MODULES` list.
 - `docs/`: the Hugo + Hextra narrative site. `docs/go.mod` is a Hugo module for Hextra and has no
   Go code; it is not in the Makefile `MODULES` list and is not a third-party requirement of the
   root module.
@@ -115,9 +118,9 @@ backwards: fix a violation rather than listing it.
 - `make check-kvstore` runs the tutorial's clean and armed cells, plus the clean world under the
   `explatency` profile, in three processes for each of seeds 1, 2 and 3. Each cell is under a
   minute; the armed cells are finding cells, so the comparison is what must pass.
-- Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`) and `kvstore`
-  (`examples/kvstore`). `go tool godes bench list` is the table; it is the source of truth, not a
-  copy in the docs.
+- Registered benches: `etcd` (`bench/etcd`), `temporal` (`bench/temporal`), `kvstore`
+  (`examples/kvstore`) and `cockroach` (`bench/cockroach`). `go tool godes bench list` is the table;
+  it is the source of truth, not a copy in the docs.
 - The Temporal bench's default topology is the two-node one: all four Temporal services in one
   `temporal.NewServer` on node `temporal-server`, the SDK worker on `temporal-worker`.
   `TEMPORAL_PINS=layout=multi` switches to one server per service (frontend, history, matching, the
@@ -265,20 +268,33 @@ backwards: fix a violation rather than listing it.
   leaves `syscalls.runtime_memory` out for that reason (`runner/golden.go`'s host-only list);
   `-strict` only judges the unvirtualised list; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
-  returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
+  returns its root; etcd's data directory is one). The root is the logical `/tmp/godes-disk-<node>`
+  in every process: the host mirror keeps its unique directory, which never reaches the bubble, so
+  a system that records its data path writes the same bytes. A `statfs` (`syscall.Statfs`, and
+  `unix.Statfs` through the x/sys copy) on a mount path, or an `fstatfs` on a descriptor opened
+  there, reports a fixed ext4 filesystem of 128 GiB and 8Mi inodes; its used blocks are each
+  file's bytes rounded up to 4 KiB plus one block per directory. On a mount path `os.Chmod`,
+  `os.Truncate` and `syscall.Access` act on the mount and `os.Readlink` is EINVAL (it keeps no
+  links), while `Chown`, `Lchown`, `Link`, `Symlink` and `Chdir` fail with EPERM and are counted
+  by operation in `vfs_refused`; a direct `*at` syscall and x/sys path calls other than `Statfs`
+  are not routed and fail with ENOENT on the logical name. `vfs_bypass` counts, by os operation, the
   bubble's path calls under no mount (they reached the host). `proc_denied` counts, by normalized
   path below `/proc`, the reads the synthetic view refused with ENOENT: `self/maps` and other
   unknown self entries, `pid/fd/<n>` for another simulated pid, and top-level paths such as
-  `sys/kernel/hostname` or `net/tcp`. `/proc/self`, `/proc/<the node's pid>`, `/proc/cpuinfo` and
-  `/proc/meminfo` are synthesized; every other path under `/proc` is denied. Reads, including
-  bbolt's mmap reads, go to the kernel object and are neither charged nor faulted.
+  `sys/kernel/hostname` or `net/tcp`. `/proc/self`, `/proc/<the node's pid>`, `/proc/cpuinfo`,
+  `/proc/meminfo` and `/proc/diskstats` are synthesized; every other path under `/proc` is denied.
+  Reads, including bbolt's mmap reads, go to the kernel object and are neither charged nor faulted.
 - `/proc/cpuinfo` has one `processor` block per the node's declared `NumCPU` (default 4), and
   `/proc/meminfo`'s `MemTotal` is the node's declared `NodeOptions.MemBytes` (default 4 GiB;
-  `mem_bytes` in the record's node identity). `os.Executable`, `os.Readlink("/proc/self/exe")` and
-  a stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
+  `mem_bytes` in the record's node identity). `/proc/diskstats` has one kernel-format line per
+  disk mounted on the calling node, or is empty without a mount: its major:minor is the synthetic
+  `st_dev` a stat of a path on the mount reports (0:0), writes and flushes are the mount's own
+  counts, and the other counters are zero. `os.Executable`, `os.Readlink("/proc/self/exe")` and a
+  stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
   `/usr/local/bin/<node>` for a named node (a name outside `[A-Za-z0-9._-]` is sanitized, and a
   name that had to change gets `-<index>` appended). The virtual executable stats as an empty
-  regular 0555 file.
+  regular 0555 file. While a bubble runs, `os.Args[0]` is `/usr/local/bin/godes` too (restored
+  after it); the launch digest records the real argv.
 - `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`randprio`|`pct`),
   `k` for randprio, `depth`/`steps`/`step_count`/`change_points` for pct, the node `classes` for
   priority, the P count and async preemption the runtime used, and whether the seam had to override

@@ -22,11 +22,14 @@ type VFSRecord struct {
 	// Bypass counts, by os operation, the bubble's path calls the disk did not own: a path under
 	// no node's mount reached the host file system.
 	Bypass map[string]uint64 `json:"vfs_bypass"`
+	// Refused counts, by operation, the calls on a path under a mount that the disk does not
+	// model and failed with EPERM: chown, lchown, link, symlink and chdir.
+	Refused map[string]uint64 `json:"vfs_refused,omitempty"`
 	// ProcDenied counts, by normalized path below /proc, the reads the synthetic
 	// view refused with ENOENT. It is present when a run tried to read a path the
 	// view does not synthesize (for example /proc/self/maps, /proc/net/tcp or
-	// another simulated pid's /proc entry). /proc/self, /proc/cpuinfo and
-	// /proc/meminfo are synthesized.
+	// another simulated pid's /proc entry). /proc/self, /proc/cpuinfo,
+	// /proc/meminfo and /proc/diskstats are synthesized.
 	ProcDenied map[string]uint64 `json:"proc_denied,omitempty"`
 	// Reads states what the disk does not see.
 	Reads string `json:"reads"`
@@ -55,6 +58,13 @@ type armDisk struct {
 
 var armDiskSeq atomic.Uint64
 
+// diskPrefix names every mount the way the bench sees it: node n1's data directory is
+// /tmp/godes-disk-n1 in every process, while its host mirror is the arm's unique base. A system
+// that writes its data directory into its files or logs (CockroachDB does both) then writes the
+// same bytes on every run of a seed. The name is a child of /tmp, which exists on every Linux
+// host, so resolving it (filepath.EvalSymlinks lstats each parent) needs nothing synthesized.
+const diskPrefix = "/tmp/godes-disk-"
+
 // newArmDisk names the arm's disk directory outside the bubble: the host temp directory is a
 // host environment fact, and the name draws nothing from the seeded stream. sched supplies the
 // vfs.disk faults each mount will consult; clock is the run's virtual time. The interposer is
@@ -68,7 +78,7 @@ func newArmDisk(sched *faults.Schedule, clock func() time.Duration) *armDisk {
 		clock: clock,
 		syncs: map[string][]int64{},
 	}
-	d := vfs.NewAt(a.base)
+	d := vfs.NewAtLogical(a.base, diskPrefix)
 	if ip, err := vfs.Install(d, nil); err == nil {
 		a.disk, a.ip = d, ip
 	} else if !errors.Is(err, vfs.ErrNoSeam) {
@@ -201,7 +211,7 @@ func (a *armDisk) mount(node string) (string, error) {
 		return "", fmt.Errorf("runner: Env.Mount(%q): %w", node, a.installErr)
 	}
 	if a.disk == nil {
-		d := vfs.NewAt(a.base)
+		d := vfs.NewAtLogical(a.base, diskPrefix)
 		ip, err := vfs.Install(d, nil)
 		if err != nil {
 			return "", fmt.Errorf("runner: Env.Mount(%q): %w", node, err)
@@ -387,7 +397,7 @@ func (a *armDisk) close() (*VFSRecord, error) {
 		return nil, a.installErr
 	}
 	a.ip.Uninstall()
-	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), ProcDenied: a.ip.ProcDenied(), Reads: vfsReadsNote}
+	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), Refused: a.ip.Refused(), ProcDenied: a.ip.ProcDenied(), Reads: vfsReadsNote}
 	sort.Strings(rec.Mounts)
 	err := a.disk.Close()
 	a.disk, a.ip = nil, nil
