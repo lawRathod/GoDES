@@ -129,11 +129,11 @@ A **killed-by-test** recipe is one whose omission makes a declared contract fail
 | `hooks/syscall/env_unix.hook:29` | `syscall/env_unix.go` | after | killed-by-test | TestContractSyscallEnvIsolation |
 | `hooks/syscall/env_unix.hook:34` | `syscall/env_unix.go` | after | killed-by-test | TestContractSyscallEnvClear |
 | `hooks/syscall/syscall_linux.hook:12` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractSyscallClockGettime, TestContractSyscallGetrandom, TestContractSyscallIdentityCrossProcess, TestContractSyscallRawIdentity, TestContractSyscallTime, TestContractSyscallUname, TestContractSyscallUnknownReport |
-| `hooks/syscall/syscall_linux.hook:18` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:24` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:30` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:36` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:42` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:17` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:23` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:29` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:35` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:41` | `syscall/syscall_linux.go` | after | killed-by-test | TestContractVFSPathCalls |
 | `hooks/syscall/syscall_linux_amd64.hook:12` | `syscall/syscall_linux_amd64.go` | after | killed-by-test | TestContractSyscallTime |
 | `hooks/syscall/syscall_linux_amd64.hook:17` | `syscall/syscall_linux_amd64.go` | after | killed-by-test | TestContractVFSPathCalls |
 | `hooks/syscall/syscall_linux_amd64.hook:7` | `syscall/syscall_linux_amd64.go` | after | killed-by-test | TestContractSyscallGettimeofday |

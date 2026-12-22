@@ -160,11 +160,11 @@ deletion.
 | `hooks/syscall/zsyscall_linux_amd64.hook:64` | Chdir (os.Chdir) to a path under a node's mount is refused with EPERM and counted in the interposer's refusals: the process's working directory cannot move to a logical name the host does not have. | TestContractVFSPathCalls |
 | `hooks/syscall/zsyscall_linux_amd64.hook:70` | Fstatfs on a descriptor the interposer opened answers with its mount's fixed file system, the same answer as Statfs on its path, instead of the kernel object's (a memfd's tmpfs). | TestContractVFSLogicalStatfs |
 | `hooks/syscall/zsyscall_linux_amd64.hook:77` | Truncate (os.Truncate) on a path under a node's mount cuts the mount's file, journaled like a descriptor's truncate; a directory is EISDIR. | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:18` | Access on a path under a node's mount answers from the mount's own owner permission bits, and ENOENT for a missing name, instead of reaching the host. | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:24` | Chmod (os.Chmod) on a path under a node's mount sets the mode the mount reports. | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:30` | Chown (os.Chown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners. | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:36` | Link (os.Link) with a name on a node's mount is refused with EPERM and counted, and EXDEV between a host path and the mount: the mount keeps no hard links. | TestContractVFSPathCalls |
-| `hooks/syscall/syscall_linux.hook:42` | Symlink (os.Symlink) creating a name on a node's mount is refused with EPERM and counted: the mount keeps no symlinks. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:17` | Access on a path under a node's mount answers from the mount's own owner permission bits, and ENOENT for a missing name, instead of reaching the host. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:23` | Chmod (os.Chmod) on a path under a node's mount sets the mode the mount reports. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:29` | Chown (os.Chown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:35` | Link (os.Link) with a name on a node's mount is refused with EPERM and counted, and EXDEV between a host path and the mount: the mount keeps no hard links. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:41` | Symlink (os.Symlink) creating a name on a node's mount is refused with EPERM and counted: the mount keeps no symlinks. | TestContractVFSPathCalls |
 | `hooks/syscall/syscall_linux_amd64.hook:17` | Lchown (os.Lchown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners. | TestContractVFSPathCalls |
 | `hooks/runtime/vgetrandom_linux.hook:12` | Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed. | TestContractXSysGetrandom |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10` | unix.Getegid calls package syscall's virtualised Getegid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
@@ -312,7 +312,7 @@ deletion.
 | `TestContractVFSMkdir` | `hooks/os/file.hook:20` |
 | `TestContractVFSOpen` | `hooks/os/file.hook:16` |
 | `TestContractVFSOtherNode` | `hooks/os/file.hook:16`<br>`hooks/os/stat.hook:5` |
-| `TestContractVFSPathCalls` | `hooks/os/file_unix.hook:12`<br>`hooks/syscall/syscall_linux.hook:18`<br>`hooks/syscall/syscall_linux.hook:24`<br>`hooks/syscall/syscall_linux.hook:30`<br>`hooks/syscall/syscall_linux.hook:36`<br>`hooks/syscall/syscall_linux.hook:42`<br>`hooks/syscall/syscall_linux_amd64.hook:17`<br>`hooks/syscall/zsyscall_linux_amd64.hook:64`<br>`hooks/syscall/zsyscall_linux_amd64.hook:77` |
+| `TestContractVFSPathCalls` | `hooks/os/file_unix.hook:12`<br>`hooks/syscall/syscall_linux.hook:17`<br>`hooks/syscall/syscall_linux.hook:23`<br>`hooks/syscall/syscall_linux.hook:29`<br>`hooks/syscall/syscall_linux.hook:35`<br>`hooks/syscall/syscall_linux.hook:41`<br>`hooks/syscall/syscall_linux_amd64.hook:17`<br>`hooks/syscall/zsyscall_linux_amd64.hook:64`<br>`hooks/syscall/zsyscall_linux_amd64.hook:77` |
 | `TestContractVFSPwriteJournal` | `hooks/internal/poll/fd_unix.hook:17` |
 | `TestContractVFSRemove` | `hooks/os/file_unix.hook:5` |
 | `TestContractVFSRemoveAll` | `hooks/os/path.hook:5` |

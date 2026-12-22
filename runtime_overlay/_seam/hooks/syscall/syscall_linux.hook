@@ -14,7 +14,6 @@
 		return dstR1, dstR2, Errno(dstErrno)
 	}
 
-
 @@ after[goos=linux,goarch=amd64]	func Access(path string, mode uint32) (err error) {
 	// A path under a simulated disk answers from the mount's own permission bits.
 	if ok, err := dstVFSPathOp(dstVFSOpAccess, path, "", 0, mode, 0); ok {

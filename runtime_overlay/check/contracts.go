@@ -722,27 +722,27 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},
 	{
-		Recipe:    "hooks/syscall/syscall_linux.hook:18",
+		Recipe:    "hooks/syscall/syscall_linux.hook:17",
 		Behaviour: "Access on a path under a node's mount answers from the mount's own owner permission bits, and ENOENT for a missing name, instead of reaching the host.",
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},
 	{
-		Recipe:    "hooks/syscall/syscall_linux.hook:24",
+		Recipe:    "hooks/syscall/syscall_linux.hook:23",
 		Behaviour: "Chmod (os.Chmod) on a path under a node's mount sets the mode the mount reports.",
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},
 	{
-		Recipe:    "hooks/syscall/syscall_linux.hook:30",
+		Recipe:    "hooks/syscall/syscall_linux.hook:29",
 		Behaviour: "Chown (os.Chown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners.",
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},
 	{
-		Recipe:    "hooks/syscall/syscall_linux.hook:36",
+		Recipe:    "hooks/syscall/syscall_linux.hook:35",
 		Behaviour: "Link (os.Link) with a name on a node's mount is refused with EPERM and counted, and EXDEV between a host path and the mount: the mount keeps no hard links.",
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},
 	{
-		Recipe:    "hooks/syscall/syscall_linux.hook:42",
+		Recipe:    "hooks/syscall/syscall_linux.hook:41",
 		Behaviour: "Symlink (os.Symlink) creating a name on a node's mount is refused with EPERM and counted: the mount keeps no symlinks.",
 		Tests:     []string{"TestContractVFSPathCalls"},
 	},

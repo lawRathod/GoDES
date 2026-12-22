@@ -14,11 +14,11 @@ import (
 )
 
 const (
-	recipeSyscallAccess   = "hooks/syscall/syscall_linux.hook:18"
-	recipeSyscallChmod    = "hooks/syscall/syscall_linux.hook:24"
-	recipeSyscallChown    = "hooks/syscall/syscall_linux.hook:30"
-	recipeSyscallLink     = "hooks/syscall/syscall_linux.hook:36"
-	recipeSyscallSymlink  = "hooks/syscall/syscall_linux.hook:42"
+	recipeSyscallAccess   = "hooks/syscall/syscall_linux.hook:17"
+	recipeSyscallChmod    = "hooks/syscall/syscall_linux.hook:23"
+	recipeSyscallChown    = "hooks/syscall/syscall_linux.hook:29"
+	recipeSyscallLink     = "hooks/syscall/syscall_linux.hook:35"
+	recipeSyscallSymlink  = "hooks/syscall/syscall_linux.hook:41"
 	recipeSyscallLchown   = "hooks/syscall/syscall_linux_amd64.hook:17"
 	recipeSyscallChdir    = "hooks/syscall/zsyscall_linux_amd64.hook:64"
 	recipeSyscallTruncate = "hooks/syscall/zsyscall_linux_amd64.hook:77"
