@@ -50,6 +50,22 @@ CHECK TestLedger/seed=2@seed2 property: total never exceeds what was sent FAIL
   false at 0ms on client: {"left":57,"right":17}
 ```
 
+## Sweeps
+
+`go tool godes sweep` judges the same properties across the seeds of a sweep. Cells that differ
+only in seed form one group, so each bench, shape, fault profile, scheduler policy and arm gets its
+own table. Cells the sweep skipped because their records were already complete count too. A
+property failure prints a `PROPERTY` line and makes the sweep exit 1.
+
+```text
+PROPERTIES sdksweep shape=default profile=quiet policy=fifo arm=quiet
+property               seeds reached seeds true  (5 seeds)
+  always                           5          5  always fine
+  sometimes                        5          2  a large deposit
+  sometimes                        5          0  never true  FAIL: never true in 5 seeds (reached in 5)
+PROPERTY sdksweep shape=default profile=quiet policy=fifo arm=quiet sometimes "never true": ...
+```
+
 ## How each call is judged
 
 | SDK call | In one seed | Across the seeds |
@@ -85,9 +101,8 @@ overlay already feeds from the seed.
 
 ## Limits
 
-- The cross-seed table runs only in a multi-seed `godes test` invocation. A single seed (`-seed N`,
-  or `godes replay`) and `godes sweep` judge each seed alone, so a never-true `Sometimes` stays NA
-  there.
+- The cross-seed table runs in a multi-seed `godes test` invocation and in `godes sweep`. A single
+  seed (`-seed N`, or `godes replay`) is judged alone, so a never-true `Sometimes` stays NA there.
 - The SDK reports each assertion only the first time it passes and the first time it fails in a
   process. A seed is one process holding every node, so the report counts are at most two per
   seed, and the node named is the first one to report. Seeds reached and seeds true are exact.

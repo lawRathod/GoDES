@@ -421,6 +421,88 @@ func TestSweepPolicies(t *testing.T) {
 	}
 }
 
+// TestSweepPropertiesGroupsSeeds pins how a sweep judges SDK assertions: one
+// table per bench, shape, profile, policy and arm across its seeds, a seed with
+// no antithesis block still counted, and one PROPERTY line per failure.
+func TestSweepPropertiesGroupsSeeds(t *testing.T) {
+	dir := t.TempDir()
+	write := func(name, body string) string {
+		p := filepath.Join(dir, name)
+		if err := os.WriteFile(p, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return p
+	}
+	cell := func(profile string, seed int64) sweepCell {
+		return sweepCell{Bench: sweepBench{Arg: "b", Name: "b"}, Profile: profile, Seed: seed}
+	}
+	rows := func(path string) []sweepRow { return []sweepRow{{Path: path, Arm: "quiet"}} }
+	done := []sweepCellRows{
+		{cell("quiet", 1), rows(write("q1.json", `{"arm":"quiet","antithesis":{"properties":[
+			{"id":"s-once","kind":"sometimes","reached":true,"false":true,"reports":1},
+			{"id":"s-never","kind":"sometimes","reached":true,"false":true,"reports":1}]}}`))},
+		{cell("quiet", 2), rows(write("q2.json", `{"arm":"quiet","antithesis":{"properties":[
+			{"id":"s-once","kind":"sometimes","reached":true,"true":true,"reports":1},
+			{"id":"s-never","kind":"sometimes","reached":true,"false":true,"reports":1}]}}`))},
+		{cell("quiet", 3), rows(write("q3.json", `{"arm":"quiet"}`))},
+		{cell("degraded", 1), rows(write("d1.json", `{"arm":"quiet","antithesis":{"properties":[
+			{"id":"a-deg","kind":"always","must_hit":true,"reached":true,"true":true,"reports":1}]}}`))},
+		{cell("degraded", 2), rows(write("d2.json", `{"arm":"quiet","antithesis":{"properties":[
+			{"id":"a-deg","kind":"always","must_hit":true,"reached":true,"true":true,"false":true,"reports":2}]}}`))},
+	}
+	var out bytes.Buffer
+	if n := sweepProperties(&out, done); n != 2 {
+		t.Fatalf("sweepProperties = %d failures, want 2\n%s", n, out.String())
+	}
+	got := out.String()
+	const quiet = "b shape=shape-1 profile=quiet policy=fifo arm=quiet"
+	const degraded = "b shape=shape-1 profile=degraded policy=fifo arm=quiet"
+	qi := strings.Index(got, "PROPERTIES "+quiet+"\n")
+	di := strings.Index(got, "PROPERTIES "+degraded+"\n")
+	if qi < 0 || di < 0 || di < qi {
+		t.Fatalf("want the quiet table then the degraded table:\n%s", got)
+	}
+	quietPart, degradedPart := got[qi:di], got[di:]
+	for _, want := range []string{
+		"(3 seeds)",
+		"  sometimes                        2          1  s-once\n",
+		"  sometimes                        2          0  s-never  FAIL: never true in 3 seeds (reached in 2)\n",
+		`PROPERTY ` + quiet + ` sometimes "s-never": never true in 3 seeds (reached in 2)` + "\n",
+	} {
+		if !strings.Contains(quietPart, want) {
+			t.Fatalf("quiet group lacks %q:\n%s", want, quietPart)
+		}
+	}
+	if strings.Contains(quietPart, "a-deg") || strings.Contains(quietPart, `"s-once"`) {
+		t.Fatalf("quiet group has another group's property or a passing failure line:\n%s", quietPart)
+	}
+	for _, want := range []string{
+		"(2 seeds)",
+		"  always                           2          2  a-deg  FAIL: false in 1 of 2 seeds\n",
+		`PROPERTY ` + degraded + ` always "a-deg": false in 1 of 2 seeds` + "\n",
+	} {
+		if !strings.Contains(degradedPart, want) {
+			t.Fatalf("degraded group lacks %q:\n%s", want, degradedPart)
+		}
+	}
+	if strings.Contains(degradedPart, "s-once") || strings.Contains(degradedPart, "s-never") {
+		t.Fatalf("degraded group has the quiet group's properties:\n%s", degradedPart)
+	}
+	if n := strings.Count(got, "PROPERTY "); n != 2 {
+		t.Fatalf("%d PROPERTY lines, want 2:\n%s", n, got)
+	}
+
+	// Records without an antithesis block print nothing and fail nothing.
+	out.Reset()
+	bare := []sweepCellRows{
+		{cell("quiet", 1), rows(write("n1.json", `{"arm":"quiet"}`))},
+		{cell("quiet", 2), rows(write("n2.json", `{"arm":"quiet"}`))},
+	}
+	if n := sweepProperties(&out, bare); n != 0 || out.Len() != 0 {
+		t.Fatalf("sweepProperties(no antithesis) = %d, output %q; want 0 and nothing", n, out.String())
+	}
+}
+
 // TestSweepPolicyAxisRunsAndResumes drives one cell through the policy axis:
 // the record must say lifo with one P, and the resumed sweep must treat that
 // row as the completed lifo cell.

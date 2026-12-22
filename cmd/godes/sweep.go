@@ -335,6 +335,9 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 	armsCache := map[string]armsProbe{}
 	started := time.Now()
 	var ok, failed, skipped int
+	// done is every complete cell with the rows that completed it, skipped or run now: the
+	// Antithesis SDK properties are judged across their seeds once the loop ends.
+	var done []sweepCellRows
 	for _, cell := range cells {
 		shapeEnv := mergeStringMaps(baseEnv, cell.Shape.Env)
 		pinList, err := effectivePinList(pinFiles, cell.Shape.Pins)
@@ -360,9 +363,10 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 			continue
 		}
 		want := probe.arms
-		done, why := sweepDone(recordRoot, cell, shapeEnv, pins, want, rows)
-		if done {
+		complete, why, used := sweepDone(recordRoot, cell, shapeEnv, pins, want, rows)
+		if complete {
 			skipped++
+			done = append(done, sweepCellRows{cell: cell, rows: used})
 			continue
 		}
 		if why != "" {
@@ -392,6 +396,7 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 			if err := writeSweepMarker(recordRoot, cell, used); err != nil {
 				return err
 			}
+			done = append(done, sweepCellRows{cell: cell, rows: used})
 			fmt.Fprintf(stdout, "CELL %s seed=%d profile=%s shape=%s exit=%d %s\n",
 				cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), exit, summary)
 			continue
@@ -414,12 +419,80 @@ func runSweep(args []string, stdout, stderr io.Writer) error {
 			cell.Bench.Name, cell.Seed, cell.Profile, shapeLabel(cell), exit, summary, reason)
 	}
 	elapsed := time.Since(started)
+	propFailed := sweepProperties(stdout, done)
 	fmt.Fprintf(stdout, "SWEEP cells=%d ok=%d failed=%d skipped=%d wall_s=%.1f\n",
 		len(cells), ok, failed, skipped, elapsed.Seconds())
+	var errs []error
 	if failed > 0 {
-		return &exitErr{code: 1, err: fmt.Errorf("sweep: %d cell(s) produced no record", failed)}
+		errs = append(errs, fmt.Errorf("sweep: %d cell(s) produced no record", failed))
+	}
+	if propFailed > 0 {
+		errs = append(errs, fmt.Errorf("sweep: %d Antithesis SDK property(ies) failed across seeds", propFailed))
+	}
+	if len(errs) > 0 {
+		return &exitErr{code: 1, err: errors.Join(errs...)}
 	}
 	return nil
+}
+
+// sweepCellRows is one complete cell and the rows, one per arm, that completed it.
+type sweepCellRows struct {
+	cell sweepCell
+	rows []sweepRow
+}
+
+// sweepProperties judges the Antithesis SDK assertions across seeds, the way a multi-seed
+// godes.Run does: one table per bench, shape, profile, policy and arm, whose seeds are the
+// cells that differ only in seed. A Sometimes never true, a must-hit assertion never reached, a
+// false Always or a reached Unreachable is a failure. It prints a PROPERTY line per failure and
+// returns their number. A group with no SDK assertion prints nothing.
+func sweepProperties(w io.Writer, done []sweepCellRows) int {
+	type group struct {
+		label string
+		runs  []*runner.AntithesisRecord
+	}
+	groups := map[string]*group{}
+	var order []string
+	for _, cr := range done {
+		for _, row := range cr.rows {
+			label := fmt.Sprintf("%s shape=%s profile=%s policy=%s arm=%s",
+				cr.cell.Bench.Name, shapeLabel(cr.cell), cr.cell.Profile, cellPolicyKey(cr.cell), row.Arm)
+			g := groups[label]
+			if g == nil {
+				g = &group{label: label}
+				groups[label] = g
+				order = append(order, label)
+			}
+			// A seed whose record has no antithesis block still counts: it ran and
+			// reached none of the assertions.
+			rec := &runner.AntithesisRecord{}
+			if b, err := os.ReadFile(row.Path); err == nil {
+				var doc struct {
+					Antithesis *runner.AntithesisRecord `json:"antithesis"`
+				}
+				if json.Unmarshal(b, &doc) == nil && doc.Antithesis != nil {
+					rec = doc.Antithesis
+				}
+			}
+			g.runs = append(g.runs, rec)
+		}
+	}
+	failures := 0
+	for _, label := range order {
+		g := groups[label]
+		sums := runner.SummarizeProperties(g.runs)
+		if len(sums) == 0 {
+			continue
+		}
+		fmt.Fprintf(w, "PROPERTIES %s\n%s\n", label, runner.PropertyTable(sums, len(g.runs)))
+		for _, s := range sums {
+			if f := s.Failure(len(g.runs)); f != "" {
+				failures++
+				fmt.Fprintf(w, "PROPERTY %s %s %q: %s\n", label, s.Kind, s.ID, f)
+			}
+		}
+	}
+	return failures
 }
 
 func splitCSV(s string) []string {
@@ -879,15 +952,16 @@ func markerRows(paths []string) []sweepRow {
 	return rows
 }
 
-func sweepDone(root string, cell sweepCell, env map[string]string, pins map[string]string, want []string, rows []sweepRow) (bool, string) {
+// sweepDone reports whether the cell already has a complete set of rows, and returns them.
+func sweepDone(root string, cell sweepCell, env map[string]string, pins map[string]string, want []string, rows []sweepRow) (bool, string, []sweepRow) {
 	if marker := sweepMarkerPath(root, cell); fileExists(marker) {
 		if b, err := os.ReadFile(marker); err == nil {
 			var done struct {
 				Rows []string `json:"rows"`
 			}
 			if json.Unmarshal(b, &done) == nil {
-				if complete, _, _ := cellComplete(markerRows(done.Rows), want); complete {
-					return true, ""
+				if complete, used, _ := cellComplete(markerRows(done.Rows), want); complete {
+					return true, "", used
 				}
 			}
 		}
@@ -895,17 +969,17 @@ func sweepDone(root string, cell sweepCell, env map[string]string, pins map[stri
 	// A cell with environment-only identity cannot be matched from its record:
 	// the record does not carry the environment. Require the marker for those.
 	if len(env) > 0 {
-		return false, ""
+		return false, "", nil
 	}
 	matched := matchingSweepRows(rows, cell, pins)
-	complete, _, missing := cellComplete(matched, want)
+	complete, used, missing := cellComplete(matched, want)
 	if complete {
-		return true, ""
+		return true, "", used
 	}
 	if len(matched) > 0 {
-		return false, "missing or unusable arms: " + strings.Join(missing, ",")
+		return false, "missing or unusable arms: " + strings.Join(missing, ","), nil
 	}
-	return false, ""
+	return false, "", nil
 }
 
 func cellPolicy(cell sweepCell) string {

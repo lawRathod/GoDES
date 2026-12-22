@@ -119,7 +119,9 @@ backwards: fix a violation rather than listing it.
   the record's `antithesis` block keeps the reports, `SetupComplete` is a `setup` phase and
   `SendEvent` an `sdk.event` timeline line. A multi-seed `godes.Run` parent judges `Sometimes`,
   `Reachable` and must-hit assertions across the seeds from each child's `GODESPROPS` line;
-  `-seed N`, replay and `godes sweep` do not. Docs: `docs/get-started/antithesis.md`.
+  `godes sweep` does the same from its complete cells' records, one table per bench, shape,
+  profile, policy and arm, and exits 1 on a property failure. `-seed N` and replay judge one seed.
+  Docs: `docs/get-started/antithesis.md`.
 - `make check-conformance` runs `internal/conformance` twice: a plain `go test` (the `!dstseam`
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the
