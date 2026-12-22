@@ -80,10 +80,13 @@ func TestMountCrashRestart(t *testing.T) {
 				w.T().Errorf("mount: %v", err)
 				return
 			}
-			// The root is the same name in every process, and statfs on the mount is the simulated
-			// disk, not the host's.
+			// The root and the executable are the same names in every process, and statfs on the
+			// mount is the simulated disk, not the host's.
 			if root != "/tmp/godes-disk-disk" {
 				w.T().Errorf("mount root = %q, want /tmp/godes-disk-disk", root)
+			}
+			if os.Args[0] != "/usr/local/bin/godes" {
+				w.T().Errorf("os.Args[0] = %q, want /usr/local/bin/godes", os.Args[0])
 			}
 			var fs syscall.Statfs_t
 			if err := syscall.Statfs(root, &fs); err != nil || fs.Type != 0xef53 {

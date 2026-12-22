@@ -109,6 +109,24 @@ func leaveBubble() {
 	activeBubble.Store(nil)
 }
 
+// bubbleArgv0 is os.Args[0] while a bubble runs: the unlabelled harness's virtual executable,
+// the path os.Executable and /proc/self/exe already report inside it. go test starts the binary
+// from a fresh build directory whose random name varies in length, so a system that records its
+// command line (CockroachDB stores os.Args in its node status, which reaches its WAL) would
+// otherwise write different bytes in every process. The launch digest records the real argv.
+const bubbleArgv0 = "/usr/local/bin/godes"
+
+// swapArgv0 sets os.Args[0] to name and returns the function that restores it, so a re-exec
+// after the bubble (godes.Run starts each seed in a fresh process) still finds the binary.
+func swapArgv0(name string) func() {
+	if len(os.Args) == 0 {
+		return func() {}
+	}
+	prev := os.Args[0]
+	os.Args[0] = name
+	return func() { os.Args[0] = prev }
+}
+
 func hostReadRefused(name string) {
 	panic(fmt.Sprintf("runner: read of host environment %q inside the synctest bubble: "+
 		"inside a bubble os.Getenv is the calling node's environment, so the host value is not there. "+

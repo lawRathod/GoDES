@@ -288,7 +288,8 @@ backwards: fix a violation rather than listing it.
   stat of the target all name `/usr/local/bin/godes` for the unlabelled harness or
   `/usr/local/bin/<node>` for a named node (a name outside `[A-Za-z0-9._-]` is sanitized, and a
   name that had to change gets `-<index>` appended). The virtual executable stats as an empty
-  regular 0555 file.
+  regular 0555 file. While a bubble runs, `os.Args[0]` is `/usr/local/bin/godes` too (restored
+  after it); the launch digest records the real argv.
 - `record.json`'s `sched` block states the policy (`fifo`|`seeded`|`lifo`|`priority`|`randprio`|`pct`),
   `k` for randprio, `depth`/`steps`/`step_count`/`change_points` for pct, the node `classes` for
   priority, the P count and async preemption the runtime used, and whether the seam had to override
