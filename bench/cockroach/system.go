@@ -5,6 +5,7 @@ import (
 	gosql "database/sql"
 	"errors"
 	"fmt"
+	"os"
 	"testing"
 	"time"
 
@@ -74,7 +75,17 @@ func Build(t *testing.T, e runner.Env, cfg Config) (*System, error) {
 	s := &System{cfg: cfg, acked: map[int]string{}}
 	start := time.Now()
 	var err error
-	e.Node(nodeName, func() { s.srv, err = serverutils.StartServerOnlyE(t, args) })
+	e.Node(nodeName, func() {
+		// The server's environment sampler writes Go heap profiles, memory-monitoring and stats
+		// dumps under the store's logs directory. A heap profile holds the allocation samples of
+		// the whole process, including the ones made before the bubble, so its size moved between
+		// processes of one seed. An interval of 0 is CockroachDB's own switch for those profilers;
+		// it is set in the node's environment, which is the one the server reads.
+		if err = os.Setenv("COCKROACH_MEMPROF_INTERVAL", "0"); err != nil {
+			return
+		}
+		s.srv, err = serverutils.StartServerOnlyE(t, args)
+	})
 	if err != nil {
 		return nil, fmt.Errorf("cockroach: start: %w", err)
 	}

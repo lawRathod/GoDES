@@ -64,6 +64,12 @@ one binary launched the same way reached ordinals 2212, 2213 and 2214 on differe
 address is written into the node status in Pebble's WAL, so two processes on one seed wrote
 different bytes. The bench sets it to `127.0.0.1:0`.
 
+It also sets `COCKROACH_MEMPROF_INTERVAL=0` in the node's environment, CockroachDB's switch for
+the heap, memory-monitoring and stats profilers. With a disk store they write under the store's
+`logs/heap_profiler`. A Go heap profile holds the allocation samples of the whole process,
+including those made before the bubble, and in one process of three on seed 2 it came out about
+5.7 KB longer.
+
 ## Build tags
 
 The registered bench adds two tags to the usual ones:
@@ -80,9 +86,8 @@ There is no fault cell, no multi-node cluster and no time series yet. CockroachD
 process-global state (cluster settings, metrics, log sinks, the test server factory), so the bench
 runs one bubble per process and does not set `Determinism`; `go tool godes bench determinism`
 compares separate processes instead. With `-pin hold_ms=15000`, records, timelines and traces
-were identical across 3 processes for each of seeds 1, 2 and 3 on the disk store, and across 5
-processes per seed (10 for seed 1) on the mem store. The module is not in the Makefile's
-`MODULES` list, because a clean clone has no generated tree.
+were identical across 4 processes for each of seeds 1, 2 and 3 on both stores. The module is not
+in the Makefile's `MODULES` list, because a clean clone has no generated tree.
 
 The node still makes a few host calls, counted in the record's `vfs_bypass`: among them,
 CockroachDB's disk code reads `/etc/mtab` and stats `/sys/block/n1/dm/name`. They did not move
