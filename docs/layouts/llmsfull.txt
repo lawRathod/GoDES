@@ -15,6 +15,7 @@
 {{- $diagramHome := "**Diagram — How a run works.** Your Go test or a runner.Bench, the runtime overlay, the simulated network and per-node disk, and the fault schedule drawn from the seed all feed the synctest bubble and its virtual clock; the bubble writes record.json, which godes view, godes replay, and godes shrink read." -}}
 {{- $diagramHow := "**Diagram — Seed, world, run, record.** The seed draws the world and, with the fault profile and node faults, the fault schedule; world and fault schedule feed arms; quiet selects quiet run, armed selects armed run and then control run; quiet run, armed run, and control run write record.json and timeline.ndjson." -}}
 {{- $diagramArch := "**Diagram — Architecture.** Your Go code, godes.Run test and runner.Bench, feeds the runner; the runner drives seed, faults, net/fake + net/seam, and vfs; the runner, network, and disk feed internal/seam, which drives the runtime overlay generated GOROOT patch." -}}
+{{- $metaToy := "**Interactive figure: the metastability toy.** A burst-size slider (0 to 2,000 extra writes in a 10 s burst at 60 s, over 6 writes/s and a 500 ms client deadline) drives a small deterministic retry-queue model in the page and plots backlog and goodput over 180 s. It tips at the same sizes as the real etcd sweep (bench/etcd/experiments/showcase/metastable-threshold.json, seeds 1-3): 0 and 250 extra writes recover, 500 recovers late, and 1,000 and 1,500 stay stuck. A remedy toggle that drops work whose client already gave up makes every size recover. The toy model is tuned to that sweep; it is not etcd." -}}
 {{ range $pages }}
 ## {{ .Title }}
 
@@ -22,16 +23,10 @@
 {{- $body = replace $body `{{< godes-diagram "how-a-run-works" >}}` $diagramHome -}}
 {{- $body = replace $body `{{< godes-diagram "how-it-works" >}}` $diagramHow -}}
 {{- $body = replace $body `{{< godes-diagram "architecture" >}}` $diagramArch -}}
-{{- $body = replace $body `{{< hextra/hero-button text="Get started" link="get-started/install/" >}}` "[Get started](get-started/install/)" -}}
-{{- $body = replace $body `{{< hextra/feature-card title="Run your Go test" tag="Tests" >}}` "**Run your Go test** (Tests)" -}}
-{{- $body = replace $body `{{< hextra/feature-card title="Declare a world and its checks" tag="Benches" >}}` "**Declare a world and its checks** (Benches)" -}}
-{{- $body = replace $body `{{< tab name="Run" >}}` "**Run**" -}}
-{{- $body = replace $body `{{< tab name="Record" >}}` "**Record**" -}}
-{{- $body = replace $body `{{< tab name="View" >}}` "**View**" -}}
-{{- $body = replace $body `{{< tab name="Replay" >}}` "**Replay**" -}}
-{{- $body = replace $body `{{< tab name="Shrink" >}}` "**Shrink**" -}}
+{{- $body = replace $body `{{< godes-metastable-toy >}}` $metaToy -}}
 {{- $body = replaceRE `(?s)\{\{[<%].*?[>%]\}\}` "" $body -}}
-{{- if .IsHome -}}{{- $body = replaceRE `(?m)^  ` "" $body -}}{{- end -}}
+{{- $body = replaceRE `(?m)^</?div[^>]*>\n` "" $body -}}
+{{- $body = replaceRE `(?m)^<p class="godes-table-caption">(.*)</p>$` "*$1*" $body -}}
 {{ $body | strings.TrimSpace }}
 
 Source: {{ .Permalink }}

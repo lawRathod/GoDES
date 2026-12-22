@@ -1,0 +1,158 @@
+{{- /*
+The metastability toy on the home page: a burst-size slider over a small,
+deterministic retry-queue model, beside the outcomes of the real etcd sweep
+bench/etcd/experiments/showcase/metastable-threshold.json (seeds 1-3).
+
+Model, in 100 ms steps over 180 s: 6 writes/s arrive, plus a 10 s burst at 60 s.
+FIFO queue. A client gives up on an attempt after 500 ms and retries once,
+250 ms later (the showcase pins' rate, deadline_ms, retry_ms, burst and horizon). The server still serves attempts whose client left (wasted work)
+and slows as its queue grows: 30 / (1 + backlog / 1200) writes/s. The remedy
+skips attempts nobody waits for at no cost. The constants were tuned so the toy
+tips at the same burst sizes as the etcd sweep; they are not etcd's numbers.
+*/ -}}
+<figure class="godes-toy" data-meta-toy>
+  <div class="godes-toy__panel">
+    <div class="godes-toy__controls">
+      <label class="godes-toy__slider">Extra writes in the 10 s burst
+        <input type="range" min="0" max="2000" step="50" value="1000" data-burst>
+        <output data-view="burst"></output>
+      </label>
+      <label><input type="checkbox" data-remedy> drop work whose client already gave up (the remedy)</label>
+    </div>
+    <svg class="godes-toy__chart" viewBox="0 0 640 250" role="img" aria-labelledby="meta-toy-title" data-chart>
+      <title id="meta-toy-title">Backlog and goodput over 180 seconds for the chosen burst size</title>
+    </svg>
+    <p class="godes-toy__status" data-view="status" aria-live="polite"></p>
+    <div class="godes-toy__etcd">
+      <p class="godes-toy__label">The real etcd sweep, seeds 1–3 (click to try that size)</p>
+      <div class="godes-toy__chips" data-chips></div>
+    </div>
+  </div>
+  <figcaption>Fig. 2. Drag the burst size and watch where the toy tips: small bursts drain, a medium one drains late, and from about 1,000 extra writes the retries and wasted work keep the backlog growing long after the burst ends. The chips are what GoDES measured on a real three-member etcd cluster in the same shape of world. The toy itself is a small deterministic model in the page, tuned to tip at the same sizes; turn the remedy on and every size recovers.</figcaption>
+</figure>
+<script>
+  (() => {
+    const root = document.currentScript.previousElementSibling;
+    const $ = (sel) => root.querySelector(sel);
+    const P = { lambda: 6, deadline: 0.5, retryDelay: 0.25, attempts: 2, mu: 30, q0: 1200, burstAt: 60, burstLen: 10, horizon: 180 };
+    const etcd = [[0, "recovered"], [250, "recovered"], [500, "late"], [1000, "stuck"], [1500, "stuck"]];
+
+    const simulate = (burst, dropExpired) => {
+      const dt = 0.1, steps = Math.round(P.horizon / dt), queue = [], backlog = [], goodput = [];
+      let head = 0, clients = [], acc = 0, svc = 0;
+      for (let s = 0; s < steps; s++) {
+        const t = s * dt;
+        const inBurst = t >= P.burstAt && t < P.burstAt + P.burstLen;
+        acc += (P.lambda + (inBurst ? burst / P.burstLen : 0)) * dt;
+        while (acc >= 1) { acc -= 1; const c = { sent: t, n: 1, retryAt: -1, live: true }; clients.push(c); queue.push({ c, n: 1 }); }
+        for (const c of clients) if (c.live && c.retryAt >= 0 && t >= c.retryAt) { c.retryAt = -1; c.n++; c.sent = t; queue.push({ c, n: c.n }); }
+        svc += P.mu / (1 + (queue.length - head) / P.q0) * dt;
+        let good = 0;
+        while (svc >= 1 && head < queue.length) {
+          const a = queue[head++];
+          const current = a.c.live && a.c.retryAt < 0 && a.n === a.c.n;
+          if (!current && dropExpired) continue;
+          svc -= 1;
+          if (current) { a.c.live = false; good++; }
+        }
+        if (head >= queue.length) svc = Math.min(svc, 1);
+        for (const c of clients) {
+          if (!c.live || c.retryAt >= 0 || t - c.sent < P.deadline) continue;
+          if (c.n >= P.attempts) c.live = false; else c.retryAt = t + P.retryDelay;
+        }
+        if (s % 50 === 0) { clients = clients.filter((c) => c.live); if (head > 4096) { queue.splice(0, head); head = 0; } }
+        backlog.push(queue.length - head);
+        goodput.push(good / dt);
+      }
+      return { backlog, goodput };
+    };
+
+    // Recovered once the backlog stays at or under one second of arrivals for 5 s.
+    const outcome = ({ backlog }) => {
+      const end = (P.burstAt + P.burstLen) * 10, hold = 50;
+      for (let i = end; i + hold <= backlog.length; i++) {
+        if (backlog.slice(i, i + hold).every((b) => b <= P.lambda)) {
+          const after = Math.round((i - end) / 10);
+          return { state: after <= 30 ? "recovered" : "late", after };
+        }
+      }
+      const n = backlog.length;
+      return { state: "stuck", growing: backlog[n - 1] >= backlog[n - 501] };
+    };
+
+    const svgNS = "http://www.w3.org/2000/svg";
+    const el = (name, attrs, text) => {
+      const e = document.createElementNS(svgNS, name);
+      for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+      if (text != null) e.textContent = text;
+      return e;
+    };
+    const niceMax = (v) => { const steps = [50, 100, 250, 500, 1000, 2500, 5000, 10000, 25000]; return steps.find((s) => s >= v) || v; };
+
+    const draw = (run) => {
+      const svg = $("[data-chart]");
+      svg.querySelectorAll(":not(title)").forEach((n) => n.remove());
+      // One user unit per CSS pixel, so labels stay 11px on a phone instead of scaling down.
+      const w = Math.round(Math.min(640, Math.max(300, svg.getBoundingClientRect().width || 640)));
+      svg.setAttribute("viewBox", `0 0 ${w} 250`);
+      const x0 = 46, x1 = w - 12, xs = (t) => x0 + (t / P.horizon) * (x1 - x0);
+      const panels = [
+        { top: 10, h: 92, label: "backlog (writes waiting)", data: run.backlog, max: niceMax(Math.max(...run.backlog, 1)) },
+        { top: 132, h: 92, label: "goodput (acknowledged in time, per s)", data: run.goodput.map((_, i, g) => g.slice(Math.max(0, i - 9), i + 1).reduce((a, b) => a + b, 0) / Math.min(10, i + 1)), max: 30 },
+      ];
+      for (const p of panels) {
+        const ys = (v) => p.top + p.h - (Math.min(v, p.max) / p.max) * p.h;
+        svg.append(el("rect", { x: xs(P.burstAt), y: p.top, width: xs(P.burstAt + P.burstLen) - xs(P.burstAt), height: p.h, class: "gt-burst" }));
+        svg.append(el("line", { x1: x0, x2: x1, y1: p.top + p.h, y2: p.top + p.h, class: "gt-axis" }));
+        svg.append(el("text", { x: x0 - 6, y: p.top + 8, class: "gt-tick", "text-anchor": "end" }, p.max.toLocaleString("en")));
+        svg.append(el("text", { x: x0 - 6, y: p.top + p.h, class: "gt-tick", "text-anchor": "end" }, "0"));
+        svg.append(el("text", { x: x0 + 6, y: p.top + 10, class: "gt-label" }, p.label));
+        const pts = p.data.filter((_, i) => i % 5 === 0).map((v, i) => `${xs(i * 0.5).toFixed(1)},${ys(v).toFixed(1)}`).join(" ");
+        svg.append(el("polyline", { points: pts, class: "gt-line" }));
+      }
+      svg.append(el("text", { x: xs(P.burstAt + P.burstLen) + 4, y: panels[0].top + panels[0].h - 4, class: "gt-tick" }, "burst"));
+      for (const t of [0, 60, 120, 180]) svg.append(el("text", { x: xs(t), y: 245, class: "gt-tick", "text-anchor": t === 0 ? "start" : t === P.horizon ? "end" : "middle" }, `${t} s`));
+    };
+
+    const describe = (burst, o, remedy) => {
+      const etcdRow = etcd.find(([b]) => b === burst);
+      const toy = o.state === "recovered"
+        ? (burst === 0 ? "No burst, nothing to recover from." : o.after <= 1 ? "Recovered: the backlog cleared as soon as the burst ended." : `Recovered: the backlog cleared ${o.after} s after the burst ended.`)
+        : o.state === "late"
+          ? `Recovered late: a 10 s burst took ${o.after} s to clear.`
+          : o.growing
+            ? `Stuck: the burst ended at 70 s, but the backlog is still growing at ${P.horizon} s and almost nothing is acknowledged in time.`
+            : `Still stuck when the run ends at ${P.horizon} s, though the backlog is shrinking, so a longer run would recover.`;
+      const real = remedy ? "" : etcdRow ? ` etcd at this size: ${etcdRow[1]}.` : " This size was not in the etcd sweep.";
+      return `Toy: ${toy}${real}`;
+    };
+
+    const update = () => {
+      const burst = Number($("[data-burst]").value), remedy = $("[data-remedy]").checked;
+      const run = simulate(burst, remedy), o = outcome(run);
+      $('[data-view="burst"]').textContent = burst.toLocaleString("en");
+      draw(run);
+      root.dataset.state = o.state;
+      $('[data-view="status"]').textContent = describe(burst, o, remedy);
+      root.querySelectorAll("[data-chips] button").forEach((b) => b.setAttribute("aria-pressed", String(Number(b.dataset.size) === burst)));
+    };
+
+    for (const [size, state] of etcd) {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.dataset.size = size;
+      b.className = `is-${state}`;
+      b.innerHTML = `<strong>${size.toLocaleString("en")}</strong> ${state}`;
+      b.addEventListener("click", () => { $("[data-burst]").value = size; update(); });
+      $("[data-chips]").append(b);
+    }
+    $("[data-burst]").addEventListener("input", update);
+    $("[data-remedy]").addEventListener("change", update);
+    let lastWidth = 0;
+    new ResizeObserver(([entry]) => {
+      const width = Math.round(entry.contentRect.width);
+      if (width && Math.abs(width - lastWidth) > 8) { lastWidth = width; update(); }
+    }).observe($("[data-chart]"));
+    update();
+  })();
+</script>

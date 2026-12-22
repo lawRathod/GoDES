@@ -1,19 +1,67 @@
 {{ define "main" }}
+  {{- $paper := .Params.paper -}}
+  {{- $sections := slice -}}
+  {{- range .Fragments.Headings -}}
+    {{- if eq .Level 2 -}}{{- $sections = $sections | append . -}}{{- end -}}
+    {{- range .Headings -}}
+      {{- if eq .Level 2 -}}{{- $sections = $sections | append . -}}{{- end -}}
+    {{- end -}}
+  {{- end -}}
   <div class="hx:mx-auto hx:flex hextra-max-page-width">
     {{ partial "sidebar.html" (dict "context" . "disableSidebar" true) }}
     <main
       id="content"
-      class="hx:w-full hx:break-words hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:pb-8 hx:pt-8 hx:md:pt-12 hx:pl-[max(env(safe-area-inset-left),1.5rem)] hx:pr-[max(env(safe-area-inset-right),1.5rem)]"
+      class="godes-paper hx:w-full hx:break-words hx:min-h-[calc(100vh-var(--hextra-navbar-height))] hx:min-w-0 hx:pb-8 hx:pt-8 hx:md:pt-12 hx:pl-[max(env(safe-area-inset-left),1.5rem)] hx:pr-[max(env(safe-area-inset-right),1.5rem)]"
     >
       {{ partial "custom/page-begin.html" . }}
-      <div class="hx:flex hx:flex-col hx:items-start">
+      <aside class="godes-paper__toc" aria-label="Contents">
+        <p class="godes-paper__toc-title">Contents</p>
+        <ol>
+          {{- range $i, $h := $sections }}
+            <li><a href="#{{ $h.ID }}" data-toc-link><span>{{ printf "%02d" (add $i 1) }}</span>{{ $h.Title | plainify }}</a></li>
+          {{- end }}
+        </ol>
+      </aside>
+      <article class="godes-paper__body">
+        {{- with $paper }}
+          <header class="godes-paper__head">
+            <h1>{{ .title }}</h1>
+            <p class="godes-paper__subtitle">{{ .subtitle }}</p>
+            <p class="godes-paper__meta">{{ .meta }}</p>
+            <nav class="godes-paper__links" aria-label="Quick links">
+              {{- range $i, $l := .links -}}
+                {{- if $i }}<span aria-hidden="true">·</span>{{ end -}}
+                <a href="{{ cond (or (hasPrefix $l.url "https://") (hasPrefix $l.url "#")) $l.url (relURL $l.url) }}">{{ $l.name }}</a>
+              {{- end -}}
+            </nav>
+          </header>
+        {{- end }}
         {{ partial "custom/content-begin.html" . }}
         <div class="content hx:w-full">
           {{ .Content }}
         </div>
         {{ partial "custom/content-end.html" . }}
-      </div>
+      </article>
       {{ partial "custom/page-end.html" . }}
     </main>
   </div>
+  <script>
+    (() => {
+      // Mark the last section whose heading has passed the top third of the viewport.
+      const links = [...document.querySelectorAll("[data-toc-link]")];
+      const headings = links.map((a) => document.getElementById(decodeURIComponent(a.hash.slice(1))));
+      let queued = false;
+      const update = () => {
+        queued = false;
+        const line = window.innerHeight / 3;
+        let current = -1;
+        headings.forEach((h, i) => { if (h && h.getBoundingClientRect().top < line) current = i; });
+        links.forEach((a, i) => a.toggleAttribute("aria-current", i === current));
+      };
+      const schedule = () => { if (!queued) { queued = true; requestAnimationFrame(update); } };
+      addEventListener("scroll", schedule, { passive: true });
+      addEventListener("resize", schedule);
+      update();
+    })();
+  </script>
 {{ end }}
