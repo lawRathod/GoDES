@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"syscall"
 	"testing"
 )
 
@@ -171,6 +172,24 @@ func TestRenameWithoutDirSyncRollsBack(t *testing.T) {
 	must(t, d.Restart("n1"))
 	expect(t, content(t, m, "final"), "v1")
 	expect(t, content(t, m, "tmp"), "v2")
+}
+
+// A truncate by path is journaled like a descriptor's: unsynced, the crash restores the cut
+// bytes. A directory and a missing name are refused.
+func TestTruncateByPathRollsBack(t *testing.T) {
+	d, m := newMount(t, "n1")
+	durableFile(t, m, "f", "0123456789")
+	must(t, m.Truncate("f", 4))
+	expect(t, content(t, m, "f"), "0123")
+	if err := m.Truncate(".", 0); !errors.Is(err, syscall.EISDIR) {
+		t.Fatalf("Truncate of the root = %v, want EISDIR", err)
+	}
+	if err := m.Truncate("missing", 0); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Truncate of a missing name = %v, want not-exist", err)
+	}
+	must(t, d.Crash("n1"))
+	must(t, d.Restart("n1"))
+	expect(t, content(t, m, "f"), "0123456789")
 }
 
 // The control: with the directory sync the rename is durable.

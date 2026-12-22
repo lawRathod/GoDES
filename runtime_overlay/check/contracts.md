@@ -144,7 +144,7 @@ deletion.
 | `hooks/os/dir.hook:25` | ReadDir on a descriptor the interposer opened for a synthetic /proc directory returns the node's current VFS descriptor names as directory entries from memory, without host getdents. | TestContractProcFDListing |
 | `hooks/os/file.hook:27` | Rename moves a file or directory on the node's mount, durable once both parents are fsynced. | TestContractVFSRename |
 | `hooks/os/file_posix.hook:5` | Chtimes sets the modification time the node's mount reports. | TestContractVFSStatAcrossProcesses |
-| `hooks/os/file_unix.hook:12` | readlink routes a synthetic /proc link: /proc/self/exe (and /proc/<the node's simulated pid>/exe) is the node's stable executable path, /proc/self/fd/<n> is the logical target of a VFS descriptor, and every other /proc link is denied and counted. A host link keeps the stock syscall. | TestContractProcExeIdentity |
+| `hooks/os/file_unix.hook:12` | readlink routes a synthetic /proc link: /proc/self/exe (and /proc/<the node's simulated pid>/exe) is the node's stable executable path, /proc/self/fd/<n> is the logical target of a VFS descriptor, and every other /proc link is denied and counted. A name on a node's mount is EINVAL, since the mount keeps no links. A host link keeps the stock syscall. | TestContractProcExeIdentity<br>TestContractVFSPathCalls |
 | `hooks/os/file_unix.hook:5` | Remove unlinks a file or empty directory on the node's mount. | TestContractVFSRemove |
 | `hooks/os/path.hook:5` | RemoveAll removes a tree on the node's mount. | TestContractVFSRemoveAll |
 | `hooks/os/stat.hook:5` | Stat on a mounted path reports the virtual size and the bubble time of the last write, identically in every process; another node's path is refused, and a synthetic /proc or executable path answers with the same regular file a stat of its target reports. | TestContractVFSStatAcrossProcesses<br>TestContractVFSOtherNode<br>TestContractProcSelfIdentity<br>TestContractProcUnknownCounted<br>TestContractProcExeIdentity<br>TestContractProcCPUInfoMemInfo<br>TestContractProcDiskStats |
@@ -157,12 +157,22 @@ deletion.
 | `hooks/syscall/zsyscall_linux_amd64.hook:43` | Fdatasync on a mounted descriptor commits the file's data in the mount, so a crash keeps it. | TestContractVFSFdatasync |
 | `hooks/syscall/zsyscall_linux_amd64.hook:50` | Fsync (os.File.Sync) on a mounted descriptor commits the file's data, or a directory's entries, in the mount, so a crash keeps them and loses what was never synced; a lost-fsync fault returns success without committing. | TestContractVFSFsync<br>TestContractVFSDirSync<br>TestContractVFSDroppedFsync<br>TestContractVFSTornWrite<br>TestContractVFSDiskFaultAccount<br>TestContractFileCostKeysMountedPathsLogically<br>TestContractFileCostFsyncChargesVirtualTime |
 | `hooks/syscall/zsyscall_linux_amd64.hook:57` | Statfs on a path under a node's mount answers with the mount's fixed file system (ext4 magic, 128 GiB of 4096-byte blocks, 8Mi inodes), its free space and inodes following the mount's contents; a disk made with vfs.NewAtLogical answers at its logical name, which does not exist on the host, and a host path keeps the kernel's answer. | TestContractVFSLogicalStatfs |
+| `hooks/syscall/zsyscall_linux_amd64.hook:64` | Chdir (os.Chdir) to a path under a node's mount is refused with EPERM and counted in the interposer's refusals: the process's working directory cannot move to a logical name the host does not have. | TestContractVFSPathCalls |
+| `hooks/syscall/zsyscall_linux_amd64.hook:70` | Fstatfs on a descriptor the interposer opened answers with its mount's fixed file system, the same answer as Statfs on its path, instead of the kernel object's (a memfd's tmpfs). | TestContractVFSLogicalStatfs |
+| `hooks/syscall/zsyscall_linux_amd64.hook:77` | Truncate (os.Truncate) on a path under a node's mount cuts the mount's file, journaled like a descriptor's truncate; a directory is EISDIR. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:18` | Access on a path under a node's mount answers from the mount's own owner permission bits, and ENOENT for a missing name, instead of reaching the host. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:24` | Chmod (os.Chmod) on a path under a node's mount sets the mode the mount reports. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:30` | Chown (os.Chown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:36` | Link (os.Link) with a name on a node's mount is refused with EPERM and counted, and EXDEV between a host path and the mount: the mount keeps no hard links. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux.hook:42` | Symlink (os.Symlink) creating a name on a node's mount is refused with EPERM and counted: the mount keeps no symlinks. | TestContractVFSPathCalls |
+| `hooks/syscall/syscall_linux_amd64.hook:17` | Lchown (os.Lchown) on a path under a node's mount is refused with EPERM and counted: the mount keeps no owners. | TestContractVFSPathCalls |
 | `hooks/runtime/vgetrandom_linux.hook:12` | Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed. | TestContractXSysGetrandom |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:10` | unix.Getegid calls package syscall's virtualised Getegid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:21` | unix.Geteuid calls package syscall's virtualised Geteuid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:32` | unix.Getgid calls package syscall's virtualised Getgid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43` | unix.Getuid calls package syscall's virtualised Getuid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:54` | unix.Statfs calls package syscall's Statfs, so a path under a node's mount answers with the mount's file system instead of reaching the host. | TestContractVFSLogicalStatfs |
+| `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:75` | unix.Fstatfs calls package syscall's Fstatfs, so a descriptor on a node's mount answers with the mount's file system instead of its kernel object's. | TestContractVFSLogicalStatfs |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11` | unix.Getpid calls package syscall's virtualised Getpid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:22` | unix.Getppid calls package syscall's virtualised Getppid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
 | `modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:33` | unix.Gettid calls package syscall's virtualised Gettid instead of x/sys's RawSyscallNoError assembly bypass. | TestContractXSysIdentity |
@@ -298,10 +308,11 @@ deletion.
 | `TestContractVFSENOSPC` | `hooks/internal/poll/fd_unix.hook:13`<br>`hooks/os/file.hook:16` |
 | `TestContractVFSFdatasync` | `hooks/syscall/zsyscall_linux_amd64.hook:43` |
 | `TestContractVFSFsync` | `hooks/syscall/zsyscall_linux_amd64.hook:50` |
-| `TestContractVFSLogicalStatfs` | `hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:57`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:54` |
+| `TestContractVFSLogicalStatfs` | `hooks/os/file.hook:16`<br>`hooks/syscall/zsyscall_linux_amd64.hook:57`<br>`hooks/syscall/zsyscall_linux_amd64.hook:70`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:54`<br>`modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:75` |
 | `TestContractVFSMkdir` | `hooks/os/file.hook:20` |
 | `TestContractVFSOpen` | `hooks/os/file.hook:16` |
 | `TestContractVFSOtherNode` | `hooks/os/file.hook:16`<br>`hooks/os/stat.hook:5` |
+| `TestContractVFSPathCalls` | `hooks/os/file_unix.hook:12`<br>`hooks/syscall/syscall_linux.hook:18`<br>`hooks/syscall/syscall_linux.hook:24`<br>`hooks/syscall/syscall_linux.hook:30`<br>`hooks/syscall/syscall_linux.hook:36`<br>`hooks/syscall/syscall_linux.hook:42`<br>`hooks/syscall/syscall_linux_amd64.hook:17`<br>`hooks/syscall/zsyscall_linux_amd64.hook:64`<br>`hooks/syscall/zsyscall_linux_amd64.hook:77` |
 | `TestContractVFSPwriteJournal` | `hooks/internal/poll/fd_unix.hook:17` |
 | `TestContractVFSRemove` | `hooks/os/file_unix.hook:5` |
 | `TestContractVFSRemoveAll` | `hooks/os/path.hook:5` |

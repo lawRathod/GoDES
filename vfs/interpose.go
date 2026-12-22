@@ -29,7 +29,13 @@ const (
 	opRemoveAll uint32 = 6
 	opRename    uint32 = 7
 	opChtimes   uint32 = 8
-	opStatfs    uint32 = 9 // syscall.Statfs and x/sys unix.Statfs
+	opStatfs    uint32 = 9  // syscall.Statfs and x/sys unix.Statfs
+	opAccess    uint32 = 10 // perm is the access mode
+	opChmod     uint32 = 11 // perm is the mode
+	opTruncPath uint32 = 12 // syscall.Truncate (os.Truncate); a is the size
+	opChdir     uint32 = 13
+	opChown     uint32 = 14 // flag 1 is lchown
+	opLink      uint32 = 15 // name is the old path, name2 the new; flag 1 is symlink
 
 	opWrite    uint32 = 16 // a is the offset, or -1 for the descriptor's own
 	opPwrite   uint32 = 17
@@ -37,6 +43,7 @@ const (
 	opSync     uint32 = 19 // fsync and fdatasync
 	opFstat    uint32 = 20
 	opClose    uint32 = 21
+	opFstatfs  uint32 = 22 // syscall.Fstatfs and x/sys unix.Fstatfs
 )
 
 // chtimesOmit is the a value os.Chtimes passes for a zero mtime.
@@ -45,6 +52,20 @@ const chtimesOmit = math.MinInt64
 var pathOpNames = map[uint32]string{
 	opOpen: "open", opStat: "stat", opLstat: "lstat", opMkdir: "mkdir", opRemove: "remove",
 	opRemoveAll: "removeall", opRename: "rename", opChtimes: "chtimes", opStatfs: "statfs",
+	opAccess: "access", opChmod: "chmod", opTruncPath: "truncate", opChdir: "chdir",
+	opChown: "chown", opLink: "link",
+}
+
+// refusedName is the record name of a call the mount refuses: chown and lchown, link and
+// symlink, chdir.
+func refusedName(op uint32, flag int) string {
+	switch {
+	case op == opChown && flag == 1:
+		return "lchown"
+	case op == opLink && flag == 1:
+		return "symlink"
+	}
+	return pathOpNames[op]
 }
 
 // The file system a mount reports to statfs(2). The values are fixed, so a system that sizes
@@ -79,8 +100,9 @@ func (e *NodeError) Error() string {
 
 func (e *NodeError) Unwrap() error { return ErrOtherNode }
 
-// Interposer routes the os calls a bubble's goroutines make on paths under a node's scratch
-// directory ([Mount.Dir]) to that node's mount. The calling goroutine's node, which the runtime
+// Interposer routes the calls a bubble's goroutines make on paths under a node's mount root
+// ([Mount.Dir]: the host scratch directory, or the logical name of a disk made with
+// [NewAtLogical]) to that node's mount. The calling goroutine's node, which the runtime
 // stamps on every goroutine a node started, must own the mount: a path under another node's
 // mount fails with a [NodeError]. `/proc/self/*`, `/proc/<the node's simulated pid>/*`,
 // `/proc/cpuinfo`, `/proc/meminfo` and `/proc/diskstats` answer from the synthetic view (see
@@ -89,17 +111,23 @@ func (e *NodeError) Unwrap() error { return ErrOtherNode }
 // host unchanged and is counted as a bypass.
 //
 // Routed: os.OpenFile (and Open, Create, ReadFile, WriteFile, CreateTemp), os.Stat and Lstat,
-// (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename and
-// os.Chtimes, and os.Readlink for the synthetic /proc links; on a descriptor it opened,
-// syscall.Fsync and Fdatasync (os.File.Sync included) commit the file or the directory, os.File's
-// Write, WriteAt and Truncate are journaled first, and Close forgets it. Not routed: reads (the
+// (*os.File).Stat, os.Mkdir (and MkdirAll, MkdirTemp), os.Remove, os.RemoveAll, os.Rename,
+// os.Chtimes and os.Readlink (EINVAL on a mount, which keeps no links; the synthetic /proc
+// links answer); syscall.Chmod, Truncate, Access and Statfs, which os.Chmod and os.Truncate
+// reach, and x/sys unix.Statfs; on a descriptor it opened, syscall.Fsync and Fdatasync
+// (os.File.Sync included) commit the file or the directory, os.File's Write, WriteAt and
+// Truncate are journaled first, syscall.Fstatfs and unix.Fstatfs answer like Statfs, and Close
+// forgets it. Refused with EPERM and counted ([Interposer.Refused]): syscall.Chown, Lchown,
+// Link, Symlink and Chdir on a mount path, since the mount keeps no owners or links and the
+// process's working directory cannot move to a name the host lacks. Not routed: reads (the
 // descriptor reads the kernel object directly, and bbolt's mmap reads are neither charged nor
 // faulted), writes that bypass internal/poll (raw syscall.Write, writev, copy_file_range, a
-// writable mmap), and os.Truncate, Link, Symlink, Chmod and Chown by path. Directory entries read through a routed directory
-// descriptor report files as symlinks, the scratch mirror's own type.
+// writable mmap), the *at variants called directly, (*os.File).Chmod and Chown, and x/sys path
+// calls other than Statfs. Directory entries read through a routed directory descriptor report
+// files as symlinks, the scratch mirror's own type.
 //
-// Outside a bubble nothing is routed: a host path under the scratch directory reaches the live
-// bytes through the mirror.
+// Outside a bubble nothing is routed: a host path under a scratch directory reaches the live
+// bytes through the mirror, and a logical name does not exist on the host.
 type Interposer struct {
 	d        *Disk
 	nodeName func(uint32) string
@@ -107,6 +135,7 @@ type Interposer struct {
 	mu         sync.Mutex
 	fds        map[int]*hookFD
 	bypass     map[string]uint64
+	refused    map[string]uint64
 	procDenied map[string]uint64
 }
 
@@ -131,7 +160,7 @@ func Install(d *Disk, nodeName func(index uint32) string) (*Interposer, error) {
 	if nodeName == nil {
 		nodeName = seam.NodeNameAt
 	}
-	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}, procDenied: map[string]uint64{}}
+	ip := &Interposer{d: d, nodeName: nodeName, fds: map[int]*hookFD{}, bypass: map[string]uint64{}, refused: map[string]uint64{}, procDenied: map[string]uint64{}}
 	if !active.CompareAndSwap(nil, ip) {
 		return nil, errors.New("vfs: an interposer is already installed")
 	}
@@ -220,6 +249,31 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 			}
 		}
 	}
+	if op == opLink {
+		// A mount keeps no links: a hard link would need a second name for one inode in both
+		// namespaces, and a symlink a third entry kind. The call is refused and counted rather
+		// than left to the host, where the logical name does not exist. A symlink's old name is
+		// its target text, not a path the call resolves.
+		m2, _, err := ip.resolve(node, name2)
+		if err != nil {
+			return r, 0, 0, 0, 0, true, err
+		}
+		var m1 *Mount
+		if flag != 1 {
+			if m1, _, err = ip.resolve(node, name); err != nil {
+				return r, 0, 0, 0, 0, true, err
+			}
+		}
+		switch {
+		case m1 == nil && m2 == nil:
+			ip.countBypass(refusedName(op, flag))
+			return r, 0, 0, 0, 0, false, nil
+		case flag != 1 && m1 != m2:
+			return r, 0, 0, 0, 0, true, syscall.EXDEV
+		}
+		ip.countRefused(refusedName(op, flag))
+		return r, 0, 0, 0, 0, true, syscall.EPERM
+	}
 	m, lp, err := ip.resolve(node, name)
 	if err != nil {
 		return r, 0, 0, 0, 0, true, err
@@ -230,7 +284,7 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 		case err != nil:
 			return r, 0, 0, 0, 0, true, err
 		case m == nil && m2 == nil:
-			ip.countBypass(op)
+			ip.countBypass(pathOpNames[op])
 			return r, 0, 0, 0, 0, false, nil
 		case m != m2:
 			return r, 0, 0, 0, 0, true, syscall.EXDEV
@@ -240,7 +294,7 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 		return r, 0, 0, 0, 0, true, bare(m.rename(lp, lp2, false))
 	}
 	if m == nil {
-		ip.countBypass(op)
+		ip.countBypass(refusedName(op, flag))
 		return r, 0, 0, 0, 0, false, nil
 	}
 	switch op {
@@ -248,10 +302,24 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 		if _, err = m.Stat(lp); err != nil {
 			return r, 0, 0, 0, 0, true, bare(err)
 		}
-		used, files := m.usage()
-		// The overlay fills Statfs_t from these: r total inodes, size total bytes, mtime used
-		// bytes, ino used inodes, mode the file system magic.
-		return statfsFiles, statfsBytes, statfsMagic, used, files, true, nil
+		return statfsAnswer(m)
+	case opAccess:
+		var fi FileInfo
+		if fi, err = m.Stat(lp); err == nil {
+			// The node owns every file on its mount, so the owner bits decide.
+			if want := fs.FileMode(perm & 7); (fi.Mode.Perm()>>6)&want != want {
+				err = syscall.EACCES
+			}
+		}
+	case opChmod:
+		err = m.Chmod(lp, fs.FileMode(perm))
+	case opTruncPath:
+		err = m.Truncate(lp, a)
+	case opChdir, opChown:
+		// chdir would move the whole process's working directory to a name the host does not
+		// have, and the mount keeps no owners.
+		ip.countRefused(refusedName(op, flag))
+		err = syscall.EPERM
 	case opOpen:
 		r, err = ip.open(m, lp, flag, fs.FileMode(perm))
 	case opStat, opLstat:
@@ -284,10 +352,31 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 	return r, 0, 0, 0, 0, true, bare(err)
 }
 
-func (ip *Interposer) countBypass(op uint32) {
+func (ip *Interposer) countBypass(name string) {
 	ip.mu.Lock()
-	ip.bypass[pathOpNames[op]]++
+	ip.bypass[name]++
 	ip.mu.Unlock()
+}
+
+func (ip *Interposer) countRefused(name string) {
+	ip.mu.Lock()
+	ip.refused[name]++
+	ip.mu.Unlock()
+}
+
+// Refused is the number of calls, by operation name, that a mount refused with EPERM because
+// it does not model them: chown, lchown, link, symlink and chdir on a path under a mount.
+func (ip *Interposer) Refused() map[string]uint64 {
+	ip.mu.Lock()
+	defer ip.mu.Unlock()
+	return maps.Clone(ip.refused)
+}
+
+// statfsAnswer is statfs(2) for m in the overlay's encoding: r total inodes, size total bytes,
+// mtime used bytes, ino used inodes, mode the file system magic.
+func statfsAnswer(m *Mount) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
+	used, files := m.usage()
+	return statfsFiles, statfsBytes, statfsMagic, used, files, true, nil
 }
 
 // bare strips the logical-path wrapper the mount puts on an error: the os hook wraps it again
@@ -333,7 +422,18 @@ func (ip *Interposer) readlink(node uint32, name string) (string, bool, error) {
 		ip.countProcDenied(key)
 		return "", true, syscall.ENOENT
 	}
-	return "", false, nil
+	// A mount keeps no links, so readlink of any name on it is EINVAL, or the stat's error.
+	m, lp, err := ip.resolve(node, name)
+	switch {
+	case err != nil:
+		return "", true, err
+	case m == nil:
+		return "", false, nil
+	}
+	if _, err := m.Stat(lp); err != nil {
+		return "", true, bare(err)
+	}
+	return "", true, syscall.EINVAL
 }
 
 func (ip *Interposer) abs(name string) (string, bool) {
@@ -427,6 +527,12 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 	ip.mu.Unlock()
 	if h == nil || op == opClose {
 		return r, 0, 0, 0, 0, false, nil
+	}
+	if op == opFstatfs && h.m != nil {
+		// The same fixed file system as statfs on the path. Pebble asks this of every file it
+		// opens (sync_file_range is allowed on ext4 and XFS), and the descriptor's own kernel
+		// object is a memfd, or a host file when memfd_create is unavailable.
+		return statfsAnswer(h.m)
 	}
 	if h.proc != nil {
 		switch op {

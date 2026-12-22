@@ -73,9 +73,22 @@ func hostMkdir(p string) error {
 	return nil
 }
 
+// hostSymlink makes the trap itself: package syscall's Symlink is hooked, and a name under the
+// scratch directory of a disk made with NewAt is a mount path it refuses. RawSyscall, like the
+// inode I/O below: symlinkat on the scratch directory does not block.
 func hostSymlink(target, p string) error {
-	if err := syscall.Symlink(target, p); err != nil {
+	tp, err := syscall.BytePtrFromString(target)
+	if err != nil {
 		return &os.LinkError{Op: "symlink", Old: target, New: p, Err: err}
+	}
+	pp, err := syscall.BytePtrFromString(p)
+	if err != nil {
+		return &os.LinkError{Op: "symlink", Old: target, New: p, Err: err}
+	}
+	cwd := _AT_FDCWD
+	_, _, e := syscall.RawSyscall(syscall.SYS_SYMLINKAT, uintptr(unsafe.Pointer(tp)), uintptr(cwd), uintptr(unsafe.Pointer(pp)))
+	if e != 0 {
+		return &os.LinkError{Op: "symlink", Old: target, New: p, Err: e}
 	}
 	return nil
 }

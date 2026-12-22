@@ -41,9 +41,11 @@
 //
 // # Interposition
 //
-// [Install] routes a bubble's os calls on paths under a node's scratch directory to that node's
-// mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, and fsync, fdatasync,
-// write, pwrite and ftruncate on the descriptors it opened. The same interposer answers
+// [Install] routes a bubble's calls on paths under a node's mount root ([Mount.Dir]) to that
+// node's mount (see [Interposer]): open, stat, mkdir, rename, remove, chtimes, chmod, truncate,
+// access, readlink and statfs, and fsync, fdatasync, write, pwrite, ftruncate and fstatfs on the
+// descriptors it opened; chown, lchown, link, symlink and chdir there are refused with EPERM and
+// counted. The same interposer answers
 // `/proc/self/*` (and `/proc/<the node's simulated pid>/*`), `/proc/cpuinfo`, `/proc/meminfo`
 // and `/proc/diskstats` from a small synthetic view built from the node's identity, its open VFS
 // descriptors and its mounted disk; every other path under /proc is ENOENT and is counted.
@@ -418,16 +420,20 @@ func (m *Mount) SetFaults(f Faults) {
 	m.faults = f
 }
 
-// usage is the mount's live footprint for statfs: the bytes of its files and its file and
-// directory count.
+// statfsBlock is the block size statfs reports; usage rounds to it.
+const statfsBlock = 4096
+
+// usage is the mount's live footprint for statfs, as ext4 allocates it: each file's bytes
+// rounded up to whole blocks, one block per directory, and its file and directory count.
 func (m *Mount) usage() (bytes int64, files uint64) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, n := range m.inodes {
 		if sz, err := n.size(); err == nil {
-			bytes += sz
+			bytes += (sz + statfsBlock - 1) / statfsBlock * statfsBlock
 		}
 	}
+	bytes += int64(len(m.dirs)) * statfsBlock
 	return bytes, uint64(len(m.inodes) + len(m.dirs))
 }
 
@@ -923,6 +929,50 @@ func (m *Mount) Chtimes(name string, mtime time.Time) error {
 		m.inodes[e.id].mtime = mtime.UnixNano()
 	}
 	return nil
+}
+
+// Chmod sets name's permission bits; the setuid, setgid and sticky bits are not kept. Like an
+// mtime, the bits are metadata a crash keeps as they were last set.
+func (m *Mount) Chmod(name string, mode fs.FileMode) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	e, err := m.lookup(p, false)
+	if err != nil {
+		return &fs.PathError{Op: "chmod", Path: p, Err: err}
+	}
+	if e.dir {
+		m.dirs[e.id].perm = mode & fs.ModePerm
+	} else {
+		m.inodes[e.id].perm = mode & fs.ModePerm
+	}
+	return nil
+}
+
+// Truncate sets name's size, as os.Truncate does: a shrink is journaled like a descriptor's
+// Truncate, so a crash before the next sync restores the cut bytes.
+func (m *Mount) Truncate(name string, size int64) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if err := m.up(); err != nil {
+		return err
+	}
+	p := cleanDir(name)
+	e, err := m.lookup(p, false)
+	switch {
+	case err != nil:
+		return &fs.PathError{Op: "truncate", Path: p, Err: err}
+	case e.dir:
+		return &fs.PathError{Op: "truncate", Path: p, Err: syscall.EISDIR}
+	case size < 0:
+		return &fs.PathError{Op: "truncate", Path: p, Err: syscall.EINVAL}
+	}
+	n := m.inodes[e.id]
+	n.mtime = now()
+	return n.truncate(size)
 }
 
 // FileInfo is the virtual view of one file or directory.

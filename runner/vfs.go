@@ -22,6 +22,9 @@ type VFSRecord struct {
 	// Bypass counts, by os operation, the bubble's path calls the disk did not own: a path under
 	// no node's mount reached the host file system.
 	Bypass map[string]uint64 `json:"vfs_bypass"`
+	// Refused counts, by operation, the calls on a path under a mount that the disk does not
+	// model and failed with EPERM: chown, lchown, link, symlink and chdir.
+	Refused map[string]uint64 `json:"vfs_refused,omitempty"`
 	// ProcDenied counts, by normalized path below /proc, the reads the synthetic
 	// view refused with ENOENT. It is present when a run tried to read a path the
 	// view does not synthesize (for example /proc/self/maps, /proc/net/tcp or
@@ -394,7 +397,7 @@ func (a *armDisk) close() (*VFSRecord, error) {
 		return nil, a.installErr
 	}
 	a.ip.Uninstall()
-	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), ProcDenied: a.ip.ProcDenied(), Reads: vfsReadsNote}
+	rec := &VFSRecord{Mounts: append([]string(nil), a.mounts...), Bypass: a.ip.Bypass(), Refused: a.ip.Refused(), ProcDenied: a.ip.ProcDenied(), Reads: vfsReadsNote}
 	sort.Strings(rec.Mounts)
 	err := a.disk.Close()
 	a.disk, a.ip = nil, nil

@@ -147,6 +147,29 @@ func TestNewAtLogical(t *testing.T) {
 		if fi, err := os.Stat(filepath.Join(base, "n1")); err != nil || !fi.IsDir() {
 			t.Fatalf("host mirror base/n1: %v", err)
 		}
+		if _, err := os.Lstat(m.Dir()); !errors.Is(err, fs.ErrNotExist) {
+			t.Fatalf("logical name %s exists on the host: %v", m.Dir(), err)
+		}
+		// The logical root, a path below it, and names that only share its prefix.
+		ip := &Interposer{d: d, nodeName: func(uint32) string { return "n1" }}
+		for _, c := range []struct {
+			path, rel string
+			on        bool
+		}{
+			{m.Dir(), ".", true},
+			{m.Dir() + "/", ".", true},
+			{m.Dir() + "/a/b", "a/b", true},
+			{m.Dir() + "/a/../c", "c", true},
+			{m.Dir() + "0", "", false},
+			{m.Dir() + "0/x", "", false},
+			{m.Dir() + "/..", "", false},
+			{"/tmp/godes-test-disk-n", "", false},
+		} {
+			got, rel, err := ip.resolve(0, c.path)
+			if err != nil || (got != nil) != c.on || rel != c.rel {
+				t.Fatalf("resolve(%q) = mount %v, %q, %v; want on=%v %q", c.path, got != nil, rel, err, c.on, c.rel)
+			}
+		}
 		dirs = append(dirs, m.Dir())
 		must(t, d.Close())
 	}

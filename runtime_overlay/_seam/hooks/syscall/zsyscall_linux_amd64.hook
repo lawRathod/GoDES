@@ -60,3 +60,22 @@
 	if ok, err := dstVFSStatfs(path, buf); ok {
 		return err
 	}
+
+@@ after[goos=linux,goarch=amd64]	func Chdir(path string) (err error) {
+	// The process's working directory cannot move to a logical mount name the host lacks.
+	if ok, err := dstVFSPathOp(dstVFSOpChdir, path, "", 0, 0, 0); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Fstatfs(fd int, buf *Statfs_t) (err error) {
+	// A descriptor on a simulated disk reports the mount's file system, as Statfs on its path
+	// does; Pebble checks it on every file before it uses sync_file_range.
+	if ok, err := dstVFSFstatfs(fd, buf); ok {
+		return err
+	}
+
+@@ after[goos=linux,goarch=amd64]	func Truncate(path string, length int64) (err error) {
+	// os.Truncate reaches here: a file under a simulated disk is cut in the mount, journaled.
+	if ok, err := dstVFSPathOp(dstVFSOpTruncPath, path, "", 0, 0, length); ok {
+		return err
+	}

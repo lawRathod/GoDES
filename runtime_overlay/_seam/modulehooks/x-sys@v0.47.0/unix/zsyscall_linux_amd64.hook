@@ -71,3 +71,19 @@ func Statfs(path string, buf *Statfs_t) (err error) {
 	// layout on linux/amd64.
 	return syscall.Statfs(path, (*syscall.Statfs_t)(unsafe.Pointer(buf)))
 }
+
+@@ replace <<<
+func Fstatfs(fd int, buf *Statfs_t) (err error) {
+	_, _, e1 := Syscall(SYS_FSTATFS, uintptr(fd), uintptr(unsafe.Pointer(buf)), 0)
+	if e1 != 0 {
+		err = errnoErr(e1)
+	}
+	return
+}
+>>>
+func Fstatfs(fd int, buf *Statfs_t) (err error) {
+	// Pebble's sync_file_range check calls this on every file it opens. Package syscall's
+	// wrapper answers a descriptor on a simulated disk first and otherwise makes the same one
+	// fstatfs(2).
+	return syscall.Fstatfs(fd, (*syscall.Statfs_t)(unsafe.Pointer(buf)))
+}

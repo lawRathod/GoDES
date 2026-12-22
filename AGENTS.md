@@ -271,8 +271,13 @@ backwards: fix a violation rather than listing it.
   returns its root; etcd's data directory is one). The root is the logical `/tmp/godes-disk-<node>`
   in every process: the host mirror keeps its unique directory, which never reaches the bubble, so
   a system that records its data path writes the same bytes. A `statfs` (`syscall.Statfs`, and
-  `unix.Statfs` through the x/sys copy) on a mount path reports a fixed ext4 filesystem of 128 GiB
-  and 8Mi inodes whose used blocks are the mount's own bytes. `vfs_bypass` counts, by os operation, the
+  `unix.Statfs` through the x/sys copy) on a mount path, or an `fstatfs` on a descriptor opened
+  there, reports a fixed ext4 filesystem of 128 GiB and 8Mi inodes; its used blocks are each
+  file's bytes rounded up to 4 KiB plus one block per directory. On a mount path `os.Chmod`,
+  `os.Truncate` and `syscall.Access` act on the mount and `os.Readlink` is EINVAL (it keeps no
+  links), while `Chown`, `Lchown`, `Link`, `Symlink` and `Chdir` fail with EPERM and are counted
+  by operation in `vfs_refused`; a direct `*at` syscall and x/sys path calls other than `Statfs`
+  are not routed and fail with ENOENT on the logical name. `vfs_bypass` counts, by os operation, the
   bubble's path calls under no mount (they reached the host). `proc_denied` counts, by normalized
   path below `/proc`, the reads the synthetic view refused with ENOENT: `self/maps` and other
   unknown self entries, `pid/fd/<n>` for another simulated pid, and top-level paths such as
