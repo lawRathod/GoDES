@@ -92,6 +92,11 @@ menu:
       pageRef: /get-started/bench
       parent: get-started
       weight: 2
+    - identifier: antithesis
+      name: Antithesis SDK tests
+      pageRef: /get-started/antithesis
+      parent: get-started
+      weight: 3
     - identifier: kvstore-tour
       name: The kvstore tour
       pageRef: /examples/bench
