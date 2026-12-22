@@ -15,6 +15,10 @@ type Config struct {
 	// Store is where the node keeps its Pebble store: "disk" for the node's simulated disk
 	// (runner.Env.Mount), or "mem" for Pebble's in-memory filesystem.
 	Store string `json:"store"`
+	// HoldMs is how long, in virtual milliseconds, the node runs idle between the writes and the
+	// read-back, so its periodic work (liveness heartbeats, lease renewals, the disk monitor, jobs)
+	// runs inside the world.
+	HoldMs int `json:"hold_ms"`
 
 	pinErr string
 }
@@ -28,10 +32,14 @@ func SampleConfig(seed int64) Config {
 		c.pinErr = err.Error()
 	} else if c.Rows <= 0 {
 		c.pinErr = fmt.Sprintf("cockroach: rows=%d, want at least 1", c.Rows)
+	} else if c.HoldMs < 0 {
+		c.pinErr = fmt.Sprintf("cockroach: hold_ms=%d, want 0 or more", c.HoldMs)
 	} else if c.Store != "disk" && c.Store != "mem" {
 		c.pinErr = fmt.Sprintf("cockroach: store=%q, want disk or mem", c.Store)
 	}
 	return c
 }
 
-func (c Config) String() string { return fmt.Sprintf("rows=%d store=%s", c.Rows, c.Store) }
+func (c Config) String() string {
+	return fmt.Sprintf("rows=%d store=%s hold_ms=%d", c.Rows, c.Store, c.HoldMs)
+}

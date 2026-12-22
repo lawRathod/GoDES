@@ -11,6 +11,7 @@ import (
 	"github.com/cockroachdb/cockroach/pkg/base"
 	"github.com/cockroachdb/cockroach/pkg/server"
 	"github.com/cockroachdb/cockroach/pkg/testutils/serverutils"
+	"github.com/cockroachdb/cockroach/pkg/util"
 	_ "github.com/lib/pq"
 
 	"github.com/lawRathod/GoDES/runner"
@@ -24,6 +25,11 @@ func init() {
 	// CockroachDB's own in-process server constructor. Registering it is what its package tests do
 	// in TestMain; the factory is process-global, so it is set once here.
 	serverutils.InitTestServerFactory(server.TestServerFactory)
+	// An insecure test server listens on util.IsolatedTestAddr, a 127.a.b.c address drawn in
+	// package init from the main goroutine's random stream. That stream's position at init
+	// follows the host (it moves with wall time between processes of one seed), and the address
+	// reaches the node status in the WAL, so fix it here before any server starts.
+	util.IsolatedTestAddr = util.NewUnresolvedAddr("tcp", "127.0.0.1:0")
 }
 
 // System is one CockroachDB world: a single-node cluster and a SQL connection to it over the
@@ -102,6 +108,7 @@ func (s *System) Drive(t *testing.T) error {
 		s.writeLat = append(s.writeLat, time.Since(t0))
 		s.acked[i] = v
 	}
+	time.Sleep(time.Duration(s.cfg.HoldMs) * time.Millisecond)
 	rows, err := s.db.QueryContext(ctx, `SELECT k, v FROM kv`)
 	if err != nil {
 		s.readErr = err.Error()

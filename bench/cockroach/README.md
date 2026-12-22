@@ -13,6 +13,7 @@ go tool godes bench cockroach -seed 1 -pin store=mem -pin rows=200
 |---|---|---|
 | `rows` | 50 | Single-row INSERTs, one implicit transaction each. |
 | `store` | `disk` | `disk` is the node's simulated disk; `mem` is Pebble's in-memory filesystem. |
+| `hold_ms` | 0 | Virtual milliseconds the node runs idle between the writes and the read-back, so liveness heartbeats, lease renewals and the disk monitor run inside the world. |
 
 | Check | Fails when |
 |---|---|
@@ -24,23 +25,27 @@ go tool godes bench cockroach -seed 1 -pin store=mem -pin rows=200
 CockroachDB does not check in its generated Go code (protobufs, stringers, the SQL parser), and
 the module proxy stops at v20.2, so `go get` cannot build a current release. The module replaces
 `github.com/cockroachdb/cockroach` with `./third_party/cockroach`, a release checkout after
-CockroachDB's own code generation. It is ignored by git; a symlink is fine.
+CockroachDB's own code generation. It is ignored by git; a symlink is fine. If `bazel` is missing,
+put bazelisk on `PATH` as `bazel` (from `github.com/bazelbuild/bazelisk/releases`); it downloads
+the release `.bazelversion` names.
 
 ```sh
 git clone --depth 1 --branch v26.2.15 https://github.com/cockroachdb/cockroach <dir>
 cd <dir>
+git submodule update --init --depth 1 c-deps/proj  # pkg/geo/geoproj's cgo includes c-deps/proj/src
 printf 'build --config=dev\nbuild --config=nolintonbuild\ntest --test_tmpdir=/tmp/cockroach\n' > .bazelrc.user
-bazel run //pkg/gen:code    # bazelisk; about 20 minutes on 5 cores
+bazel run //pkg/gen:code    # bazelisk; 20 to 35 minutes on 5 cores
 bazel run //pkg/cmd/generate-cgo:generate-cgo "--run_under=cd $PWD && "
 bazel shutdown              # the idle server holds about 2 GB
 git apply <GoDES>/bench/cockroach/patch/*.patch
+mkdir -p <GoDES>/bench/cockroach/third_party
 ln -s <dir> <GoDES>/bench/cockroach/third_party/cockroach
 ```
 
 `//pkg/gen:code` writes the generated Go code. `generate-cgo` fetches CockroachDB's prebuilt PROJ,
 jemalloc and krb5 archives into `<dir>/bin/c-deps` and writes the `zcgo_flags.go` files that point
 cgo at them; the link needs PROJ (`pkg/geo/geoproj`). The first build of the bench through the
-overlay takes about 20 minutes and peaks near 3 GB.
+overlay takes 20 to 35 minutes and peaks near 3 GB.
 
 ## Local patches
 
@@ -51,6 +56,13 @@ overlay takes about 20 minutes and peaks near 3 GB.
   land at a wall-clock dependent point in the simulated schedule, so two processes on one seed
   traced differently by exactly that goroutine's events. The bench's server logs to stderr and has
   no file sink, so the daemon had nothing to flush.
+
+The bench also sets one CockroachDB variable before any server starts. An insecure test server
+listens on `util.IsolatedTestAddr`, a `127.a.b.c` address drawn in package `init`. The draw comes
+from the main goroutine's seeded stream, but its position there at init depends on host wall time:
+one binary launched the same way reached ordinals 2212, 2213 and 2214 on different minutes. The
+address is written into the node status in Pebble's WAL, so two processes on one seed wrote
+different bytes. The bench sets it to `127.0.0.1:0`.
 
 ## Build tags
 
@@ -66,12 +78,13 @@ The registered bench adds two tags to the usual ones:
 
 There is no fault cell, no multi-node cluster and no time series yet. CockroachDB keeps
 process-global state (cluster settings, metrics, log sinks, the test server factory), so the bench
-runs one bubble per process and does not set `Determinism`; `go tool godes bench determinism
-cockroach -n 3 -seeds 1,2` compares separate processes instead, and passes for both stores. The
-module is not in the Makefile's `MODULES` list, because a clean clone has no generated tree.
+runs one bubble per process and does not set `Determinism`; `go tool godes bench determinism`
+compares separate processes instead. With `-pin hold_ms=15000`, records, timelines and traces
+were identical across 3 processes for each of seeds 1, 2 and 3 on the disk store, and across 5
+processes per seed (10 for seed 1) on the mem store. The module is not in the Makefile's
+`MODULES` list, because a clean clone has no generated tree.
 
-With `store=disk` the node still makes a few host calls, counted in the record's `vfs_bypass`:
-`filepath.EvalSymlinks` on the store path lstats the mount root and its parent, the mount root
-itself is opened and stat-ed on the host, and CockroachDB's disk code reads `/etc/mtab` and stats
-`/sys/block/n1/dm/name`. They did not move the trace on this machine, but `/etc/mtab` is host
-content, so a run on another host is not yet claimed to be identical.
+The node still makes a few host calls, counted in the record's `vfs_bypass`: among them,
+CockroachDB's disk code reads `/etc/mtab` and stats `/sys/block/n1/dm/name`. They did not move
+the record on this machine, but `/etc/mtab` is host content, so a run on another host is not yet
+claimed to be identical.
