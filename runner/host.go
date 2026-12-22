@@ -116,8 +116,8 @@ func leaveBubble() {
 // otherwise write different bytes in every process. The launch digest records the real argv.
 const bubbleArgv0 = "/usr/local/bin/godes"
 
-// swapArgv0 sets os.Args[0] to name and returns the function that restores it, so a re-exec
-// after the bubble (godes.Run starts each seed in a fresh process) still finds the binary.
+// swapArgv0 sets os.Args[0] to name and returns the function that restores it, so host-side
+// code after the bubble (a record writer, a failure message) still sees the real argv.
 func swapArgv0(name string) func() {
 	if len(os.Args) == 0 {
 		return func() {}
