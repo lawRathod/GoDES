@@ -53,3 +53,10 @@
 	if ok, err := dstVFSSync(fd); ok {
 		return err
 	}
+
+@@ after[goos=linux,goarch=amd64]	func Statfs(path string, buf *Statfs_t) (err error) {
+	// A path under a simulated disk answers with the mount's fixed file system: CockroachDB
+	// sizes its ballast and reads the file system type from it, and the host's would leak in.
+	if ok, err := dstVFSStatfs(path, buf); ok {
+		return err
+	}

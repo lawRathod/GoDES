@@ -268,7 +268,11 @@ backwards: fix a violation rather than listing it.
   leaves `syscalls.runtime_memory` out for that reason (`runner/golden.go`'s host-only list);
   `-strict` only judges the unvirtualised list; without it the block is informational.
 - `record.json`'s `vfs` block is present when a bench mounted a node's disk (`env.Mount(node)`
-  returns its root; etcd's data directory is one). `vfs_bypass` counts, by os operation, the
+  returns its root; etcd's data directory is one). The root is the logical `/tmp/godes-disk-<node>`
+  in every process: the host mirror keeps its unique directory, which never reaches the bubble, so
+  a system that records its data path writes the same bytes. A `statfs` (`syscall.Statfs`, and
+  `unix.Statfs` through the x/sys copy) on a mount path reports a fixed ext4 filesystem of 128 GiB
+  and 8Mi inodes whose used blocks are the mount's own bytes. `vfs_bypass` counts, by os operation, the
   bubble's path calls under no mount (they reached the host). `proc_denied` counts, by normalized
   path below `/proc`, the reads the synthetic view refused with ENOENT: `self/maps` and other
   unknown self entries, `pid/fd/<n>` for another simulated pid, and top-level paths such as

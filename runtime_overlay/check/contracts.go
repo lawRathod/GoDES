@@ -609,7 +609,7 @@ var recipeInventory = []recipeContract{
 	{
 		Recipe:    "hooks/os/file.hook:16",
 		Behaviour: "In a bubble with a vfs interposer, OpenFile on a path under a node's mount opens the file on that mount (a descriptor on its kernel object), refuses another node's mount with vfs.ErrOtherNode, counts a path under no mount as a bypass, and answers the synthetic /proc view (self identity, cpuinfo, meminfo, diskstats) or denies and counts every other /proc path.",
-		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats"},
+		Tests:     []string{"TestContractVFSOpen", "TestContractVFSOtherNode", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSENOSPC", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime", "TestContractProcSelfIdentity", "TestContractProcUnknownCounted", "TestContractProcFDListing", "TestContractProcCPUInfoMemInfo", "TestContractProcDiskStats", "TestContractVFSLogicalStatfs"},
 	},
 	{
 		Recipe:    "hooks/os/file.hook:20",
@@ -702,6 +702,11 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractVFSFsync", "TestContractVFSDirSync", "TestContractVFSDroppedFsync", "TestContractVFSTornWrite", "TestContractVFSDiskFaultAccount", "TestContractFileCostKeysMountedPathsLogically", "TestContractFileCostFsyncChargesVirtualTime"},
 	},
 	{
+		Recipe:    "hooks/syscall/zsyscall_linux_amd64.hook:57",
+		Behaviour: "Statfs on a path under a node's mount answers with the mount's fixed file system (ext4 magic, 128 GiB of 4096-byte blocks, 8Mi inodes), its free space and inodes following the mount's contents; a disk made with vfs.NewAtLogical answers at its logical name, which does not exist on the host, and a host path keeps the kernel's answer.",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
+	},
+	{
 		Recipe:    "hooks/runtime/vgetrandom_linux.hook:12",
 		Behaviour: "Inside a bubble runtime.vgetrandom reports the vDSO unsupported, so golang.org/x/sys/unix and internal/syscall/unix fall back to Syscall(getrandom), which the funnel fills from the calling node's seed.",
 		Tests:     []string{"TestContractXSysGetrandom"},
@@ -725,6 +730,11 @@ var recipeInventory = []recipeContract{
 		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:43",
 		Behaviour: "unix.Getuid calls package syscall's virtualised Getuid instead of x/sys's RawSyscallNoError assembly bypass.",
 		Tests:     []string{"TestContractXSysIdentity"},
+	},
+	{
+		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux_amd64.hook:54",
+		Behaviour: "unix.Statfs calls package syscall's Statfs, so a path under a node's mount answers with the mount's file system instead of reaching the host.",
+		Tests:     []string{"TestContractVFSLogicalStatfs"},
 	},
 	{
 		Recipe:    "modulehooks/x-sys@v0.47.0/unix/zsyscall_linux.hook:11",

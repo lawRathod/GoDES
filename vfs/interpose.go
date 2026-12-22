@@ -29,6 +29,7 @@ const (
 	opRemoveAll uint32 = 6
 	opRename    uint32 = 7
 	opChtimes   uint32 = 8
+	opStatfs    uint32 = 9 // syscall.Statfs and x/sys unix.Statfs
 
 	opWrite    uint32 = 16 // a is the offset, or -1 for the descriptor's own
 	opPwrite   uint32 = 17
@@ -43,8 +44,17 @@ const chtimesOmit = math.MinInt64
 
 var pathOpNames = map[uint32]string{
 	opOpen: "open", opStat: "stat", opLstat: "lstat", opMkdir: "mkdir", opRemove: "remove",
-	opRemoveAll: "removeall", opRename: "rename", opChtimes: "chtimes",
+	opRemoveAll: "removeall", opRename: "rename", opChtimes: "chtimes", opStatfs: "statfs",
 }
+
+// The file system a mount reports to statfs(2). The values are fixed, so a system that sizes
+// itself from its disk (CockroachDB's ballast is 1% of the total, capped at 1 GiB) decides the
+// same way on every host; free space and free inodes follow the mount's own contents.
+const (
+	statfsMagic = 0xef53 // EXT4_SUPER_MAGIC: the common Linux data disk
+	statfsBytes = 128 << 30
+	statfsFiles = 8 << 20
+)
 
 // ErrOtherNode is wrapped by the error a goroutine gets for a path under another node's mount.
 var ErrOtherNode = errors.New("vfs: path is on another node's mount")
@@ -234,6 +244,14 @@ func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int
 		return r, 0, 0, 0, 0, false, nil
 	}
 	switch op {
+	case opStatfs:
+		if _, err = m.Stat(lp); err != nil {
+			return r, 0, 0, 0, 0, true, bare(err)
+		}
+		used, files := m.usage()
+		// The overlay fills Statfs_t from these: r total inodes, size total bytes, mtime used
+		// bytes, ino used inodes, mode the file system magic.
+		return statfsFiles, statfsBytes, statfsMagic, used, files, true, nil
 	case opOpen:
 		r, err = ip.open(m, lp, flag, fs.FileMode(perm))
 	case opStat, opLstat:
@@ -339,10 +357,10 @@ func (ip *Interposer) resolve(node uint32, name string) (*Mount, string, error) 
 	for _, m := range ip.d.list() {
 		var rel string
 		switch {
-		case abs == m.scratch:
+		case abs == m.at:
 			rel = "."
-		case strings.HasPrefix(abs, m.scratch+string(filepath.Separator)):
-			rel = filepath.ToSlash(abs[len(m.scratch)+1:])
+		case strings.HasPrefix(abs, m.at+string(filepath.Separator)):
+			rel = filepath.ToSlash(abs[len(m.at)+1:])
 		default:
 			continue
 		}

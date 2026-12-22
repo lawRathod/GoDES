@@ -116,6 +116,8 @@ type Disk struct {
 	mu     sync.Mutex
 	mounts map[string]*Mount
 	base   string // NewAt's directory; "" puts each mount in its own os.MkdirTemp directory
+	// prefix is NewAtLogical's logical name prefix; "" names each mount by its host directory.
+	prefix string
 }
 
 // New returns an empty disk whose mounts live in fresh os.MkdirTemp directories.
@@ -126,6 +128,16 @@ func New() *Disk { return &Disk{mounts: map[string]*Mount{}} }
 // syscalls and named by the node alone, so creating a mount inside a bubble draws nothing from
 // the seeded stream (os.MkdirTemp would).
 func NewAt(base string) *Disk { return &Disk{mounts: map[string]*Mount{}, base: base} }
+
+// NewAtLogical is NewAt with a logical name for each mount: node's mount is seen at prefix+node
+// (for example "/tmp/godes-disk-" gives "/tmp/godes-disk-n1"), while its mirror stays at
+// base/<node> on the host. [Mount.Dir] and the [Interposer] use the logical name, so a system that
+// records its data directory writes the same bytes in every process; base, which must be unique
+// on the host, never reaches it. The logical name is never created on the host: a raw syscall on
+// it that the interposer does not answer gets ENOENT.
+func NewAtLogical(base, prefix string) *Disk {
+	return &Disk{mounts: map[string]*Mount{}, base: base, prefix: prefix}
+}
 
 // Mount returns node's mount, creating it and its scratch directory on first use.
 func (d *Disk) Mount(node string) (*Mount, error) {
@@ -144,9 +156,14 @@ func (d *Disk) Mount(node string) (*Mount, error) {
 		_ = hostRemoveAll(dir)
 		return m, nil
 	}
+	at := dir
+	if d.prefix != "" {
+		at = d.prefix + node
+	}
 	m := &Mount{
 		node:    node,
 		scratch: dir,
+		at:      at,
 		inodes:  map[uint64]*inode{},
 		dirs:    map[uint64]*dirNode{},
 	}
@@ -317,7 +334,10 @@ type Mount struct {
 	mu      sync.Mutex
 	node    string
 	scratch string
-	faults  Faults
+	// at is the mount's root as the bubble names it: the scratch directory, or the disk's
+	// logical name for it (NewAtLogical).
+	at     string
+	faults Faults
 	// crashed is the instant a crash was marked. It is atomic because a [Faults] hook may
 	// mark the mount while it already holds mu. down is the same fact after Rollback, when
 	// the durable image has been restored and the mount is still refusing operations.
@@ -385,16 +405,30 @@ type dirent struct {
 // Node is the mount's node name.
 func (m *Mount) Node() string { return m.node }
 
-// Dir is the host scratch directory that mirrors the live names. It is a host detail: nothing
-// derived from it enters the digest. An installed [Interposer] routes the bubble's os calls on
-// paths under it to this mount.
-func (m *Mount) Dir() string { return m.scratch }
+// Dir is the mount's root as a system under test names it, and an installed [Interposer]
+// routes the bubble's os calls on paths under it to this mount. It is the host scratch directory
+// that mirrors the live names, unless the disk was made with [NewAtLogical]; nothing derived from
+// the scratch directory enters the digest.
+func (m *Mount) Dir() string { return m.at }
 
 // SetFaults installs the mount's fault hooks.
 func (m *Mount) SetFaults(f Faults) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.faults = f
+}
+
+// usage is the mount's live footprint for statfs: the bytes of its files and its file and
+// directory count.
+func (m *Mount) usage() (bytes int64, files uint64) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	for _, n := range m.inodes {
+		if sz, err := n.size(); err == nil {
+			bytes += sz
+		}
+	}
+	return bytes, uint64(len(m.inodes) + len(m.dirs))
 }
 
 // noteWrite records one completed write of n bytes for /proc/diskstats.

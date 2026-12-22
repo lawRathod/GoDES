@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"syscall"
 	"testing"
 
 	"github.com/lawRathod/GoDES"
@@ -78,6 +79,15 @@ func TestMountCrashRestart(t *testing.T) {
 			if err != nil {
 				w.T().Errorf("mount: %v", err)
 				return
+			}
+			// The root is the same name in every process, and statfs on the mount is the simulated
+			// disk, not the host's.
+			if root != "/tmp/godes-disk-disk" {
+				w.T().Errorf("mount root = %q, want /tmp/godes-disk-disk", root)
+			}
+			var fs syscall.Statfs_t
+			if err := syscall.Statfs(root, &fs); err != nil || fs.Type != 0xef53 {
+				w.T().Errorf("statfs(%s) = type %#x, %v; want ext4 (0xef53)", root, fs.Type, err)
 			}
 			path := filepath.Join(root, "data")
 			f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY, 0o644)

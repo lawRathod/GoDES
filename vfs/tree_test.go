@@ -135,6 +135,26 @@ func TestModTime(t *testing.T) {
 	}
 }
 
+// NewAtLogical names each mount prefix+<node> while its mirror stays at base/<node>, so two
+// disks on different host directories hand a system the same data directory.
+func TestNewAtLogical(t *testing.T) {
+	var dirs []string
+	for i := 0; i < 2; i++ {
+		base := filepath.Join(t.TempDir(), "disk")
+		d := NewAtLogical(base, "/tmp/godes-test-disk-")
+		m, err := d.Mount("n1")
+		must(t, err)
+		if fi, err := os.Stat(filepath.Join(base, "n1")); err != nil || !fi.IsDir() {
+			t.Fatalf("host mirror base/n1: %v", err)
+		}
+		dirs = append(dirs, m.Dir())
+		must(t, d.Close())
+	}
+	if dirs[0] != "/tmp/godes-test-disk-n1" || dirs[1] != dirs[0] {
+		t.Fatalf("logical dirs %q, want /tmp/godes-test-disk-n1 for both disks", dirs)
+	}
+}
+
 // NewAt places each mount at base/<node>, and Close removes base.
 func TestNewAt(t *testing.T) {
 	base := filepath.Join(t.TempDir(), "disk")
