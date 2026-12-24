@@ -53,6 +53,7 @@
 package godes
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -211,6 +212,12 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 	}
 	seen := map[int64]bool{}
 	inChild := hasGlobalSeed() || os.Getenv(childMarker) != ""
+	// props is each seed child's Antithesis SDK evidence, judged across the seeds once every
+	// subtest has run: a Sometimes needs one seed where it held, not every seed.
+	var props []*runner.AntithesisRecord
+	if !inChild {
+		defer func() { judgeProperties(t, props, len(seen)) }()
+	}
 	for _, s := range seeds {
 		if s <= 0 {
 			t.Fatalf("godes: seed %d: want a positive seed", s)
@@ -255,6 +262,9 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 				// This process is already one seed's: a rerun named it, or
 				// godes.Run is running inside the child that did.
 				runSeed(st, opts, fn, s, func(r runner.Record) { records = append(records, r) })
+				if os.Getenv(childMarker) != "" {
+					announceProperties(records)
+				}
 				return
 			}
 			// A world is reproducible only when it is the first one this
@@ -262,6 +272,9 @@ func Run(t *testing.T, opts Options, fn func(*World)) {
 			// goroutine stamps survive a bubble. Run it in a fresh test binary,
 			// exactly as a bench runs one seed per process.
 			childIn = runSeedChild(st, s)
+			if rec, ok := markerProperties(childIn); ok {
+				props = append(props, rec)
+			}
 		})
 	}
 }
@@ -280,6 +293,67 @@ func hasGlobalSeed() bool {
 // its record is worth replaying. The parent reads it and owns the human rerun
 // line, so the user sees one command rather than the child's log copy too.
 const replayRecordMarker = "GODESRECORD"
+
+// propertiesMarker is the line a seed child prints with its Antithesis SDK evidence, so the
+// parent can judge the assertions that only mean something across seeds.
+const propertiesMarker = "GODESPROPS"
+
+// announceProperties prints the seed's SDK evidence for the parent. Every seed prints the line,
+// even one with no evidence, so the parent counts it among the seeds judged.
+func announceProperties(records []runner.Record) {
+	var rec *runner.AntithesisRecord
+	for _, r := range records {
+		if r.Antithesis != nil {
+			rec = r.Antithesis
+		}
+	}
+	if rec == nil {
+		rec = &runner.AntithesisRecord{}
+	}
+	b, err := json.Marshal(rec)
+	if err != nil {
+		return
+	}
+	_, _ = fmt.Fprintf(os.Stdout, "%s %s\n", propertiesMarker, b)
+}
+
+// markerProperties is the SDK evidence a child announced; false when it announced none (it
+// failed before its world finished).
+func markerProperties(output string) (*runner.AntithesisRecord, bool) {
+	for _, line := range strings.Split(output, "\n") {
+		v, ok := strings.CutPrefix(strings.TrimSpace(line), propertiesMarker+" ")
+		if !ok {
+			continue
+		}
+		var rec runner.AntithesisRecord
+		if json.Unmarshal([]byte(v), &rec) == nil {
+			return &rec, true
+		}
+	}
+	return nil, false
+}
+
+// judgeProperties prints the property table over the seeds and fails the test for a Sometimes
+// that was never true, a must-hit assertion that was never reached, a false Always or a reached
+// Unreachable. A test that reported no SDK assertion prints nothing.
+func judgeProperties(t *testing.T, runs []*runner.AntithesisRecord, seeds int) {
+	t.Helper()
+	sums := runner.SummarizeProperties(runs)
+	if len(sums) == 0 {
+		return
+	}
+	// A seed that never announced (it crashed) cannot vouch for a property; judge only the
+	// seeds that did, and say so.
+	if len(runs) < seeds {
+		t.Logf("godes: %d of %d seeds reported their properties", len(runs), seeds)
+	}
+	t.Logf("godes: Antithesis SDK properties\n%s", runner.PropertyTable(sums, len(runs)))
+	for _, s := range sums {
+		if f := s.Failure(len(runs)); f != "" {
+			t.Errorf("PROPERTY %s %q: %s", s.Kind, s.ID, f)
+		}
+	}
+}
 
 // markerPath is the last record path a child announced, or "".
 func markerPath(output string) string {

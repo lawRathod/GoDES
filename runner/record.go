@@ -122,6 +122,9 @@ type Record struct {
 	Faults Faults `json:"faults"`
 
 	Checks []CheckRecord `json:"checks,omitempty"`
+	// Antithesis is the Antithesis SDK's assertions, setup signal and events, present when the
+	// test links the SDK and reported anything. Each assertion is also a "property: <id>" check.
+	Antithesis *AntithesisRecord `json:"antithesis,omitempty"`
 
 	Envelope           string `json:"envelope,omitempty"`
 	Fingerprint        string `json:"fingerprint,omitempty"`
