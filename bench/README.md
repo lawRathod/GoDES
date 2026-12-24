@@ -9,6 +9,7 @@ A bench is a declaration plus one experiment, not a test suite. The executable c
 | Directory | What it is |
 |---|---|
 | [`etcd`](etcd/) | A real embedded etcd v3.7.2 member, its bbolt store and a `clientv3`, on a simulated disk and network. Quota, metastable, crash and fsync-window cells. |
+| [`etcdwatch`](etcdwatch/) | Three embedded etcd v3.6.1 members and a multi-endpoint watch workload reproducing issue #20221, with the v3.6.2 control in `etcdwatch/fixed` and Antithesis SDK property checks. |
 | [`cockroach`](cockroach/) | A real single-node CockroachDB v26.2.15 server and a SQL client, on a simulated disk and network. Bring-up and acknowledged-row cells. |
 | [`temporal`](temporal/) | A real Temporal server and Go SDK, single-node and six-node layouts, the zombie storm, congestion and multinode fault cells. |
 | [`../examples/kvstore`](../examples/kvstore/) | The three-node replicated key-value store tour, with five planted bugs. |

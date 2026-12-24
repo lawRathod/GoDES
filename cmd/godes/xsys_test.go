@@ -127,7 +127,7 @@ func TestBenchRefusesUnsupportedXSys(t *testing.T) {
 	if err := checkBenchXSysDir(root, writeMod("", "")); err != nil {
 		t.Fatalf("module without x/sys refused: %v", err)
 	}
-	for _, rel := range []string{"bench/etcd", "bench/temporal", "runtime_overlay/check"} {
+	for _, rel := range []string{"bench/etcd", "bench/etcdwatch", "bench/etcdwatch/fixed", "bench/temporal", "runtime_overlay/check"} {
 		if err := checkBenchXSysDir(root, filepath.Join(root, rel)); err != nil {
 			t.Fatalf("committed %s module refused: %v", rel, err)
 		}
