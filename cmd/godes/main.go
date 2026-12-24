@@ -122,6 +122,11 @@ var temporalBenchEnv = []string{
 
 var benches = []benchSpec{
 	{Name: "etcd", Dir: "bench/etcd", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host"},
+	// The etcd v3.6.1 multi-endpoint watch bench and its v3.6.2 control. Both
+	// declare node/transport faults in NodeFaults selected by ETCDWATCH_FAULTS,
+	// so the fault seam is present even in the quiet arm.
+	{Name: "etcdwatch", Dir: "bench/etcdwatch", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host", Env: []string{"ETCDWATCH_FAULTS"}},
+	{Name: "etcdwatch-fixed", Dir: "bench/etcdwatch/fixed", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host", Env: []string{"ETCDWATCH_FAULTS"}},
 	// The tutorial example declares node faults for its clock and crash cells,
 	// so even a quiet profile needs the fault seam to run those cells.
 	{Name: "kvstore", Dir: "examples/kvstore", QuietTags: "dstseam,dstfault", FaultTags: "dstseam,dstfault", Toolchain: "host",
