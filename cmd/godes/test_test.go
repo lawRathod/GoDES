@@ -674,9 +674,12 @@ tool github.com/lawRathod/GoDES/cmd/godes
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"sample_test.go", "antithesis_test.go"} {
+	for _, name := range []string{"sample_test.go", "antithesis_test.go", "third_party/antithesisstub/stub.go"} {
 		src, err := os.ReadFile(filepath.Join("testdata", "godestest", name))
 		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(dir, name)), 0o755); err != nil {
 			t.Fatal(err)
 		}
 		if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
