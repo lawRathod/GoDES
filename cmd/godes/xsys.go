@@ -25,7 +25,7 @@ const (
 	xsysModule     = "golang.org/x/sys"
 	xsysRepoPath   = "third_party/x-sys"
 	xsysProvenance = "PROVENANCE.json"
-	xsysSumFiles   = "bench/etcd/go.sum,bench/temporal/go.sum,runtime_overlay/check/go.sum"
+	xsysSumFiles   = "bench/etcd/go.sum,bench/etcdwatch/go.sum,bench/etcdwatch/fixed/go.sum,bench/temporal/go.sum,runtime_overlay/check/go.sum"
 )
 
 // xsysPackages are the module's packages the benches import. go list -deps in

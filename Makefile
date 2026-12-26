@@ -283,9 +283,9 @@ build:
 # Temporal and etcd out of the library, and the overlay checks keep their own
 # module. runtime_overlay/patch is generated GOROOT source guarded by its own
 # go.mod and is not listed here.
-MODULES := bench/etcd bench/temporal \
+MODULES := bench/etcd bench/etcdwatch bench/etcdwatch/fixed bench/temporal \
            runtime_overlay/check runtime_overlay/audit
-BENCH_MODULES := bench/etcd
+BENCH_MODULES := bench/etcd bench/etcdwatch bench/etcdwatch/fixed
 # The shared-state packages: a schedule, the transports that sample it and the
 # clock primitives. The race detector is slower, so it runs as its own target
 # rather than in test-all.

@@ -1,0 +1,12 @@
+{
+  "note": "etcd issue #20221: the v3.6.1 multi-endpoint watch bench (etcdwatch) and the v3.6.2 control (etcdwatch-fixed) on the handoff arm, seeds 1-10. Reproduce with: go tool godes sweep -spec bench/etcdwatch/experiments/handoff.json",
+  "record": "out/etcdwatch",
+  "benches": ["etcdwatch", "etcdwatch-fixed"],
+  "profiles": ["quiet"],
+  "seeds": "1-10",
+  "budget": "5m",
+  "cell_timeout": "10m",
+  "env": {
+    "ETCDWATCH_FAULTS": "handoff"
+  }
+}
