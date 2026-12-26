@@ -111,6 +111,17 @@ backwards: fix a violation rather than listing it.
   control arm, because a user's test may hold package-level state that adopts the first bubble.
   An already-closed channel is not such state: the overlay leaves it outside every bubble, so
   context's closed channel is not pinned to the first arm.
+- Code instrumented with the Antithesis Go SDK runs under `godes test` unchanged. The launcher sets
+  `ANTITHESIS_SDK_LOCAL_OUTPUT=/dev/null` for every child; `runner/antithesis.go` finds that
+  descriptor before the bubble and routes its writes through `vfs.Interposer.Sink`, decoding them
+  after the bubble. Each assertion is a `property: <id>` check (a false `Always` or a reached
+  `Unreachable` fails the seed, even under faults; `Sometimes` and `Reachable` are NA per seed),
+  the record's `antithesis` block keeps the reports, `SetupComplete` is a `setup` phase and
+  `SendEvent` an `sdk.event` timeline line. A multi-seed `godes.Run` parent judges `Sometimes`,
+  `Reachable` and must-hit assertions across the seeds from each child's `GODESPROPS` line;
+  `godes sweep` does the same from its complete cells' records, one table per bench, shape,
+  profile, policy and arm, and exits 1 on a property failure. `-seed N` and replay judge one seed.
+  Docs: `docs/get-started/antithesis.md`.
 - `make check-conformance` runs `internal/conformance` twice: a plain `go test` (the `!dstseam`
   host build) and `go tool godes test` (the `dstseam` simulation build). Both modes run the same
   case bodies and assert the same transcripts; a declared difference must name the host and the

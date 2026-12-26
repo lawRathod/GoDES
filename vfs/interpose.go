@@ -148,6 +148,9 @@ type hookFD struct {
 	gen    uint64
 	append bool
 	proc   *procFD // a synthetic /proc descriptor; m and n are nil
+	// sink receives the writes on a descriptor the process already held when [Interposer.Sink]
+	// adopted it; m, n and proc are nil.
+	sink func(node uint32, p []byte)
 }
 
 var active atomic.Pointer[Interposer]
@@ -230,7 +233,7 @@ func HookedPath(fd int) (string, bool) {
 func (ip *Interposer) call(op, node uint32, fd int, name, name2 string, flag int, perm uint32, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
 	r = -1
 	if op >= opWrite {
-		return ip.fdOp(op, fd, a, p)
+		return ip.fdOp(op, node, fd, a, p)
 	}
 	if op == opOpen || op == opStat || op == opLstat {
 		if abs, ok := ip.abs(name); ok {
@@ -515,8 +518,36 @@ func (ip *Interposer) track(fd int, h *hookFD) error {
 	return nil
 }
 
-// fdOp handles a call on a descriptor the runtime marked as one of ours.
-func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
+// Sink routes writes on fd, a descriptor the process already holds, to write instead of the
+// kernel object: os.File's Write and WriteAt reach write with the calling goroutine's node
+// index and report the whole buffer written. p is the caller's buffer, so write must copy what it keeps.
+// Sync and Truncate succeed without effect; Stat and reads stay on the kernel object.
+// Close forgets the descriptor. It returns ErrNoSeam when the descriptor cannot be marked (a stock build).
+func (ip *Interposer) Sink(fd int, write func(node uint32, p []byte)) error {
+	if fd < 0 {
+		return fmt.Errorf("vfs: sink on invalid descriptor %d", fd)
+	}
+	if write == nil {
+		return errors.New("vfs: sink with a nil write")
+	}
+	// The check and the mark share the lock so two adoptions of one descriptor cannot both
+	// succeed, and a descriptor the interposer opened is never silently redirected.
+	ip.mu.Lock()
+	defer ip.mu.Unlock()
+	if ip.fds[fd] != nil {
+		return fmt.Errorf("vfs: descriptor %d is already routed", fd)
+	}
+	if !seam.MarkVFSFD(fd, true) {
+		// Unlike track, the descriptor is the caller's, so it stays open.
+		return ErrNoSeam
+	}
+	ip.fds[fd] = &hookFD{sink: write}
+	return nil
+}
+
+// fdOp handles a call on a descriptor the runtime marked as one of ours. node is the calling
+// goroutine's node index, which a sink descriptor passes on to its callback.
+func (ip *Interposer) fdOp(op, node uint32, fd int, a int64, p []byte) (r int, size int64, mode uint32, mtime int64, ino uint64, handled bool, err error) {
 	r = -1
 	ip.mu.Lock()
 	h := ip.fds[fd]
@@ -533,6 +564,19 @@ func (ip *Interposer) fdOp(op uint32, fd int, a int64, p []byte) (r int, size in
 		// opens (sync_file_range is allowed on ext4 and XFS), and the descriptor's own kernel
 		// object is a memfd, or a host file when memfd_create is unavailable.
 		return statfsAnswer(h.m)
+	}
+	// A sink has no mount, so it is answered before h.m is used. Its writes never reach the
+	// kernel object; a sync or truncate of a stream that was never written has nothing to do,
+	// and a stat describes the kernel object truthfully, so it takes the stock path.
+	if h.sink != nil {
+		switch op {
+		case opWrite, opPwrite:
+			h.sink(node, p)
+			return len(p), 0, 0, 0, 0, true, nil
+		case opTruncate, opSync:
+			return r, 0, 0, 0, 0, true, nil
+		}
+		return r, 0, 0, 0, 0, false, nil
 	}
 	if h.proc != nil {
 		switch op {

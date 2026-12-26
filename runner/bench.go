@@ -978,6 +978,21 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 		recWindow rtseam.TraceWindow
 	)
 	disk := newArmDisk(sched, func() time.Duration { return max(time.Since(runStart), 0) })
+	// The Antithesis SDK's output descriptor, when the test links the SDK. Found before the
+	// bubble; its writes land in the capture with the bubble time and the writing node.
+	var ip sinker
+	if disk.ip != nil {
+		ip = disk.ip
+	}
+	sdk, err := attachSDK(ip, host.get(AntithesisOutputEnv), func() int64 {
+		if runStart.IsZero() {
+			return 0
+		}
+		return time.Since(runStart).Milliseconds()
+	})
+	if err != nil {
+		t.Fatalf("%s: %v", label, err)
+	}
 	phase := &atomic.Value{}
 	// A seam build captures the deadlock kind in the wedge table; a stock build
 	// (and every runner test) learns it from the recovered panic so the same
@@ -1170,6 +1185,8 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	if v := pointerOverflowVerdict(); v != nil {
 		verdicts = append(verdicts, *v)
 	}
+	sdkRec := sdk.record(sdkNodeName)
+	verdicts = append(verdicts, propertyVerdicts(sdkRec)...)
 	vfsRec, vfsErr := disk.close()
 	if vfsErr != nil {
 		t.Errorf("runner: %s: removing the simulated disk: %v", label, vfsErr)
@@ -1249,7 +1266,8 @@ func runArm[S any](t *testing.T, b Bench[S], runSeed int64, profile, arm string,
 	if setupErr == nil && b.Phases != nil {
 		declared = b.Phases(sys)
 	}
-	r.Phases = phasesOf(sched, declared)
+	r.Phases = phasesOf(sched, append(declared, setupPhase(sdkRec)...))
+	r.Antithesis = sdkRec
 	// The row lands in the directory the run created before Build, and carries the run's own start as its
 	// `at`: the two then name the same instant, and the directory a reader opens is the one the row says.
 	r.RunDir = runDir
@@ -1319,7 +1337,9 @@ func report(t *testing.T, label, arm, profile string, sched *faults.Schedule, de
 		switch v.State {
 		case Pass:
 		case Fail:
-			if quiet {
+			// An SDK assertion is the test's own assertion, so it fails an armed arm too; a
+			// bench's check under faults is a finding the cell reports.
+			if quiet || strings.HasPrefix(v.Name, propertyCheckPrefix) {
 				t.Errorf("CHECK %s %s %s %s", label, v.Name, v.State, v.Detail)
 			} else {
 				t.Logf("CHECK %s %s %s %s", label, v.Name, v.State, v.Detail)
