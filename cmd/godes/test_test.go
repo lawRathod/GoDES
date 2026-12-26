@@ -247,6 +247,59 @@ func TestGodesTestSampleModule(t *testing.T) {
 		}
 	}
 
+	t.Log("Antithesis SDK lines are judged per seed and across seeds")
+	out, code = runGodes(".", "-run", "^TestSDKSometimes$", "-v")
+	if code == 0 {
+		t.Fatalf("TestSDKSometimes passed; want the never-true Sometimes to fail the parent:\n%s", out)
+	}
+	for _, want := range []string{
+		"--- PASS: TestSDKSometimes/seed=1", "--- PASS: TestSDKSometimes/seed=2", "--- PASS: TestSDKSometimes/seed=3",
+		`PROPERTY sometimes "sdk never": never true in 3 seeds (reached in 3)`,
+	} {
+		if !strings.Contains(out, want) {
+			t.Fatalf("TestSDKSometimes output lacks %q:\n%s", want, out)
+		}
+	}
+	if strings.Contains(out, `PROPERTY sometimes "sdk once"`) || strings.Contains(out, `"sdk always holds":`) {
+		t.Fatalf("a property that held failed across seeds:\n%s", out)
+	}
+	sdkRecord := t.TempDir()
+	out, code = runGodes(".", "-run", "^TestSDKSometimes$/^seed=2$", "-seed", "2", "-record", sdkRecord, "-v")
+	if code != 0 {
+		t.Fatalf("TestSDKSometimes seed 2 alone: exit %d\n%s", code, out)
+	}
+	recs, _ := filepath.Glob(filepath.Join(sdkRecord, "*", "*", "*", "record.json"))
+	if len(recs) != 1 {
+		t.Fatalf("seed 2 wrote %d records, want 1", len(recs))
+	}
+	recBytes, err := os.ReadFile(recs[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	tl, err := os.ReadFile(filepath.Join(filepath.Dir(recs[0]), "timeline.ndjson"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`"antithesis":`, `"name": "setup"`, `"id": "sdk once"`} {
+		if !strings.Contains(string(recBytes), want) {
+			t.Fatalf("seed 2 record lacks %s:\n%s", want, recBytes)
+		}
+	}
+	if !strings.Contains(string(tl), `"kind":"sdk.event","name":"sdk finished","node":"client"`) {
+		t.Fatalf("seed 2 timeline lacks the sdk.event line:\n%s", tl)
+	}
+	out, code = runGodes(".", "-run", "^TestSDKAlwaysFails$", "-v")
+	if code == 0 {
+		t.Fatalf("TestSDKAlwaysFails passed:\n%s", out)
+	}
+	if !strings.Contains(out, `property: sdk total covers sent FAIL false at 0ms on client: {"left":3,"right":7}`) {
+		t.Fatalf("false Always did not fail its seed with its details:\n%s", out)
+	}
+	sdkReplay, code := runCmd(t, dir, "sh", "-c", replayCommandIn(t, out))
+	if code != 0 || !strings.Contains(sdkReplay, "replay: PASS") {
+		t.Fatalf("the failing SDK seed did not replay (exit %d):\n%s", code, sdkReplay)
+	}
+
 	t.Log("a perturbed rerun names the first divergent event")
 	out, code = runGodes(".", "-run", "^TestPerturbedGoroutine$", "-v")
 	if code == 0 {
@@ -621,12 +674,14 @@ tool github.com/lawRathod/GoDES/cmd/godes
 	if err := os.WriteFile(filepath.Join(dir, "go.mod"), []byte(mod), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	src, err := os.ReadFile(filepath.Join("testdata", "godestest", "sample_test.go"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "sample_test.go"), src, 0o644); err != nil {
-		t.Fatal(err)
+	for _, name := range []string{"sample_test.go", "antithesis_test.go"} {
+		src, err := os.ReadFile(filepath.Join("testdata", "godestest", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, name), src, 0o644); err != nil {
+			t.Fatal(err)
+		}
 	}
 }
 
