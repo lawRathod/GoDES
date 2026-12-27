@@ -1,6 +1,6 @@
 package runtime
 
-import _ "unsafe" // for go:linkname
+import "unsafe"
 
 // ---- CPU ledger ----
 //
@@ -299,4 +299,120 @@ func dstCPUGoroutineAt(i uint32) (actor, busy uint64, live uint32) {
 	}
 	e := &dstIdentTable[i]
 	return e.actor, e.busy, e.live
+}
+
+// ---- automatic GC at the program's allocation points (DST_AUTOGC=1) ----
+//
+// Off (the default), the seam drops every automatic GC trigger. On, with the
+// seam active, a cycle starts each time the bubble's goroutines have
+// allocated another step of bytes (dstAutoGCAlloc), and it runs stop-the-world
+// with an eager sweep, so the program sees each cycle as one atomic step at a
+// point of its own allocation sequence.
+var dstAutoGCOn uint32
+
+// dstAutoGC reports whether automatic GC runs: the knob is set and the seam is
+// active, so DSTSEED=0 stays the stock runtime.
+//
+//go:nosplit
+func dstAutoGC() bool { return dstAutoGCOn != 0 && dstSeedState != 0 }
+
+// dstAutoGCAllowed reports whether gcStart may run an automatic cycle under
+// the seam. Only a bubble goroutine's trigger runs one; a system goroutine's
+// (forcegchelper's time trigger among them) is still dropped.
+//
+//go:nosplit
+func dstAutoGCAllowed() bool {
+	return dstAutoGC() && getg().bubble != nil
+}
+
+// dstAutoGCSet switches automatic GC for the overlay's
+// contract tests; a run sets it once from DST_AUTOGC.
+//
+//go:linkname dstAutoGCSet
+func dstAutoGCSet(on uint32) {
+	if on > 1 {
+		throw("runtime: dstAutoGCSet: mode must be 0 or 1")
+	}
+	dstAutoGCOn = on
+}
+
+// dstGCCycles reports whether automatic GC runs and how
+// many cycles the process has completed (memstats.numgc, a plain counter: no
+// stop-the-world; explicit runtime.GC cycles count too).
+//
+//go:linkname dstGCCycles
+func dstGCCycles() (on uint32, cycles uint32) {
+	if dstAutoGC() {
+		on = 1
+	}
+	return on, memstats.numgc
+}
+
+// The DST_AUTOGC trigger counts only the program's own allocations: every
+// object a bubble goroutine allocates adds its size class to dstGCAllocated,
+// and a cycle starts on the allocation that crosses dstGCNext. The stock
+// trigger compares the runtime's live-heap total with its goal instead. That
+// total also counts bytes from before the bubble and from goroutines outside
+// it, and is only checked when a shared allocation cache refills, so the cycle
+// would start at a point that moves with host timing.
+var (
+	dstGCAllocated uint64
+	dstGCStepBytes uint64 = dstGCStepDefaultMiB << 20
+	dstGCNext      uint64 = dstGCStepDefaultMiB << 20
+	// dstGCFromAlloc is set while dstAutoGCAlloc calls gcStart, so the heap
+	// trigger's own test passes only for this caller.
+	dstGCFromAlloc uint32
+)
+
+// dstGCStepDefaultMiB is DST_AUTOGC_STEP_MIB's default.
+const dstGCStepDefaultMiB = 64
+
+// dstAutoGCAlloc counts one allocation of elemsize bytes and starts a cycle
+// when the count crosses the next step. mallocgc calls it after every
+// allocation.
+func dstAutoGCAlloc(elemsize uintptr) {
+	if !dstAutoGC() {
+		return
+	}
+	gp := getg().m.curg
+	if gp == nil || gp.bubble == nil || dstGCUncounted != 0 {
+		return
+	}
+	dstGCAllocated += uint64(elemsize)
+	if dstGCAllocated < dstGCNext || gcphase != _GCoff {
+		return
+	}
+	c := work.cycles.Load()
+	dstGCFromAlloc = 1
+	gcStart(gcTrigger{kind: gcTriggerHeap})
+	dstGCFromAlloc = 0
+	if work.cycles.Load() != c {
+		dstGCNext = dstGCAllocated + dstGCStepBytes
+	}
+}
+
+// dstGCUncounted is nonzero while dstUncountedMalloc allocates.
+var dstGCUncounted uint32
+
+// dstUncountedMalloc is mallocgc for the runtime's process-wide lazy caches
+// (iface.hook): whether a bubble goroutine or another one builds an entry
+// first is a host race, so the allocation is not counted toward the trigger.
+func dstUncountedMalloc(size uintptr, typ *_type, needzero bool) unsafe.Pointer {
+	dstGCUncounted++
+	p := mallocgc(size, typ, needzero)
+	dstGCUncounted--
+	return p
+}
+
+// dstAutoGCSetStep sets the allocation step in bytes and restarts the count
+// from now, for the overlay's contract tests; a run sets it from
+// DST_AUTOGC_STEP_MIB.
+//
+//go:linkname dstAutoGCSetStep
+func dstAutoGCSetStep(bytes uint64) {
+	if bytes == 0 {
+		throw("runtime: dstAutoGCSetStep: step must be positive")
+	}
+	dstGCStepBytes = bytes
+	dstGCNext = dstGCAllocated + bytes
 }

@@ -381,6 +381,17 @@ check-kvstore: overlay
 		-run '^TestBenchClean$$' -faults explatency -budget 40s \
 		-record out/determinism/kvstore-Explatency
 
+# Automatic GC on the program's allocation count (DST_AUTOGC=1): with a 2 MiB
+# step the clean kvstore world runs 9 cycles, and the record, trace and
+# timeline must agree across three processes for each seed. This is the check
+# for the GC clock recipes that no in-process contract can distinguish.
+.PHONY: check-autogc
+check-autogc: overlay
+	DST_AUTOGC=1 DST_AUTOGC_STEP_MIB=2 GOMAXPROCS=1 GODEBUG=asyncpreemptoff=1 \
+		$(GO) tool godes bench determinism kvstore -n 3 -seeds 1,2,3 \
+		-run '^TestBenchClean$$' -budget 40s \
+		-record out/determinism/kvstore-autogc
+
 sweep:
 	go tool godes sweep $(ARGS)
 

@@ -12,8 +12,22 @@
 # blank lines are not part of it, so blank lines may separate blocks.
 
 @@ after	func gcStart(trigger gcTrigger) {
-	if dstActive() && trigger.kind != gcTriggerCycle {
+	if dstActive() && trigger.kind != gcTriggerCycle && !dstAutoGCAllowed() {
 		return
 	}
 @@ replace		if sweep.parked {
 	if sweep.parked && !dstActive() {
+@@ after		case gcTriggerHeap:
+		if dstAutoGC() {
+			// DST_AUTOGC: only the program's allocation count starts a cycle.
+			return dstGCFromAlloc != 0 && dstGCAllocated >= dstGCNext
+		}
+@@ replace		mode := gcBackgroundMode
+	mode := gcBackgroundMode
+	if dstAutoGC() && trigger.kind == gcTriggerHeap {
+		// DST_AUTOGC: the cycle stops the world for marking and sweeping, so
+		// no program goroutine runs while the GC's host-timed work does: the
+		// mark worker's scheduling, assists and proportional sweep all follow
+		// host clocks or the runtime's heap totals.
+		mode = gcForceBlockMode
+	}

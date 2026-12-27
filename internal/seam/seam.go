@@ -285,6 +285,11 @@ func SeamIOWrite(w io.Writer) (int, error) {
 	if _, err := fmt.Fprintf(w, "SEAMIO fsyncs=%d\n", SeamIORead()); err != nil {
 		return 0, err
 	}
+	if on, cycles := seamGCCycles(); on != 0 {
+		if _, err := fmt.Fprintf(w, "SEAMGC auto=1 cycles=%d\n", cycles); err != nil {
+			return 0, err
+		}
+	}
 	return 1, nil
 }
 

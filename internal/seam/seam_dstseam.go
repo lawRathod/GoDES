@@ -179,6 +179,9 @@ func dstIOReset()
 //go:linkname dstIORead runtime.dstIORead
 func dstIORead() uint64
 
+//go:linkname dstGCCycles runtime.dstGCCycles
+func dstGCCycles() (uint32, uint32)
+
 //go:linkname dstReachReset runtime.dstReachReset
 func dstReachReset()
 
@@ -198,8 +201,9 @@ func dstNetSkips() uint64
 
 func seamNetSkips() uint64 { return dstNetSkips() }
 
-func seamIOReset()       { dstIOReset() }
-func seamIORead() uint64 { return dstIORead() }
+func seamIOReset()                   { dstIOReset() }
+func seamIORead() uint64             { return dstIORead() }
+func seamGCCycles() (uint32, uint32) { return dstGCCycles() }
 
 //go:linkname dstTrapRead runtime.dstTrapRead
 func dstTrapRead() uint64

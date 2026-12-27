@@ -29,21 +29,32 @@ var memfdDisabled bool
 // O_TMPFILE in the mount's scratch directory when memfd_create is unavailable. Either way
 // mmap, pread, pwrite, ftruncate and fstat work on it as on any regular file.
 func newKernelFile(scratch string) (*os.File, error) {
+	fd, name, err := newKernelFD(scratch)
+	if err != nil {
+		return nil, err
+	}
+	return os.NewFile(uintptr(fd), name), nil
+}
+
+// newKernelFD is newKernelFile's bare descriptor, for one that package os will own. Wrapping
+// it in an *os.File here and dropping the wrapper would let a GC cleanup close it behind the
+// owner's back.
+func newKernelFD(scratch string) (int, string, error) {
 	if !memfdDisabled && runtime.GOARCH == "amd64" {
 		name, err := syscall.BytePtrFromString("godes-vfs")
 		if err != nil {
-			return nil, err
+			return -1, "", err
 		}
 		fd, _, errno := syscall.Syscall(sysMemfdCreate, uintptr(unsafe.Pointer(name)), mfdCloexec, 0)
 		if errno == 0 {
-			return os.NewFile(fd, "memfd:godes-vfs"), nil
+			return int(fd), "memfd:godes-vfs", nil
 		}
 	}
 	fd, err := syscall.Open(scratch, oTmpfile|syscall.O_RDWR|syscall.O_CLOEXEC, 0o600)
 	if err != nil {
-		return nil, &os.PathError{Op: "open O_TMPFILE", Path: scratch, Err: err}
+		return -1, "", &os.PathError{Op: "open O_TMPFILE", Path: scratch, Err: err}
 	}
-	return os.NewFile(uintptr(fd), "tmpfile:godes-vfs"), nil
+	return fd, "tmpfile:godes-vfs", nil
 }
 
 // reopen opens a new open file description on the same kernel object through /proc, so each

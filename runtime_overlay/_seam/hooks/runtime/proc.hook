@@ -12,7 +12,7 @@
 # blank lines are not part of it, so blank lines may separate blocks.
 
 @@ after	func gopark(unlockf func(*g, unsafe.Pointer) bool, lock unsafe.Pointer, reason waitReason, traceReason traceBlockReason, traceskip int) {
-	dstTraceEvent(dstTracePark, getg().dstSeed, uint64(getg().goid), uint64(sys.GetCallerPC()))
+	dstTraceParkEvent(reason, uint64(sys.GetCallerPC()))
 	dstIdentBlock(getg(), sys.GetCallerPC())
 	dstSwitchDelay()
 @@ after		goenvs()

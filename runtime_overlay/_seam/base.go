@@ -1230,6 +1230,17 @@ func dstFeaturesFromEnv() {
 	if s := gogetenv("DSTCPUCLOCK"); s != "" {
 		dstCPUClockOn = dstEnvUint("DSTCPUCLOCK", s, 1)
 	}
+	if s := gogetenv("DST_AUTOGC"); s != "" {
+		dstAutoGCOn = dstEnvUint("DST_AUTOGC", s, 1)
+	}
+	if s := gogetenv("DST_AUTOGC_STEP_MIB"); s != "" {
+		mib := dstEnvUint("DST_AUTOGC_STEP_MIB", s, 1<<20)
+		if mib == 0 {
+			throw("runtime: DST_AUTOGC_STEP_MIB must be positive")
+		}
+		dstGCStepBytes = uint64(mib) << 20
+		dstGCNext = dstGCStepBytes
+	}
 }
 
 // dstEnvUint parses one gate: decimal digits, value <= max, nothing else.

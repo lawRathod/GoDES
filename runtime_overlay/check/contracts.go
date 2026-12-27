@@ -114,6 +114,26 @@ var recipeInventory = []recipeContract{
 		Tests:     []string{"TestContractHeapAddressDeterminism"},
 	},
 	{
+		Recipe:    "hooks/runtime/malloc.hook:11",
+		Behaviour: "With DST_AUTOGC=1, every allocation by a bubble goroutine adds its size class to the trigger's count, and the allocation that crosses the next step starts a cycle.",
+		Tests:     []string{"TestContractAutoGC"},
+	},
+	{
+		Recipe:    "hooks/runtime/iface.hook:17",
+		Behaviour: "With DST_AUTOGC=1, itab table growth is allocated without counting toward the trigger: the runtime builds it for whichever goroutine needs it first.",
+		Allowlist: "reachable only with DST_AUTOGC=1; which goroutine builds a lazy runtime cache entry first is a host race, so counting it moves a cycle by one allocation only across processes under host load, which make check-autogc catches, not as an in-process result",
+	},
+	{
+		Recipe:    "hooks/runtime/iface.hook:19",
+		Behaviour: "With DST_AUTOGC=1, a type-assertion cache is allocated without counting toward the trigger: the runtime builds it for whichever goroutine needs it first.",
+		Allowlist: "reachable only with DST_AUTOGC=1; which goroutine builds a lazy runtime cache entry first is a host race, so counting it moves a cycle by one allocation only across processes under host load, which make check-autogc catches, not as an in-process result",
+	},
+	{
+		Recipe:    "hooks/runtime/iface.hook:21",
+		Behaviour: "With DST_AUTOGC=1, an interface-switch cache is allocated without counting toward the trigger: the runtime builds it for whichever goroutine needs it first.",
+		Allowlist: "reachable only with DST_AUTOGC=1; which goroutine builds a lazy runtime cache entry first is a host race, so counting it moves a cycle by one allocation only across processes under host load, which make check-autogc catches, not as an in-process result",
+	},
+	{
 		Recipe:    "hooks/runtime/lock_spinbit.hook:14",
 		Behaviour: "mutexSampleContention refuses to sample while the seam is active, so contention profiling cannot perturb a simulated run.",
 		Tests:     []string{"TestContractMutexProfileOff"},
@@ -125,13 +145,23 @@ var recipeInventory = []recipeContract{
 	},
 	{
 		Recipe:    "hooks/runtime/mgc.hook:14",
-		Behaviour: "Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs.",
-		Tests:     []string{"TestContractGCSuppressed"},
+		Behaviour: "Automatic GC triggers are ignored while the seam is active; an explicit GC cycle still runs. With DST_AUTOGC=1, a trigger raised by a bubble goroutine starts a cycle.",
+		Tests:     []string{"TestContractGCSuppressed", "TestContractAutoGC"},
 	},
 	{
 		Recipe:    "hooks/runtime/mgc.hook:18",
 		Behaviour: "The background sweep goroutine is not woken while the seam is active.",
 		Allowlist: "reachable; no observable effect: the background sweep only changes when free spans are reused; no deterministic program-visible result names it at one P",
+	},
+	{
+		Recipe:    "hooks/runtime/mgc.hook:20",
+		Behaviour: "With DST_AUTOGC=1, the heap trigger passes only for dstAutoGCAlloc's call, once the program's allocation count crosses the next step; the runtime's live-heap total never starts a cycle.",
+		Tests:     []string{"TestContractAutoGC"},
+	},
+	{
+		Recipe:    "hooks/runtime/mgc.hook:25",
+		Behaviour: "With DST_AUTOGC=1, an automatic cycle stops the world for marking and sweeps every span before the program resumes, so the mark worker's scheduling, assists and proportional sweep never interleave with program goroutines.",
+		Tests:     []string{"TestContractAutoGC"},
 	},
 	{
 		Recipe:    "hooks/runtime/mgcscavenge.hook:14",

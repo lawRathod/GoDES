@@ -1,6 +1,6 @@
 ---
 title: "Limits"
-description: "What a GoDES run does not claim: simulation not production, supported platform and Go versions, trace identity and pre-bubble memory, PCT on long runs, the strict crash.host model, the shared Temporal store, and the record that cannot be replayed."
+description: "What a GoDES run does not claim: simulation not production, supported platform and Go versions, trace identity and pre-bubble memory, experimental automatic GC, PCT on long runs, the strict crash.host model, the shared Temporal store, and the record that cannot be replayed."
 type: docs
 weight: 5
 ---
@@ -48,6 +48,55 @@ run. Revisit it if a user hits a leak the guards do not name.
 
 A replay verifies the fingerprint and the trace digest. It does not claim a byte-identical
 `trace.events` file: a park event's `site` is a caller PC and is diagnostic, outside the trace hash.
+
+## Automatic GC is experimental
+
+By default the overlay drops every automatic GC trigger, so a run's heap only grows.
+`DST_AUTOGC=1` turns automatic GC back on, as an experiment for memory relief. A cycle starts each
+time the bubble's goroutines have allocated another `DST_AUTOGC_STEP_MIB` (default 64) since the
+last one, and it stops the world for marking and sweeps every span before the program resumes. The
+program sees each cycle as one atomic step at a point of its own allocation sequence, and the pause
+costs no virtual time.
+
+The stock trigger compares the runtime's live-heap total with a goal. That total also counts bytes
+from before the bubble and from goroutines outside it, and is checked only when a shared allocation
+cache refills, so a cycle would start at a point that moves with host timing. The runtime's own lazy
+interface caches are left out of the count too, because whichever goroutine first needs an entry
+builds it. The mark worker's scheduling, mark assists and proportional sweeping follow host clocks,
+but with the world stopped none of them interleave with program goroutines.
+
+Peak memory on seed 1, with the run's own verdict unchanged in every row:
+
+| Cell | Off | 16 MiB step | 64 MiB step | 256 MiB step |
+| --- | --- | --- | --- | --- |
+| etcd metastable cluster | 1,571 MB | 345 MB (76 cycles) | 359 MB (19 cycles) | 564 MB (4 cycles) |
+| Temporal zombie storm | 2,745 MB | | 2,024 MB (35 cycles) | |
+
+### A program that allocates by address can still diverge
+
+The cycle points are a function of the program's allocations, and those are a function of the seed
+only when the program never branches on a pointer's address. Some do. Protobuf's `needsInitCheck`
+cache is a `sync.Map` keyed by descriptor pointers, and whether a store grows its trie depends on
+the pointers' address bits. Addresses still follow the pre-bubble heap (see the section above), so
+two processes of one seed can allocate one trie node more or less. Without GC that reorders a few
+events; with a byte-count trigger it moves a whole cycle, and the run after it differs.
+
+Measured with the host saturated by other work, `godes bench determinism -n 3` on the etcd
+metastable cell matched on seeds 1 and 3, and seed 2 split in about one run in three. kvstore
+matches on every seed, and `make check-autogc` runs it with a 2 MiB step in CI. The seeded bubble
+arena on branch `spike/bubble-allocator-gc` removes the address dependence and is the fix. Until it
+lands, use the knob to fit a large run in memory, not for a record that must replay.
+
+### Other limits
+
+- **GC points are visible to the program.** Finalizers and cleanups run, weak pointers clear and
+  `sync.Pool` empties at each cycle, so a system that relies on them behaves differently with the
+  knob on. The vfs itself relied on it: a dropped file wrapper's cleanup closed a synthetic `/proc`
+  descriptor its owner still held.
+- **The GC is not the stock one.** Cycles are stop-the-world and paced by the step, not by
+  `GOGC`, and `GOMEMLIMIT` does not start one. GC work is not charged to any node's `cpu`.
+- **The runtime's GC work is not in the trace.** A mark worker's idle parks follow host timers, so
+  they are left out of the trace hash; the claim is that the program's schedule reproduces.
 
 ## PCT on long runs
 
