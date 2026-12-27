@@ -62,6 +62,11 @@ backwards: fix a violation rather than listing it.
 - `.agents/setup` installs the pinned Go, golangci-lint and Hugo extended, downloads every module
   (including the docs site's Hextra Hugo module), and generates the overlay. Run it with
   `bash .agents/setup` if the repository hook did not run.
+- `python3 runtime_overlay/mkpatch.py --check-anchors --goroot DIR` lists every GOROOT recipe that no
+  longer matches a Go source tree, supported or not, and generates nothing. The `go-tip` workflow
+  runs it against Go's development branch (weekly and on demand, never on a PR). A failure there
+  means the next Go release needs a version-guarded anchor; a match does not prove that the patched
+  tree compiles or behaves.
 - Rebuild the x/sys copy (only after its go.sum entry is in the benches and `MODULE_SPECS` in
   `runtime_overlay/mkpatch.py` names the version): `go tool godes xsys copy -version v0.47.0`
   then add its module recipes and `go tool godes overlay gen`. `godes bench` refuses a bench whose
