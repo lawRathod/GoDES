@@ -300,6 +300,34 @@ func TestGodesTestSampleModule(t *testing.T) {
 		t.Fatalf("the failing SDK seed did not replay (exit %d):\n%s", code, sdkReplay)
 	}
 
+	t.Log("a branch keeps its record's prefix and replays")
+	parent := recordPathFromReplayCommand(t, replay)
+	pb, err := os.ReadFile(parent)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var pr struct {
+		Inputs struct {
+			Trace struct{ Events uint64 } `json:"trace"`
+		} `json:"inputs"`
+	}
+	if err := json.Unmarshal(pb, &pr); err != nil || pr.Inputs.Trace.Events < 2 {
+		t.Fatalf("decode %s: %v (events=%d)", parent, err, pr.Inputs.Trace.Events)
+	}
+	at := pr.Inputs.Trace.Events / 2
+	branchDir := filepath.Join(t.TempDir(), "branch")
+	branched, code := runCmd(t, dir, "go", "tool", "godes", "branch", parent, "-at", fmt.Sprint(at), "-salt", "b1", "-o", branchDir)
+	if code != 0 || !strings.Contains(branched, "branch: prefix verified") {
+		t.Fatalf("godes branch -at %d: exit %d, want a verified prefix:\n%s", at, code, branched)
+	}
+	if i := firstDifferingEvent(t, filepath.Dir(parent), branchDir); i >= 0 && uint64(i) < at {
+		t.Fatalf("the branch's trace leaves its record at event %d, before its moment at %d", i, at)
+	}
+	branchReplay, code := runCmd(t, dir, "go", "tool", "godes", "replay", filepath.Join(branchDir, "record.json"))
+	if code != 0 || !strings.Contains(branchReplay, "replay: PASS") {
+		t.Fatalf("the branch's record did not replay:\n%s", branchReplay)
+	}
+
 	t.Log("a perturbed rerun names the first divergent event")
 	out, code = runGodes(".", "-run", "^TestPerturbedGoroutine$", "-v")
 	if code == 0 {

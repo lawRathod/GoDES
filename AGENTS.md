@@ -208,6 +208,14 @@ backwards: fix a violation rather than listing it.
   accepted candidate's own record, `shrink.json` and its timeline land in `<record dir>/shrunk` (or
   `-o`), and `go tool godes replay` reruns it. A schedule cannot shrink to zero faults: an empty
   schedule runs the quiet arm, a different cell. The workload and the seed never change.
+- `go tool godes branch <record.json> -at N [-salt HEX] [-o DIR]` reruns a record with every
+  decision after its first N trace events perturbed: the branch path `DST_BRANCH=AT:SALT[,...]`
+  folds the salt into every runtime `dstDraw` and every `seed` substream draw once the trace has
+  recorded AT events, so the first N events are the record's own. Branch refuses a run whose
+  retained events or checkpoints below N differ from the record's, reports where the branch leaves
+  it and its checks, and keeps the branch's record (default `<record dir>/branches/at<N>-<salt>`).
+  `DST_BRANCH` is a `DST_*` world knob, so `inputs.env`, the launch digest, `godes replay` and
+  `godes bench determinism` carry it; a branch of a branch extends the path past its last point.
 - `go tool godes view <sweep root>` writes `atlas.html` and `atlas.json`: one sweep axis (the
   strongest varying trigger-like world key or pin; `-axis` names one, including `profile` and
   `faults`) against seed, each cell coloured recovered, late, stuck or failed check from its

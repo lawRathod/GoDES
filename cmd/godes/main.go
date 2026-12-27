@@ -29,6 +29,7 @@ usage:
   godes view <record.json|run dir|sweep root> [-control <record.json>] [-o out.html] [-axis NAME]
   godes replay <record.json>
   godes shrink <record.json> [-o DIR] [-max-runs N] [-v]
+  godes branch <record.json> -at N [-salt HEX] [-o DIR]
   godes record check [<root>] [--strict]
   godes sweep -spec FILE | -bench B[,B] -seeds RANGE -record ROOT [flags]
   godes overlay gen [-goroot DIR]
@@ -163,6 +164,8 @@ func main() {
 		err = replayCommand(os.Args[2:])
 	case "shrink":
 		err = shrinkCommand(os.Args[2:])
+	case "branch":
+		err = branchCommand(os.Args[2:])
 	case "record":
 		err = recordCommand(os.Args[2:])
 	case "sweep":

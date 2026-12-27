@@ -431,12 +431,27 @@ func uniqueDir(path string) (string, error) {
 // writeShrinkResult copies the accepted candidate's record and its sibling
 // evidence into out, or copies the source record when nothing was accepted.
 func writeShrinkResult(out, source string, ev shrinkEvidence) (string, error) {
-	if err := os.MkdirAll(out, 0o755); err != nil {
-		return "", fmt.Errorf("shrink: create %s: %w", out, err)
-	}
 	srcDir := ev.Dir
 	if srcDir == "" {
 		srcDir = filepath.Dir(source)
+	}
+	if err := copyRunFiles("shrink", srcDir, out); err != nil {
+		return "", err
+	}
+	if err := markShrunkRecord(filepath.Join(out, "record.json")); err != nil {
+		return "", err
+	}
+	if ev.Root != "" {
+		_ = os.RemoveAll(ev.Root)
+	}
+	return out, nil
+}
+
+// copyRunFiles copies one run's record.json and its sibling evidence from
+// srcDir into out, creating out. what names the command in errors.
+func copyRunFiles(what, srcDir, out string) error {
+	if err := os.MkdirAll(out, 0o755); err != nil {
+		return fmt.Errorf("%s: create %s: %w", what, out, err)
 	}
 	files := []string{"record.json", "trace.events", runner.TimelineFileName}
 	copied := 0
@@ -446,23 +461,17 @@ func writeShrinkResult(out, source string, ev shrinkEvidence) (string, error) {
 			continue
 		}
 		if err != nil {
-			return "", fmt.Errorf("shrink: read %s: %w", filepath.Join(srcDir, name), err)
+			return fmt.Errorf("%s: read %s: %w", what, filepath.Join(srcDir, name), err)
 		}
 		if err := os.WriteFile(filepath.Join(out, name), b, 0o644); err != nil {
-			return "", fmt.Errorf("shrink: write %s: %w", filepath.Join(out, name), err)
+			return fmt.Errorf("%s: write %s: %w", what, filepath.Join(out, name), err)
 		}
 		copied++
 	}
 	if copied == 0 {
-		return "", fmt.Errorf("shrink: the accepted candidate %s has no record.json", srcDir)
+		return fmt.Errorf("%s: the run %s has no record.json", what, srcDir)
 	}
-	if err := markShrunkRecord(filepath.Join(out, "record.json")); err != nil {
-		return "", err
-	}
-	if ev.Root != "" {
-		_ = os.RemoveAll(ev.Root)
-	}
-	return out, nil
+	return nil
 }
 
 // markShrunkRecord is the recorded fact replay uses to decide whether to force

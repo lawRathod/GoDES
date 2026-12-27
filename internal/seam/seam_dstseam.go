@@ -44,6 +44,12 @@ func dstTraceCheckStats() uint64
 //go:linkname dstTraceCheckAt runtime.dstTraceCheckAt
 func dstTraceCheckAt(i uint64) uint64
 
+//go:linkname dstBranchArm runtime.dstBranchArm
+func dstBranchArm(at, salt []uint64) bool
+
+//go:linkname dstBranchState runtime.dstBranchState
+func dstBranchState() (uint64, uint32)
+
 // Lock-acquisition accounting.
 
 //go:linkname dstLockEnable runtime.dstLockEnable
@@ -152,6 +158,10 @@ func seamTraceStats() (events, hash uint64) { return dstTraceStats() }
 func seamTraceAt(i uint64) (kind uint8, actor, goid, parent uint64) { return dstTraceAt(i) }
 
 func seamTraceStored() (count, prefix, tailStart uint64) { return dstTraceStored() }
+
+func seamBranchArm(at, salt []uint64) bool { return dstBranchArm(at, salt) }
+
+func seamBranchState() (key uint64, reached uint32) { return dstBranchState() }
 
 func seamTraceChecks() uint64 { return dstTraceCheckStats() }
 

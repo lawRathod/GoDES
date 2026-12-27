@@ -177,6 +177,28 @@ func Drive(t *testing.T, o Options, run func(*testing.T) error) (wedged bool) {
 		rtseam.SeamTraceReset()
 		rtseam.SeamTraceEnable()
 	}
+	// A branch path is armed on the trace that just started, so its points
+	// count this arm's events and nothing before the bubble is salted.
+	if raw := o.host.get(BranchEnv); raw != "" {
+		path, err := ParseBranch(raw)
+		if err == nil && !rtseam.SeamPresent() {
+			err = fmt.Errorf("%s is set, but this binary has no runtime seam to branch", BranchEnv)
+		}
+		if err == nil {
+			at, salt := make([]uint64, len(path)), make([]uint64, len(path))
+			for i, p := range path {
+				at[i], salt[i] = p.At, p.Salt
+			}
+			if !rtseam.SeamBranchArm(at, salt) {
+				err = fmt.Errorf("the runtime refused %s=%s", BranchEnv, raw)
+			}
+		}
+		if err != nil {
+			msg := "runner: " + err.Error()
+			emitRefusal(o, msg)
+			t.Fatalf("%s", msg)
+		}
+	}
 	// A wedge block belongs to the arm that captured it. Reset before the
 	// bubble so a deadlock in an earlier arm cannot be read as this one's.
 	rtseam.WedgeReset()
