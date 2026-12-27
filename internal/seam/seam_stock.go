@@ -34,6 +34,10 @@ func seamTraceAt(i uint64) (kind uint8, actor, goid, parent uint64) { return 0, 
 
 func seamTraceStored() (count, prefix, tailStart uint64) { return 0, 0, 0 }
 
+func seamBranchArm(at, salt []uint64) bool { return false }
+
+func seamBranchState() (key uint64, reached uint32) { return 0, 0 }
+
 func seamTraceChecks() uint64 { return 0 }
 
 func seamTraceCheckAt(i uint64) uint64 { return 0 }

@@ -242,11 +242,33 @@ func currentToolchain() string {
 // rerun wrote for the same arm.
 func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer, resolved bool) (replayRecord, string, error) {
 	in := rec.Inputs
-	dir, err := os.MkdirTemp("", "godes-replay-run-")
+	fmt.Fprintf(stdout, "replay: rerunning %s (arm=%s seed=%d profile=%s) from %s\n", in.Kind, in.Arm, in.Seed, in.Profile, in.Dir)
+	end, endPath, runErr, out, err := rerunRecorded(rec, replayEnv(rec, resolved), stdout, stderr)
 	if err != nil {
 		return replayRecord{}, "", err
 	}
-	args := rerunArgs(rec, dir)
+	fmt.Fprintf(stdout, "replay: rerun record: %s\n", endPath)
+	if in.Kind == "test" {
+		if in.TestFailed && runErr == nil {
+			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: %s is a failed seed's record, but the rerun passed", path)}
+		}
+		if !in.TestFailed && runErr != nil {
+			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun failed with %v, but the record is from a passing seed:\n%s", runErr, tailLines(out, 12))}
+		}
+	}
+	return end, endPath, nil
+}
+
+// rerunRecorded runs the record's command in a fresh process with env and
+// finds the record the rerun wrote for the same arm, under a new temporary
+// root. runErr is the process's own exit status, which a failing cell sets
+// while still writing its record; err is set only when there is no record.
+func rerunRecorded(rec replayRecord, env []string, stdout, stderr io.Writer) (end replayRecord, endPath string, runErr error, out string, err error) {
+	in := rec.Inputs
+	dir, err := os.MkdirTemp("", "godes-replay-run-")
+	if err != nil {
+		return replayRecord{}, "", nil, "", err
+	}
 	budget := time.Duration(in.BudgetMs) * time.Millisecond
 	if budget <= 0 {
 		budget = 5 * time.Minute
@@ -254,36 +276,24 @@ func replayRerun(rec replayRecord, path string, stdout, stderr io.Writer, resolv
 	timeout := budget + 10*time.Minute
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "go", args...)
+	cmd := exec.CommandContext(ctx, "go", rerunArgs(rec, dir)...)
 	cmd.Dir = in.Dir
-	cmd.Env = replayEnv(rec, resolved)
-	var out bytes.Buffer
-	cmd.Stdout = io.MultiWriter(stdout, &out)
-	cmd.Stderr = io.MultiWriter(stderr, &out)
-	fmt.Fprintf(stdout, "replay: rerunning %s (arm=%s seed=%d profile=%s) from %s\n", in.Kind, in.Arm, in.Seed, in.Profile, in.Dir)
-	runErr := cmd.Run()
+	cmd.Env = env
+	var buf bytes.Buffer
+	cmd.Stdout = io.MultiWriter(stdout, &buf)
+	cmd.Stderr = io.MultiWriter(stderr, &buf)
+	runErr = cmd.Run()
 	if ctx.Err() == context.DeadlineExceeded {
-		return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun did not finish within %s", timeout)}
+		return replayRecord{}, "", runErr, buf.String(), &exitErr{code: 1, err: fmt.Errorf("replay: the rerun did not finish within %s", timeout)}
 	}
 	end, endPath, findErr := findRerunRecord(dir, rec)
-	if findErr == nil {
-		fmt.Fprintf(stdout, "replay: rerun record: %s\n", endPath)
-	}
 	if findErr != nil {
 		if runErr != nil {
-			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun produced no record for arm %s (exit: %v):\n%s", rec.Arm, runErr, tailLines(out.String(), 12))}
+			return replayRecord{}, "", runErr, buf.String(), &exitErr{code: 1, err: fmt.Errorf("replay: the rerun produced no record for arm %s (exit: %v):\n%s", rec.Arm, runErr, tailLines(buf.String(), 12))}
 		}
-		return replayRecord{}, "", &exitErr{code: 1, err: findErr}
+		return replayRecord{}, "", runErr, buf.String(), &exitErr{code: 1, err: findErr}
 	}
-	if in.Kind == "test" {
-		if in.TestFailed && runErr == nil {
-			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: %s is a failed seed's record, but the rerun passed", path)}
-		}
-		if !in.TestFailed && runErr != nil {
-			return replayRecord{}, "", &exitErr{code: 1, err: fmt.Errorf("replay: the rerun failed with %v, but the record is from a passing seed:\n%s", runErr, tailLines(out.String(), 12))}
-		}
-	}
-	return end, endPath, nil
+	return end, endPath, runErr, buf.String(), nil
 }
 
 // rerunArgs rebuilds the command the record describes. The target and the

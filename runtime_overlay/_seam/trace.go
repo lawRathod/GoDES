@@ -40,6 +40,58 @@ func dstTraceEnable(on uint32) { dstTraceOn = on }
 //go:linkname dstTraceReset
 func dstTraceReset() {
 	dstTraceCount, dstTraceHash, dstTraceChecks = 0, 0xcbf29ce484222325, 0
+	dstBranchLen, dstBranchNext, dstBranchKey = 0, 0, 0
+}
+
+// A branch path perturbs a run from a moment on. Point i says: once the trace
+// has recorded dstBranchAt[i] events, fold dstBranchSalt[i] into the key every
+// later dstDraw mixes into its actor. Events before the first point are made
+// by unsalted draws, so a branch reproduces its parent's prefix exactly; the
+// checkpoint chain is how a caller proves that. The key is a pure function of
+// the points reached, so a branch is still replayed by rerunning it.
+const dstBranchCap = 16
+
+var (
+	dstBranchAt   [dstBranchCap]uint64
+	dstBranchSalt [dstBranchCap]uint64
+	dstBranchLen  uint32
+	dstBranchNext uint32
+	dstBranchKey  uint64
+)
+
+// dstBranchArm installs a branch path for the trace that dstTraceReset just
+// started. Points must be strictly increasing and non-zero; the caller checks.
+// It reports false when the path is longer than the runtime keeps.
+//
+//go:linkname dstBranchArm
+func dstBranchArm(at, salt []uint64) bool {
+	if len(at) != len(salt) || len(at) > dstBranchCap {
+		return false
+	}
+	dstBranchLen, dstBranchNext, dstBranchKey = uint32(len(at)), 0, 0
+	for i := range at {
+		dstBranchAt[i], dstBranchSalt[i] = at[i], salt[i]
+	}
+	return true
+}
+
+// dstBranchState is the key draws currently mix in (0 before the first point)
+// and how many points the trace has reached.
+//
+//go:linkname dstBranchState
+//go:nosplit
+func dstBranchState() (key uint64, reached uint32) { return dstBranchKey, dstBranchNext }
+
+//go:nosplit
+func dstBranchAdvance(count uint64) {
+	for dstBranchNext < dstBranchLen && count >= dstBranchAt[dstBranchNext] {
+		k := dstMix(dstBranchKey ^ dstBranchSalt[dstBranchNext])
+		if k == 0 {
+			k = 1
+		}
+		dstBranchKey = k
+		dstBranchNext++
+	}
 }
 
 //go:linkname dstTraceStats
@@ -104,6 +156,9 @@ func dstTraceEvent(kind uint8, actor, goid, parent uint64) {
 	dstTraceTailKind[slot], dstTraceTailActor[slot], dstTraceTailGoid[slot] = kind, actor, goid
 	dstTraceTailParent[slot] = parent
 	dstTraceCount = n + 1
+	if dstBranchNext < dstBranchLen {
+		dstBranchAdvance(n + 1)
+	}
 	h := dstTraceHash
 	h = (h ^ uint64(kind)) * 0x100000001b3
 	h = (h ^ actor) * 0x100000001b3
@@ -130,12 +185,13 @@ func dstDrawPure(actor uint64, site, ordinal uint32) uint64 {
 }
 
 // dstDraw is the one decision primitive. It is a pure function of the actor,
-// the site and the draw's ordinal, which is what lets a run be replayed by
-// rerunning it: no decision table is recorded, and none can be forced.
+// the site, the draw's ordinal and the branch key, which is what lets a run be
+// replayed by rerunning it: no decision table is recorded, and none can be
+// forced. The key is 0 unless a branch path has reached its first point.
 //
 //go:linkname dstDraw
 //go:nosplit
 func dstDraw(actor uint64, site, ordinal uint32) uint64 {
 	dstReachCount(actor, site)
-	return dstDrawPure(actor, site, ordinal)
+	return dstDrawPure(actor^dstBranchKey, site, ordinal)
 }

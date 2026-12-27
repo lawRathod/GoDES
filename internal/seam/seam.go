@@ -461,6 +461,27 @@ func SeamTraceDisable() { seamTraceDisable() }
 // SeamTraceStats returns the recorded event count and the order-sensitive hash over every recorded event.
 func SeamTraceStats() (events, hash uint64) { return seamTraceStats() }
 
+// SeamBranchArm installs a branch path on the trace SeamTraceReset just
+// started: once the trace has recorded at[i] events, salt[i] is folded into
+// every later runtime decision. A reset disarms it. It reports false in a
+// stock build or when the path is longer than the runtime keeps.
+func SeamBranchArm(at, salt []uint64) bool { return seamBranchArm(at, salt) }
+
+// SeamBranchKey is the salt the runtime's decisions mix in now: 0 until the
+// trace reaches the branch path's first point, and always 0 without a path.
+// Library randomness outside the runtime (seed's substreams) mixes in the same
+// key, so a branch perturbs both from the same moment.
+func SeamBranchKey() uint64 {
+	k, _ := seamBranchState()
+	return k
+}
+
+// SeamBranchReached is how many of the armed branch points the trace reached.
+func SeamBranchReached() int {
+	_, n := seamBranchState()
+	return int(n)
+}
+
 // TraceCheckStride is the number of events between two checkpoint hashes. The
 // hash at checkpoint i covers events 0 through (i+1)*TraceCheckStride-1.
 const TraceCheckStride = 4096
