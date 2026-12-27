@@ -11,6 +11,8 @@ var memfdDisabled bool
 
 func newKernelFile(string) (*os.File, error) { return nil, errors.ErrUnsupported }
 
+func newKernelFD(string) (int, string, error) { return -1, "", errors.ErrUnsupported }
+
 func reopen(*os.File, int, string) (*os.File, error) { return nil, errors.ErrUnsupported }
 
 func reopenFD(*os.File, int) (int, error) { return -1, errors.ErrUnsupported }

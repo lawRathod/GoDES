@@ -680,19 +680,17 @@ func procIno(key string) uint64 {
 
 // openProcContent puts the synthetic bytes in a nameless kernel object, so
 // reads, seeks and fstat work as on a normal file. The object never touches a
-// host file system and its name is never exposed.
+// host file system and its name is never exposed. The descriptor is returned
+// bare: package os wraps it in the caller's file, which alone may close it.
 func openProcContent(content []byte) (int, error) {
-	f, err := newKernelFile(os.TempDir())
+	fd, _, err := newKernelFD(os.TempDir())
 	if err != nil {
 		return -1, err
 	}
-	if _, err := f.Write(content); err != nil {
-		_ = f.Close()
+	// pwrite leaves the offset at 0, where a read starts.
+	if err := fdWriteAt(fd, content, 0); err != nil {
+		_ = syscall.Close(fd)
 		return -1, err
 	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		_ = f.Close()
-		return -1, err
-	}
-	return int(f.Fd()), nil
+	return fd, nil
 }

@@ -55,10 +55,11 @@ func seamReachReset() {}
 
 // The durability counter, stock form: a stock build has no seam at the syscall layer, so it has
 // nothing to count and says so with a zero rather than pretending.
-func seamIOReset()            {}
-func seamTrapRead() uint64    { return 0 }
-func seamFileCostArmed() bool { return false }
-func seamIORead() uint64      { return 0 }
+func seamIOReset()                   {}
+func seamTrapRead() uint64           { return 0 }
+func seamFileCostArmed() bool        { return false }
+func seamIORead() uint64             { return 0 }
+func seamGCCycles() (uint32, uint32) { return 0, 0 }
 
 // The net-hook skip counter, stock form: no seam at the net layer, nothing to count.
 func seamNetSkips() uint64 { return 0 }

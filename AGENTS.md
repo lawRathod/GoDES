@@ -334,6 +334,22 @@ backwards: fix a violation rather than listing it.
 - The ledger never moves virtual time unless a run opts in with `DSTCPUCLOCK=1` or `-pin cpu.clock=1`:
   then charged CPU delays the bubble's clock (timers fire late, never early) and the `cpu` block states
   `"charged_to_clock": true`, a field omitted when the mode is off.
+- Automatic GC is dropped under the seam unless a run sets `DST_AUTOGC=1` (recorded in
+  `inputs.env`; inert with `DSTSEED=0`). Then a cycle starts each time the bubble's goroutines have
+  allocated another `DST_AUTOGC_STEP_MIB` (default 64) since the last one (`dstAutoGCAlloc` in
+  `runtime_overlay/_seam/cpu.go`), and it runs stop-the-world with an eager sweep
+  (`gcForceBlockMode`). The count never sees the runtime's live-heap total, which counts pre-bubble
+  and non-bubble bytes and moves with host timing, and no program goroutine runs while the mark
+  worker, assists or sweep could follow host clocks, so the cycle points are a function of the
+  program and do not change with the launch (`-budget`, say), as long as the program's allocations do
+  not follow pointer addresses. The knob is experimental: protobuf's pointer-keyed `sync.Map` makes
+  the etcd metastable cell's seed 2 split in about one run in three under host load, because
+  addresses still follow the pre-bubble heap; the bubble arena is the fix. The runtime's lazy interface caches
+  (`iface.hook`) are allocated uncounted, because whichever goroutine first needs an entry builds
+  it. A mark worker's idle parks are left out of the trace (`dstTraceParkEvent`). The `SEAMGC
+  auto=1 cycles=N` line states the process's cycle count (explicit `runtime.GC` included).
+  `TestContractAutoGC` covers the trigger and the stop-the-world mode, and `make check-autogc`
+  (kvstore determinism with a 2 MiB step, run in CI) is the cross-process check.
 - `faults=declared/reached/fired`: a fault with `fired=0` fails `fault_delivered_the_dose`.
 - A `delay` draws its extra latency from `Fault.Jitter`. `Dist` selects the draw: `uniform` (the
   zero value, spread evenly over [0, Jitter]) or `exp` (an exponential with mean Jitter, rounded to

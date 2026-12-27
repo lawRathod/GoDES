@@ -8,3 +8,5 @@
 
 @@ replace				heapRandSeed, heapRandSeedBitsRemaining = uintptr(bootstrapRand()), 64
 			heapRandSeed, heapRandSeedBitsRemaining = uintptr(dstHeapRand()), 64
+@@ before		// Adjust our GC assist debt to account for internal fragmentation.
+	dstAutoGCAlloc(elemsize)

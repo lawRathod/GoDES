@@ -3,11 +3,14 @@ package vfs
 import (
 	"bytes"
 	"errors"
+	"io"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"runtime"
 	"syscall"
 	"testing"
+	"time"
 )
 
 func newMount(t *testing.T, node string) (*Disk, *Mount) {
@@ -462,5 +465,29 @@ func TestTmpfileFallback(t *testing.T) {
 	defer func() { memfdDisabled = false }()
 	if got := scenarioDigest(t); got != want {
 		t.Fatalf("O_TMPFILE digest %s, memfd digest %s", got, want)
+	}
+}
+
+// A synthetic /proc file's descriptor belongs to the *os.File package os wraps
+// around it. A collection must not close it: a dropped wrapper's cleanup did,
+// so the program's file read EBADF, and its later Close shut whatever kernel
+// object had reused the number.
+func TestProcContentSurvivesGC(t *testing.T) {
+	fd, err := openProcContent([]byte("Name:\tm0\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := os.NewFile(uintptr(fd), "/proc/self/status")
+	defer f.Close()
+	for i := 0; i < 5; i++ {
+		runtime.GC()
+		time.Sleep(10 * time.Millisecond) // cleanups run after the cycle
+	}
+	got, err := io.ReadAll(f)
+	if err != nil {
+		t.Fatalf("read after GC: %v", err)
+	}
+	if string(got) != "Name:\tm0\n" {
+		t.Fatalf("read %q after GC, want the synthetic content", got)
 	}
 }

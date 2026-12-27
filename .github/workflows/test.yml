@@ -111,6 +111,11 @@ jobs:
       - name: Tutorial determinism (kvstore)
         run: make check-kvstore
 
+      # Automatic GC on the ledger clock must stay deterministic across
+      # processes; this is the check for the allowlisted GC clock recipes.
+      - name: Auto-GC determinism (kvstore, DST_AUTOGC=1)
+        run: make check-autogc
+
       # The PCT theorem's hit-rate test. It runs one process per seed, so it
       # is separate from the mutation-gated contract suite.
       - name: PCT probabilistic guarantee

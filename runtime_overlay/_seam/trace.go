@@ -90,6 +90,21 @@ func dstTraceCheckAt(i uint64) uint64 {
 	return dstTraceCheck[i]
 }
 
+// dstTraceParkEvent traces a gopark by the current goroutine at caller PC pc.
+// Under DST_AUTOGC a GC mark worker spawned from a bubble goroutine parks
+// between work quanta; where it parks follows when the scheduler ran it,
+// relative to host timers, and is the runtime's work rather than the
+// program's, so it is left out of the trace.
+//
+//go:nosplit
+func dstTraceParkEvent(reason waitReason, pc uint64) {
+	if reason == waitReasonGCWorkerIdle && dstAutoGC() {
+		return
+	}
+	gp := getg()
+	dstTraceEvent(dstTracePark, gp.dstSeed, uint64(gp.goid), pc)
+}
+
 //go:nosplit
 func dstTraceEvent(kind uint8, actor, goid, parent uint64) {
 	if dstTraceOn == 0 {
