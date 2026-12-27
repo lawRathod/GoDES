@@ -434,6 +434,50 @@ def future_version_fails_closed():
 
 
 @case
+def check_anchors_reports_every_miss_on_a_development_tree():
+    source = text(
+        "package sync",
+        "",
+        "func alpha() {",
+        "\tbody()",
+        "}",
+    )
+    # Guards must see the version goversion names: go<1.99 is skipped and
+    # go>=1.99 is checked.
+    hook = text(
+        "@@ after\tfunc gone() {",
+        "\tgoneHook()",
+        "@@ after\tfunc alpha() {",
+        "\talphaHook()",
+        "@@ after\tfunc alsoGone() {",
+        "\talsoGoneHook()",
+        "@@ after[go<1.99]\tfunc old() {",
+        "\toldHook()",
+        "@@ after[go>=1.99]\tfunc missingOnTip() {",
+        "\ttipHook()",
+    )
+    with tempfile.TemporaryDirectory(prefix="mkpatch-selftest-") as td:
+        root = pathlib.Path(td)
+        goroot, hook_path = fixture(root, source, hook, extras={
+            "internal/goversion/goversion.go":
+                "package goversion\n\nconst Version = 99\n"})
+        (goroot / "VERSION").unlink()
+        proc, out = run(root, goroot, "out", "--check-anchors")
+        log = proc.stdout + proc.stderr
+        need(proc.returncode == 1, f"want exit 1, got {proc.returncode}:\n{log}")
+        for line in (1, 5, 9):
+            need_text(log, f"ANCHOR FAIL {HOOK_ID}:{line}:")
+        need_text(log, "anchors: 1 of 4 recipes match go1.99")
+        need(not out.exists(), "--check-anchors generated an overlay")
+
+        hook_path.write_text(text("@@ after\tfunc alpha() {", "\talphaHook()"))
+        proc, _ = run(root, goroot, "out", "--check-anchors")
+        log = proc.stdout + proc.stderr
+        need(proc.returncode == 0, f"matching recipes failed:\n{log}")
+        need_text(log, "anchors: 1 of 1 recipes match go1.99")
+
+
+@case
 def patched_tree_fails_closed():
     source = text(
         "package sync",

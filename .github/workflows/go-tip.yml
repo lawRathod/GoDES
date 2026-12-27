@@ -1,0 +1,42 @@
+name: go-tip
+
+# Early warning for the next Go release: every overlay recipe's anchor is
+# matched against Go's development branch, and each one that no longer matches
+# is listed. A failure means upstream moved, not that this repository broke, so
+# it runs weekly and on demand and never on a PR.
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '23 5 * * 1'
+
+permissions:
+  contents: read
+
+jobs:
+  anchors:
+    name: Overlay recipes against Go's development branch
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check out Go's development branch
+        uses: actions/checkout@v4
+        with:
+          repository: golang/go
+          ref: master
+          path: go-tip
+
+      - name: Match every recipe
+        run: |
+          set -euo pipefail
+          {
+            echo "Go commit: $(git -C go-tip rev-parse HEAD)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          status=0
+          python3 runtime_overlay/mkpatch.py --check-anchors --goroot go-tip |
+            tee -a "$GITHUB_STEP_SUMMARY" || status=$?
+          echo '```' >> "$GITHUB_STEP_SUMMARY"
+          exit "$status"

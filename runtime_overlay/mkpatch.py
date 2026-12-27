@@ -81,6 +81,7 @@ Usage:
     mkpatch.py [-o OUTDIR] [--goroot DIR] [--no-faults]
                [--omit RECIPE_ID]... [--list-recipes] [--selftest]
                [--supported] [--supported-targets] [--check-repo]
+               [--check-anchors]
 """
 
 import argparse
@@ -959,6 +960,54 @@ def apply_recipe_set(
     return files, diffs, (applied, skipped, omitted)
 
 
+def source_version(goroot: pathlib.Path) -> str:
+    """The release a Go source tree belongs to, without running its go command.
+
+    A development checkout has no VERSION file; internal/goversion names the
+    release it will become.
+    """
+    version_file = goroot / "VERSION"
+    if version_file.is_file() and version_file.read_text().strip():
+        return version_file.read_text().split()[0]
+    path = goroot / "src" / "internal" / "goversion" / "goversion.go"
+    m = path.is_file() and re.search(r"^const Version = (\d+)$", path.read_text(), re.M)
+    if not m:
+        die(f"{goroot} has neither a VERSION file nor internal/goversion's Version")
+    return f"go1.{m.group(1)}"
+
+
+def check_anchors(goroot: pathlib.Path) -> int:
+    """Report every GOROOT recipe whose anchor no longer matches this source.
+
+    Any Go tree is accepted, supported or not, and nothing is generated. A
+    match says the recipe still lands, not that the result compiles or behaves.
+    """
+    version = source_version(goroot)
+    checked = 0
+    failures = []
+    for rel, recipes in load_recipes(True).items():
+        path = goroot / "src" / rel
+        text = path.read_text() if path.is_file() else None
+        for recipe in recipes:
+            if recipe.guards and not guard_ok(recipe.guards, version):
+                continue
+            checked += 1
+            if text is None:
+                failures.append(f"{recipe.id}: src/{rel} does not exist")
+                continue
+            spans = line_start_spans(text, recipe.anchor)
+            if len(spans) != recipe.want:
+                failures.append(
+                    f"{recipe.id}: src/{rel}: expected {recipe.want} match(es), "
+                    f"found {len(spans)}: {recipe.anchor!r}")
+                continue
+            text = replace_spans(text, spans, recipe.anchor, recipe.replacement)
+    for failure in failures:
+        print(f"ANCHOR FAIL {failure}")
+    print(f"anchors: {checked - len(failures)} of {checked} recipes match {version}")
+    return 1 if failures else 0
+
+
 def gofmt_text(text: str, label: str) -> str:
     """gofmt a patched third-party file, so the copy's generated source is
     gofmt-clean like the official module. GOROOT recipes are not formatted:
@@ -983,6 +1032,9 @@ def main() -> int:
                     help="print the supported third-party module versions and exit")
     ap.add_argument("--check-repo", action="store_true",
                     help="check go.mod toolchain policy and tracked patches, then exit")
+    ap.add_argument("--check-anchors", action="store_true",
+                    help="report every GOROOT recipe that does not match --goroot, "
+                         "which may be an unsupported release, and exit")
     ap.add_argument("--list-recipes", action="store_true",
                     help="print recipe IDs (target/mode/platform coverage) and exit")
     ap.add_argument("--omit", action="append", default=[], metavar="RECIPE_ID",
@@ -1008,6 +1060,8 @@ def main() -> int:
         return 0
     if args.check_repo:
         return check_repo(pathlib.Path(__file__).resolve().parent.parent)
+    if args.check_anchors:
+        return check_anchors(resolve_goroot(args.goroot))
 
     edits_by_rel = load_recipes(not args.no_faults)
     module_recipes = {} if args.no_modules else load_module_recipes()
