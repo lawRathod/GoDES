@@ -74,6 +74,11 @@ make check-overlay-race     # the concurrent-dial and identity contracts under -
 make check-pct-guarantee    # PCT's bound over many seeds
 ```
 
+The `go-tip` workflow runs `mkpatch.py --check-anchors --goroot DIR` every week against Go's
+development branch and lists each recipe that no longer matches. It is an early warning, separate
+from PR checks: a match does not prove that the patched tree compiles or behaves. A failure means the
+next Go release needs a new anchor behind a version guard.
+
 `audit/` is the static coverage tool. It enumerates roots of nondeterminism (PRNG state, host clock,
 run-queue mutation), computes taint, and reports what the seam intercepts and what it does not:
 
